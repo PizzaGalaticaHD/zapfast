@@ -1424,6 +1424,7 @@ pub async fn run(
         sticker_downloads: HashSet::new(),
         recent_hashes: HashMap::new(),
         sticker_raws: HashMap::new(),
+        favorite_raws: HashMap::new(),
         emoji_cache: HashMap::new(),
         favorite_fetches: HashSet::new(),
         sticker_pace: Default::default(),
@@ -2071,6 +2072,9 @@ struct Worker {
     /// The newest message of each sticker the picker lists under Recent and
     /// Received, by file, so sending one finds its sound at once.
     sticker_raws: HashMap<PathBuf, Vec<u8>>,
+    /// The archived message of each favorite outside Recent and Received, by
+    /// content hash, looked up once; `None` when the archive has none.
+    favorite_raws: HashMap<String, Option<Vec<u8>>>,
     /// Sticker emojis by file, with the size and time they were read at.
     emoji_cache: HashMap<PathBuf, EmojiStamp>,
     /// Favorite stickers being fetched from the phone's list, by hash.
@@ -22912,6 +22916,7 @@ mod receipt_tests {
             sticker_downloads: HashSet::new(),
             recent_hashes: HashMap::new(),
             sticker_raws: HashMap::new(),
+            favorite_raws: HashMap::new(),
             emoji_cache: HashMap::new(),
             favorite_fetches: HashSet::new(),
             sticker_pace: Default::default(),
