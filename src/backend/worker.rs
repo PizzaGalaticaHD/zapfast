@@ -15669,9 +15669,9 @@ fn whatsapp_audio_mime(mime: &str) -> Option<&'static str> {
 /// caption.
 pub(crate) fn sends_as_audio(path: &Path) -> bool {
     whatsapp_audio_mime(
-        &mime_guess2::from_path(path)
+        mime_guess2::from_path(path)
             .first_or_octet_stream()
-            .to_string(),
+            .as_ref(),
     )
     .is_some()
 }

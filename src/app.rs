@@ -26293,6 +26293,7 @@ mod tests {
                     pending: Vec::new(),
                     view_once: false,
                     quoting: Some(quote.clone()),
+                    ..Default::default()
                 },
             );
             if delete {

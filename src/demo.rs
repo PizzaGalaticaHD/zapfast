@@ -15697,7 +15697,7 @@ mod tests {
         assert_eq!(app.composer, "Rolling out the engine");
 
         // Ctrl+PgDn and PgUp move between them without leaving the field.
-        let mut press = |app: &mut App, pressed: egui::Key| {
+        let press = |app: &mut App, pressed: egui::Key| {
             frame_sized(
                 app,
                 &ctx,
