@@ -16601,6 +16601,7 @@ fn parse_conversation(conversation: wa::Conversation) -> ParsedChat {
                     raw: Vec::new(),
                     poll_secret: None,
                     poll_votes: Vec::new(),
+                    event_answers: Vec::new(),
                     receipts: Vec::new(),
                     sealed_edit: None,
                     edit_id: None,

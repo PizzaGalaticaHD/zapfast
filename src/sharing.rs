@@ -52,7 +52,7 @@ pub struct ContactCard {
 }
 
 /// What a dialog or a bubble asks for.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum ShareAction {
     /// Opens the file picker for one kind of file.
     PickOnly(AttachFilter),

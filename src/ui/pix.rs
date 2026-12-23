@@ -177,7 +177,7 @@ fn preview(app: &mut App, ui: &mut egui::Ui, chat: &str, key: &crate::pix::PixKe
                 ui,
                 gettext(
                     locale,
-                    "It goes as a text message: WhatsApp does not accept its Pix card from a linked computer. The key can still be copied.",
+                    "It goes as a text message, since WhatsApp's own Pix card is not reliably accepted from a linked computer. The key can still be copied.",
                 ),
                 theme::regular(12.0),
                 palette.dim,

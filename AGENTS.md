@@ -419,9 +419,9 @@ protocol. These notes are for coding agents and new contributors.
   event or under a privacy id. Canceling is an edit that repeats the whole event
   with `is_canceled`. `EventState` is never stored in the message.
 - The Pix key (`src/pix.rs`) is one row of the encrypted archive and goes out as
-  plain text: whatsapp-rust's notes on native flows record the server refusing
-  `payment_info` from a linked device (473), so there is no native card to fall
-  back from. `PixKey` and `PixDraft` hide their contents from `Debug`; never log
+  plain text: whatsapp-rust's notes on native flows record the server refusing a
+  stanza named `payment_info` (473), and nothing shows that a personal account's
+  linked device gets one delivered and drawn any other way. `PixKey` and `PixDraft` hide their contents from `Debug`; never log
   an error that could quote one. A received `payment_info` with a
   `pix_static_code` becomes a local copy action, never a reply.
 - Chat ids are canonical strings: a chat behind a privacy id (`@lid`) is

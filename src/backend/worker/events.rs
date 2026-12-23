@@ -470,16 +470,15 @@ impl Worker {
                     ),
                 };
                 let event = proto(&plan, link.clone());
-                let params = whatsapp_rust::EventCreationParams {
-                    name: plan.name.clone(),
-                    description: event.description,
-                    start_time: event.start_time,
-                    end_time: event.end_time,
-                    join_link: event.join_link,
-                    location: event.location.into_option(),
-                    is_scheduled_call: link.is_some().then_some(true),
-                    extra_guests_allowed: None,
-                };
+                let params = whatsapp_rust::EventCreationParams::builder()
+                    .name(plan.name.clone())
+                    .maybe_description(event.description)
+                    .maybe_start_time(event.start_time)
+                    .maybe_end_time(event.end_time)
+                    .maybe_join_link(event.join_link)
+                    .maybe_location(event.location.into_option())
+                    .maybe_is_scheduled_call(link.is_some().then_some(true))
+                    .build();
                 let created = client.events().create(jid, params).await.map_err(|_| {
                     crate::i18n::gettext(locale, "Could not send the event. Please try again.")
                         .into_owned()

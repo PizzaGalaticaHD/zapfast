@@ -4498,8 +4498,8 @@ msgstr "Guardada só no arquivo cifrado desta conta, neste computador. O ZapFast
 msgid "Save key"
 msgstr "Salvar chave"
 
-msgid "It goes as a text message: WhatsApp does not accept its Pix card from a linked computer. The key can still be copied."
-msgstr "Vai como mensagem de texto: o WhatsApp não aceita o cartão Pix dele vindo de um computador conectado. A chave ainda pode ser copiada."
+msgid "It goes as a text message, since WhatsApp's own Pix card is not reliably accepted from a linked computer. The key can still be copied."
+msgstr "Vai como mensagem de texto: não há garantia de que o WhatsApp aceite o cartão Pix dele vindo de um computador conectado. A chave ainda pode ser copiada."
 
 msgid "Send key"
 msgstr "Enviar chave"

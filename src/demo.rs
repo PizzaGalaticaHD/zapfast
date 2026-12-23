@@ -1891,7 +1891,7 @@ fn shared_cards_sample(app: &mut App) {
             Content::Interactive {
                 text: "Pix\nAna Exemplo".into(),
                 card: Some(Box::new(crate::model::InteractiveCard {
-                    text: "Pix\nAna Exemplo".into(),
+                    body: "Pix\nAna Exemplo".into(),
                     buttons: vec![crate::model::InteractiveButton {
                         label: "123e4567-e89b-12d3-a456-426614174000".into(),
                         url: None,

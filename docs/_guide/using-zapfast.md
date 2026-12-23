@@ -491,7 +491,7 @@ shows the message before it goes, and sends it only when you choose **Send key**
 **Edit** and **Delete** are in the same dialog.
 
 The key goes as an ordinary text message, with the key alone on its line, since
-WhatsApp does not accept its Pix card from a linked computer. ZapFast does not
+WhatsApp's own Pix card is not reliably accepted from a linked computer. ZapFast does not
 move money, request it, or contact a bank. The key is kept only in the encrypted
 archive of the account you saved it in, and is removed when you unlink.
 
