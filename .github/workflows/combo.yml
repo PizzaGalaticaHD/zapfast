@@ -1,0 +1,82 @@
+# Builds and tests the combo branches of this fork. Publishes nothing.
+name: combo
+on:
+  push:
+    branches: ['combo/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: combo-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup show
+      - name: GUI build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libgl1-mesa-dev libasound2-dev libpipewire-0.3-dev clang libclang-dev cmake perl
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ !cancelled() }}
+      - run: cargo fmt --all --check
+      - name: Clippy (default features)
+        if: ${{ !cancelled() }}
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Clippy (all features)
+        if: ${{ !cancelled() }}
+        run: cargo clippy --locked --all-targets --all-features -- -D warnings
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup show
+      - name: GUI build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libgl1-mesa-dev libgl1-mesa-dri libasound2-dev libpipewire-0.3-dev clang libclang-dev cmake perl xvfb libxkbcommon-x11-0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - name: Tests (all features)
+        run: cargo test --locked --all-targets --all-features --no-fail-fast
+      - name: Demo screenshots
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        continue-on-error: true
+        timeout-minutes: 15
+        run: |
+          cargo build --locked --features demo
+          mkdir -p shots
+          for page in call call-card-video call-bar call-bar-devices call-window settings; do
+            for theme in dark light; do
+              suffix=''; [ "$theme" = light ] && suffix=',light'
+              LIBGL_ALWAYS_SOFTWARE=1 timeout 60 xvfb-run -a -s '-screen 0 1400x1000x24' \
+                target/debug/zapfast --demo --demo-page "$page$suffix" --demo-shot "shots/$page-$theme.png" || echo "failed: $page $theme"
+            done
+          done
+          ls -l shots
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        with:
+          name: shots
+          path: shots
+          if-no-files-found: warn
