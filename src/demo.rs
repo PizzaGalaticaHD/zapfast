@@ -1558,6 +1558,140 @@ fn interactive_document_sample(app: &mut App) {
     ));
 }
 
+/// A long assistant's reply with every kind of part. `end` shows its second
+/// half, which one screen cannot hold with the first.
+fn assistant_reply_sample(app: &mut App, end: bool) {
+    use crate::model::{InteractiveCard, ReplyBlock, ReplyLink};
+    interactive_sample(app, false);
+    let id = SAMPLES[0].id;
+    let words = |text: &str| ReplyBlock::Text { text: text.into() };
+    let cells = |row: [&str; 3]| row.map(str::to_owned).to_vec();
+    let mut picture = media("image/jpeg", 48_000, Some(1200), Some(900));
+    picture.path = Some(sample_files(app).0);
+    let link = |title: &str, url: &str| ReplyLink {
+        title: title.into(),
+        url: url.into(),
+    };
+    let first = vec![
+        words(
+            "*A weekend hike*\n1. Check the forecast the evening before.\n2. Pack water, a map and a warm layer.\n3. Leave early, and tell someone your route.\n\nHere is what to carry for each length [1]:",
+        ),
+        ReplyBlock::Table {
+            title: Some("Packing list".into()),
+            header: true,
+            rows: vec![
+                cells(["Hike", "Water", "Extras"]),
+                cells(["Half a day", "1 L", "Snack, sunscreen"]),
+                cells([
+                    "A full day",
+                    "2 L",
+                    "Lunch, first aid kit and a head torch in case you are late",
+                ]),
+            ],
+        },
+        words("To convert the distance:\n```\nmiles = kilometres * 0.621\n```"),
+    ];
+    let second = vec![
+        words("This is what the ridge looks like:"),
+        ReplyBlock::Image {
+            caption: Some("The ridge at sunset".into()),
+            url: None,
+            card: Some(0),
+        },
+        ReplyBlock::Image {
+            caption: Some("Trail map".into()),
+            url: Some("https://example.com/map.png".into()),
+            card: None,
+        },
+        ReplyBlock::File {
+            name: "Checklist.pdf".into(),
+            url: None,
+        },
+        ReplyBlock::Unavailable,
+        ReplyBlock::Links {
+            sources: true,
+            links: vec![
+                link("Hiking basics", "https://example.com/basics"),
+                link("Mountain weather", "https://example.com/weather"),
+            ],
+        },
+        ReplyBlock::Options {
+            options: vec!["What if it rains?".into(), "Suggest an easier route".into()],
+        },
+    ];
+    let reply = if end { second } else { first };
+    let conversation = app.conversations.get_mut(id).unwrap();
+    conversation.messages.truncate(1);
+    conversation.messages[0] = message(
+        id,
+        "assistant-reply",
+        false,
+        crate::util::now() - 60,
+        Content::Interactive {
+            text: "A weekend hike".into(),
+            card: Some(Box::new(InteractiveCard {
+                reply,
+                carousel: if end {
+                    vec![InteractiveCard {
+                        image: Some(picture),
+                        ..Default::default()
+                    }]
+                } else {
+                    Vec::new()
+                },
+                ..Default::default()
+            })),
+        },
+    );
+    conversation.messages[0].edited = true;
+}
+
+/// Messages ZapFast cannot show, each with its diagnostics to copy, and a
+/// recovered reply that may be older than its last edit.
+fn unsupported_sample(app: &mut App) {
+    use crate::model::{InteractiveCard, ReplyBlock};
+    interactive_sample(app, false);
+    let id = SAMPLES[0].id;
+    let now = crate::util::now();
+    let row = |name, at, content| message(id, name, false, now - at, content);
+    let mut recovered = row(
+        "recovered",
+        60,
+        Content::Interactive {
+            text: "Moths rest with their wings open.".into(),
+            card: Some(Box::new(InteractiveCard {
+                reply: vec![
+                    ReplyBlock::Outdated,
+                    ReplyBlock::Text {
+                        text: "Moths rest with their wings open.".into(),
+                    },
+                ],
+                ..Default::default()
+            })),
+        },
+    );
+    recovered.edited = true;
+    app.conversations.get_mut(id).unwrap().messages = vec![
+        row(
+            "unsupported",
+            180,
+            Content::Unsupported {
+                what: "Meta AI reply".into(),
+            },
+        ),
+        row(
+            "phone-only",
+            120,
+            Content::PhoneOnly {
+                view_once: false,
+                live_location: false,
+                once: None,
+            },
+        ),
+        recovered,
+    ];
+}
+
 /// `count` archived chats with an unread message each, besides the sample's
 /// own archived chat.
 fn archived_unread_sample(app: &mut App, count: u32) {
@@ -2552,6 +2686,9 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
             "chat-header-menu" => app.open_header_menu = app.open_chat.clone(),
             "interactive-actions" => interactive_actions_sample(app),
             "interactive-document" => interactive_document_sample(app),
+            "assistant-reply" => assistant_reply_sample(app, false),
+            "assistant-reply-end" => assistant_reply_sample(app, true),
+            "unsupported" => unsupported_sample(app),
             "interactive-list" => interactive_list_sample(app),
             "interactive-list-dialog" => {
                 interactive_list_sample(app);
@@ -10840,6 +10977,9 @@ mod tests {
             "interactive",
             "interactive-actions",
             "interactive-document",
+            "assistant-reply",
+            "assistant-reply-end",
+            "unsupported",
             "interactive-media",
             "interactive-list",
             "interactive-list-dialog",

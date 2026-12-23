@@ -219,6 +219,7 @@ impl Text {
                     })
                     .collect(),
                 thumbnail: None,
+                reply: Vec::new(),
             })
         });
         Content::Interactive {
@@ -467,6 +468,9 @@ pub(super) fn image_at(
 
 /// Gives the normal downloader a top-level attachment, without changing its keys.
 pub(super) fn download_base(base: &wa::Message, card: Option<usize>) -> Option<wa::Message> {
+    if base.rich_response_message.is_set() {
+        return super::bot_replies::download_base(base, card?);
+    }
     if let Some(image) = image_at(base, card) {
         let mut proto = wa::Message::default();
         proto.image_message = super::MessageField::some(image.clone());

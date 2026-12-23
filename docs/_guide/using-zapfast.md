@@ -491,10 +491,32 @@ archive when their original data is available and they have not been edited.
 Existing cards gain their supported actions too. You do not need to link again.
 Edited messages keep their current text, and downloaded images and documents
 stay available.
-AI assistant rich replies — including unified markdown text, code blocks, tables,
-and streamed response updates shown without an edited badge — are displayed
-directly, and previously unsupported Meta AI replies in the archive recover
-in the same way.
+
+### Replies from AI assistants
+
+A reply from Meta AI or Muse shows its parts in the order they were sent: text,
+numbered lists, code, tables with lined-up columns, pictures, files, links, the
+numbered sources and the suggested questions. An answer that arrives in pieces
+appears once it is complete.
+
+- A picture WhatsApp stores downloads as any other photo does. One that is only
+  an address on the web opens in your browser when you click it. When WhatsApp
+  sends neither, the part says so.
+- Clicking a suggested question writes it in an empty message box. Nothing is
+  sent until you send it.
+- A part of a kind ZapFast does not know shows the text inside it. **This part
+  can only be seen on your phone** appears only where there is none.
+- An edited reply changes in place and is marked **edited**.
+
+ZapFast keeps the data each reply came with in the encrypted archive (up to
+1 MB each), so a later version can read more of it. Deleting the message, by
+hand, by a disappearing timer or with the whole chat, deletes that data too.
+Older replies that showed as unsupported are recovered at the first start. One
+edited before ZapFast kept edits may be an earlier version, and says so.
+
+Under a message ZapFast cannot show, **Copy diagnostics** copies the message
+and block types, the ZapFast version and the time, for a bug report. It holds
+no text, name, number or chat.
 
 Embedded videos, carousel documents, and templates containing only
 a reference to server-side text still need another client. A **More content in

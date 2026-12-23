@@ -1089,6 +1089,63 @@ pub struct InteractiveCard {
     pub carousel: Vec<InteractiveCard>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thumbnail: Option<Vec<u8>>,
+    /// An assistant's reply, part by part. Its downloadable pictures are the
+    /// `carousel`, which is not drawn as one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reply: Vec<ReplyBlock>,
+}
+
+impl InteractiveCard {
+    /// Whether this is an assistant's reply rather than a business message.
+    pub fn is_reply(&self) -> bool {
+        !self.reply.is_empty()
+    }
+
+    /// Whether its cards draw side by side.
+    pub fn is_carousel(&self) -> bool {
+        !self.carousel.is_empty() && !self.is_reply()
+    }
+}
+
+/// One part of an assistant's reply, in the order it was sent.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "block", rename_all = "snake_case")]
+pub enum ReplyBlock {
+    /// Text in WhatsApp's markup, code included.
+    Text { text: String },
+    Table {
+        title: Option<String>,
+        /// Whether the first row is a heading.
+        header: bool,
+        rows: Vec<Vec<String>>,
+    },
+    /// A picture: one WhatsApp stores, by its place in the card's `carousel`,
+    /// or one that is only an address on the web, or neither.
+    Image {
+        caption: Option<String>,
+        url: Option<String>,
+        card: Option<usize>,
+    },
+    /// A file, which replies only ever give an address for.
+    File { name: String, url: Option<String> },
+    Links {
+        /// The reply's numbered sources, rather than links within it.
+        sources: bool,
+        links: Vec<ReplyLink>,
+    },
+    /// Suggested questions. Picking one only writes it in the message box.
+    Options { options: Vec<String> },
+    /// A part with nothing in it to show here.
+    Unavailable,
+    /// The reply was edited, and this may be an earlier version of it.
+    Outdated,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ReplyLink {
+    pub title: String,
+    /// Always an HTTP(S) address.
+    pub url: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1983,6 +2040,7 @@ pub fn unsupported_kind(locale: crate::i18n::Locale, what: &str) -> std::borrow:
             "Waiting for this message. Open WhatsApp on your phone",
         ),
         "edited message" => crate::i18n::gettext(locale, "edited message"),
+        "Meta AI reply" => crate::i18n::gettext(locale, "Meta AI reply"),
         other => std::borrow::Cow::Borrowed(other),
     }
 }
@@ -3216,6 +3274,11 @@ pub enum Action {
         chat: ChatId,
         message: String,
         path: PathBuf,
+    },
+    /// Copies what a bug report needs about a message ZapFast cannot show.
+    CopyDiagnostics {
+        chat: ChatId,
+        message: String,
     },
     /// Downloads a motion photo's clip.
     DownloadMotion {

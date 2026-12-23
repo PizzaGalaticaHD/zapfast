@@ -67,6 +67,7 @@ jobs:
           cargo build --locked --features demo
           mkdir -p shots
           for page in call call-card-video call-bar call-bar-devices call-window settings \
+                      assistant-reply assistant-reply-end unsupported interactive-document \
                       emoji-keyboard gifs-keyboard sticker-keyboard group-description invite communities; do
             for theme in dark light; do
               suffix=''; [ "$theme" = light ] && suffix=',light'

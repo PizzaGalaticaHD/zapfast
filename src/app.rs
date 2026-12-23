@@ -367,13 +367,16 @@ pub(crate) struct Sweep {
 
 /// Whether a message can join a selection, matching `Worker::forward_job`.
 pub(crate) fn can_select(content: &Content) -> bool {
+    // An assistant's reply goes as its words; other cards have no such form.
+    if let Content::Interactive { card, .. } = content {
+        return card.as_ref().is_some_and(|card| card.is_reply());
+    }
     !matches!(
         content,
         Content::Revoked
             | Content::PhoneOnly { .. }
             | Content::Unsupported { .. }
             | Content::Poll { .. }
-            | Content::Interactive { .. }
             | Content::Call { .. }
             | Content::DisappearingTimer { .. }
     )
@@ -4880,6 +4883,7 @@ impl App {
                     }
                 }
             }
+            Event::Diagnostics(report) => self.actions.push(Action::CopyText(report)),
             Event::InteractiveReplyState {
                 chat,
                 message,
@@ -8967,6 +8971,9 @@ impl App {
                 }
                 motion.state = MediaState::Downloading;
                 self.backend.send(Command::DownloadMotion { chat, message });
+            }
+            Action::CopyDiagnostics { chat, message } => {
+                self.backend.send(Command::Diagnose { chat, message });
             }
             Action::Download {
                 manual,

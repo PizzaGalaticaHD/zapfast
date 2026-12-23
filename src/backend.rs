@@ -353,6 +353,12 @@ pub enum Command {
         chat: ChatId,
         message: String,
     },
+    /// Describes a message ZapFast cannot show, answered with
+    /// [`Event::Diagnostics`].
+    Diagnose {
+        chat: ChatId,
+        message: String,
+    },
     /// Downloads a motion photo's clip.
     DownloadMotion {
         chat: ChatId,
@@ -1370,6 +1376,9 @@ pub enum Event {
         url: String,
         preview: Option<crate::model::ComposedPreview>,
     },
+    /// The report a click on Copy diagnostics asked for. It names no person,
+    /// chat or content.
+    Diagnostics(String),
     InteractiveReplyState {
         chat: ChatId,
         message: String,

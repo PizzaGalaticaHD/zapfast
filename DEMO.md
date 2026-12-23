@@ -128,6 +128,9 @@ Use `--demo-page shared-contact` for an offline shared-contact card with synthet
 vCard data, or `--demo-page interactive` for text and button messages, or
 `--demo-page interactive-media` for messages with an image, and
 `--demo-page interactive-document` for PDF and ZIP attachments,
+`--demo-page assistant-reply` and `assistant-reply-end` for the two halves of an
+AI assistant's reply with every kind of part, `--demo-page unsupported` for messages
+with diagnostics to copy,
 `--demo-page interactive-list` for a list message,
 `--demo-page interactive-list-dialog` for its grouped choice dialog, `--demo-page carousel`
 for a scrolling strip or `--demo-page carousel-pair` for two cards, and `--demo-page poll-empty`, `poll-voted`, or `poll-results`
