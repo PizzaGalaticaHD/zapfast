@@ -322,6 +322,28 @@ fn archived_hash(sticker: &crate::archive::ArchivedSticker) -> String {
         .unwrap_or_else(|| sticker.path.display().to_string())
 }
 
+/// Files a sticker message under its picture's hash, preferring one that
+/// carries a sound over one that does not.
+fn keep_sticker_raw(by_hash: &mut HashMap<String, Vec<u8>>, raw: &[u8]) {
+    let Ok(message) = wa::Message::decode_from_slice(raw) else {
+        return;
+    };
+    let Some(sticker) = sticker_of(message.base_message()) else {
+        return;
+    };
+    let Some(hash) = sticker_hash(sticker.file_sha256.as_deref(), None) else {
+        return;
+    };
+    let sounds = sticker_audio_of(message.base_message()).is_some();
+    let known_sounds = by_hash.get(&hash).is_some_and(|known| {
+        wa::Message::decode_from_slice(known)
+            .is_ok_and(|known| sticker_audio_of(known.base_message()).is_some())
+    });
+    if !by_hash.contains_key(&hash) || (sounds && !known_sounds) {
+        by_hash.insert(hash, raw.to_vec());
+    }
+}
+
 impl Worker {
     /// Sends the picker its lists: saved stickers, packs, Recent, which holds
     /// the phone's recent stickers and the ones we sent, newest first, minus
@@ -343,9 +365,13 @@ impl Worker {
                 }
             }
         }
+        self.sticker_raws.clear();
         match self.archive.recent_stickers(80, true) {
             Ok(rows) => {
                 for sticker in rows {
+                    if let Some(raw) = &sticker.raw {
+                        self.sticker_raws.insert(sticker.path.clone(), raw.clone());
+                    }
                     let hash = archived_hash(&sticker);
                     if !hidden(&hash, sticker.last_used) && seen.insert(hash.clone()) {
                         list.push((sticker.last_used, sticker.path, hash));
@@ -360,6 +386,7 @@ impl Worker {
             .map(|(_, path, hash)| (path.clone(), hash.clone()))
             .collect();
         let favorites = self.saved_stickers();
+        self.list_favorite_raws(&favorites);
         let packs = self.sticker_packs();
         let recent: Vec<PathBuf> = list.into_iter().map(|(_, path, _)| path).collect();
         // Favorites are named after their content hash.
@@ -378,7 +405,12 @@ impl Worker {
                 Ok(rows) => rows
                     .into_iter()
                     .filter(|sticker| seen.insert(archived_hash(sticker)))
-                    .map(|sticker| sticker.path)
+                    .map(|sticker| {
+                        if let Some(raw) = sticker.raw {
+                            self.sticker_raws.insert(sticker.path.clone(), raw);
+                        }
+                        sticker.path
+                    })
                     .take(RECEIVED_SHELF)
                     .collect(),
                 Err(error) => {
@@ -402,6 +434,44 @@ impl Worker {
             received,
             emojis,
         });
+    }
+
+    /// Points each favorite at a message that carried its picture, so sending
+    /// it keeps an audio sticker's sound. Favorites are copies named by
+    /// content hash, so they are matched to Recent and Received by hash, and
+    /// the rest are looked up in the archive once.
+    fn list_favorite_raws(&mut self, favorites: &[PathBuf]) {
+        let mut by_hash: HashMap<String, Vec<u8>> = HashMap::new();
+        for raw in self.sticker_raws.values() {
+            keep_sticker_raw(&mut by_hash, raw);
+        }
+        let hash_of = |path: &PathBuf| Some(path.file_stem()?.to_string_lossy().into_owned());
+        let missing: Vec<String> = favorites
+            .iter()
+            .filter_map(hash_of)
+            .filter(|hash| !by_hash.contains_key(hash) && !self.favorite_raws.contains_key(hash))
+            .collect();
+        if !missing.is_empty() {
+            let mut found: HashMap<String, Vec<u8>> = HashMap::new();
+            if let Ok(raws) = self.archive.sticker_message_raws(REFERENCE_SEARCH) {
+                for raw in &raws {
+                    keep_sticker_raw(&mut found, raw);
+                }
+            }
+            for hash in missing {
+                let raw = found.remove(&hash);
+                self.favorite_raws.insert(hash, raw);
+            }
+        }
+        for path in favorites {
+            let Some(hash) = hash_of(path) else { continue };
+            let raw = by_hash
+                .remove(&hash)
+                .or_else(|| self.favorite_raws.get(&hash).cloned().flatten());
+            if let Some(raw) = raw {
+                self.sticker_raws.insert(path.clone(), raw);
+            }
+        }
     }
 
     /// The emojis each sticker file is tagged with, read from its metadata
@@ -1166,6 +1236,35 @@ impl Worker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_favorite_is_matched_to_the_message_that_carried_its_sound() {
+        let sticker = |sound: bool| {
+            let mut sticker = wa::message::StickerMessage::default();
+            sticker.file_sha256 = Some(vec![0xab; 32]);
+            let mut message = wa::Message::default();
+            if sound {
+                sticker.audio = Some(wa::message::sticker_message::Audio::AudioMessage(
+                    Box::default(),
+                ));
+                let mut nested = wa::Message::default();
+                nested.sticker_message = MessageField::some(sticker);
+                let mut wrapper = wa::message::FutureProofMessage::default();
+                wrapper.message = MessageField::some(nested);
+                message.audio_sticker_message = MessageField::some(wrapper);
+            } else {
+                message.sticker_message = MessageField::some(sticker);
+            }
+            message.encode_to_vec()
+        };
+        let hash = "ab".repeat(32);
+        let mut by_hash = HashMap::new();
+        keep_sticker_raw(&mut by_hash, &sticker(false));
+        keep_sticker_raw(&mut by_hash, &sticker(true));
+        keep_sticker_raw(&mut by_hash, &sticker(false));
+        let kept = wa::Message::decode_from_slice(&by_hash[&hash]).expect("message");
+        assert!(sticker_audio_of(kept.base_message()).is_some());
+    }
 
     #[test]
     fn a_shared_sticker_pack_reads_as_a_pack_in_the_chat() {
@@ -1978,5 +2077,52 @@ mod tests {
             redacted("HTTP 410 for https://mmg.whatsapp.net/v/t62/x?oh=1"),
             "HTTP 410 for <link>"
         );
+    }
+
+    /// An audio sticker the picker lists gives its sound to the copy sent
+    /// from it; a file whose picture changed since gives none.
+    #[tokio::test]
+    async fn a_listed_audio_sticker_lends_its_sound() {
+        use crate::model::{Content, Media, MediaState};
+        use sha2::{Digest, Sha256};
+        let (mut worker, root, _events, _commands) = sticker_worker();
+        let path = root.path().join("loud.webp");
+        std::fs::write(&path, b"loud").expect("writes");
+        let mut message = crate::archive::tests::message("a@s.whatsapp.net", "loud", 100, true);
+        message.content = Content::Sticker {
+            media: Media {
+                mime: "image/webp".into(),
+                size: 4,
+                width: Some(512),
+                height: Some(512),
+                album: None,
+                path: Some(path.clone()),
+                state: MediaState::Idle,
+            },
+            animated: false,
+            audio: None,
+        };
+        let mut audio = wa::message::AudioMessage::default();
+        audio.mimetype = Some("audio/ogg; codecs=opus".to_owned());
+        let mut sticker = wa::message::StickerMessage::default();
+        sticker.file_sha256 = Some(Sha256::digest(b"loud").to_vec());
+        sticker.audio = Some(wa::message::sticker_message::Audio::AudioMessage(Box::new(
+            audio,
+        )));
+        let mut nested = wa::Message::default();
+        nested.sticker_message = MessageField::some(sticker);
+        let mut wrapper = wa::message::FutureProofMessage::default();
+        wrapper.message = MessageField::some(nested);
+        let mut raw = wa::Message::default();
+        raw.audio_sticker_message = MessageField::some(wrapper);
+        worker
+            .archive
+            .insert_message(&message, Some(&raw.encode_to_vec()))
+            .expect("inserted");
+        worker.emit_stickers();
+        let sound = worker.sticker_sound(&path).expect("sound");
+        assert_eq!(sound.mimetype.as_deref(), Some("audio/ogg; codecs=opus"));
+        std::fs::write(&path, b"quiet").expect("writes");
+        assert!(worker.sticker_sound(&path).is_none());
     }
 }
