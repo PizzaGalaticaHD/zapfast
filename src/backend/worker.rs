@@ -63,11 +63,13 @@ mod new_group;
 mod poll_history;
 mod polls;
 mod prefetch;
+mod scam;
 mod star_recovery;
 mod statuses;
 mod sticker_making;
 mod sticker_pace;
 mod stickers;
+mod usernames;
 mod wasa_recovery;
 #[cfg(test)]
 mod write_batching;
@@ -1436,6 +1438,7 @@ pub async fn run(
         me_name: None,
         me_about: None,
         lid_to_pn: HashMap::new(),
+        identities: HashMap::new(),
         contacts: HashMap::new(),
         status: LinkStatus::Starting,
         pairing_phone: None,
@@ -2030,6 +2033,8 @@ struct Worker {
     /// Privacy-id user part to phone-number user part.
     lid_to_pn: HashMap<String, String>,
     contacts: HashMap<String, Contact>,
+    /// Usernames, and whose number is ours to see, by chat id.
+    identities: crate::usernames::Identities,
     status: LinkStatus,
     pairing_phone: Option<String>,
     pair_code: Option<String>,
@@ -2280,6 +2285,8 @@ struct ParsedHistory {
     chats: Vec<ParsedChat>,
     push_names: Vec<(String, String)>,
     lids: Vec<(String, String)>,
+    /// Usernames and hidden numbers the chunk names.
+    identities: Vec<(String, crate::usernames::News)>,
     /// Recent phone stickers included with history sync.
     stickers: Vec<wa::StickerMetadata>,
 }
@@ -2528,6 +2535,8 @@ impl Worker {
                     | Event::MessageUpdated(_)
                     | Event::Incoming { .. }
                     | Event::Contacts(_)
+                    | Event::Identities(_)
+                    | Event::ScamWarning { .. }
                     | Event::SearchHits { .. }
                     | Event::Labels(_)
                     | Event::Communities(_)
@@ -3381,6 +3390,11 @@ impl Worker {
         }
         self.emit(Event::LinkPreviewsDisabled(self.link_previews_disabled));
         self.emit(Event::Contacts(self.contacts.values().cloned().collect()));
+        // Before the chats, so no number shows while its owner hides it.
+        self.identities = self.archive.identities().unwrap_or_default();
+        self.emit(Event::Identities(
+            self.identities.clone().into_iter().collect(),
+        ));
         self.emit_chats();
     }
 
@@ -4318,6 +4332,7 @@ impl Worker {
         self.lid_to_pn.insert(lid.to_owned(), pn.to_owned());
         let chat = format!("{pn}@s.whatsapp.net");
         let lid_chat = format!("{lid}@lid");
+        self.rekey_identity(&lid_chat, &chat);
         let blocks_changed = self.blocklist.ids.as_mut().is_some_and(|ids| {
             let removed = ids.remove(&lid_chat);
             if removed {
@@ -4329,6 +4344,7 @@ impl Worker {
             // Separate events could expose either the old or the new id
             // without its lock for one frame. Apply both snapshots together.
             self.emit_chats_mapped(Some((lid_chat.clone(), chat.clone())));
+            self.review_sender(&chat);
         }
         if statuses_moved {
             self.emit_statuses();
@@ -4559,7 +4575,7 @@ impl Worker {
         if let Some(name) = self.contact_name(id) {
             return Some(name);
         }
-        crate::model::phone_of(id).map(crate::util::phone)
+        self.address_label(id)
     }
 
     /// The name each person `base` mentions goes by here, keyed by the user
@@ -4574,7 +4590,11 @@ impl Worker {
             .filter_map(|jid| {
                 let user = jid.split('@').next().filter(|user| !user.is_empty())?;
                 let id = self.canonical_str(&jid);
-                let phone = || crate::model::phone_of(&id).map(crate::util::phone);
+                // Without the username's own `@`: the token already has one.
+                let phone = || {
+                    self.address_label(&id)
+                        .map(|label| label.trim_start_matches('@').to_owned())
+                };
                 let name = if id == self.me() || self.is_me(&id) {
                     nonempty(&self.me_name).or_else(phone)
                 } else {
@@ -4603,8 +4623,10 @@ impl Worker {
         {
             return name;
         }
-        if let Some(digits) = crate::model::phone_of(id) {
-            return crate::util::phone(digits);
+        if crate::model::phone_of(id).is_some()
+            && let Some(label) = self.address_label(id)
+        {
+            return label;
         }
         if let Some(name) = push_name
             .filter(|name| !name.is_empty())
@@ -4612,7 +4634,7 @@ impl Worker {
         {
             return format!("~{name}");
         }
-        fallback_name(id)
+        self.address_label(id).unwrap_or_else(|| fallback_name(id))
     }
 
     fn remember_push_name(&mut self, id: &str, push_name: &str) {
@@ -4845,6 +4867,9 @@ impl Worker {
                     if !numbers.is_empty() {
                         let _ = commands.send(Command::LearnNumbers(numbers));
                     }
+                    let _ = commands.send(Command::LearnIdentities(usernames::member_news(
+                        &metadata.participants,
+                    )));
                     let _ = commands.send(Command::GroupCommunityMeta {
                         chat: chat.clone(),
                         request_generation,
@@ -5641,6 +5666,7 @@ impl Worker {
             .set_meta(wasa_recovery::WASA_ROOTS_RECOVERED, "complete");
         self.lid_to_pn.clear();
         self.contacts.clear();
+        self.identities.clear();
         self.group_info_requested.clear();
         self.group_info_queue.clear();
         self.group_info_tries.clear();
@@ -5725,6 +5751,18 @@ impl Worker {
             self.learn_pair(&lid, &pn);
         }
         let id = self.canonical(&update.jid);
+        if let Some(username) = update
+            .action
+            .username
+            .as_deref()
+            .and_then(crate::usernames::clean)
+        {
+            let news = crate::usernames::News {
+                username: Some(Some(username)),
+                number: None,
+            };
+            self.learn_identities(vec![(id.clone(), news)]);
+        }
         let name = update
             .action
             .full_name
@@ -7225,6 +7263,9 @@ impl Worker {
             self.prefetch.touch();
         }
         self.emit_chat(&chat);
+        if incoming.is_some() {
+            self.review_sender(&chat);
+        }
         if let Some(message) = incoming {
             self.emit(Event::Incoming {
                 chat,
@@ -8000,6 +8041,9 @@ impl Worker {
         for (id, _, _) in &filed {
             self.emit_chat(id);
         }
+        // After the messages: a number whose chat came with them was ours
+        // before its owner's username was.
+        self.learn_identities(parsed.identities);
         for chat in media_changed_in {
             self.emit(Event::ChatSharedChanged(chat));
         }
@@ -9679,6 +9723,16 @@ impl Worker {
                     log::info!("the number typed is registered on WhatsApp in another form");
                 }
                 let id = format!("{number}@s.whatsapp.net");
+                // The reader typed the number, so it is theirs to see.
+                if self.identities.contains_key(&id) {
+                    self.learn_identities(vec![(
+                        id.clone(),
+                        crate::usernames::News {
+                            username: None,
+                            number: Some(crate::usernames::Disclosure::Shown),
+                        },
+                    )]);
+                }
                 if let Some(full_name) = full_name.clone() {
                     self.save_contact(id.clone(), full_name, first_name, to_phone);
                 }
@@ -10486,6 +10540,20 @@ impl Worker {
                 force,
                 attempt,
             } => self.avatar_failed(id, full, force, attempt),
+            Command::LearnIdentities(news) => self.learn_identities(news),
+            Command::DismissScamWarning(chat) => self.dismiss_scam_warning(&chat),
+            Command::ReportSender(chat) => self.report_sender(&chat),
+            Command::FindUsername {
+                request,
+                username,
+                key,
+            } => self.find_username(request, username, key),
+            Command::UsernameFound {
+                generation,
+                request,
+                username,
+                found,
+            } => self.username_found(generation, request, username, found.map(|found| *found)),
             Command::LearnNumbers(numbers) => {
                 for (lid, pn) in numbers {
                     self.learn_lid(&lid, &pn);
@@ -11808,6 +11876,7 @@ impl Worker {
         }
         if before.is_none() {
             self.emit_pins(&chat);
+            self.review_sender(&chat);
         }
         if before.is_none() && ChatKind::from_id(&chat) == ChatKind::Group {
             // Force group metadata when opening a group.
@@ -14694,6 +14763,9 @@ fn context_of(base: &wa::Message) -> Option<&wa::ContextInfo> {
     if let Some(poll) = polls::definition(base) {
         return poll.context_info.as_option();
     }
+    if let Some(request) = base.request_location_message.as_option() {
+        return request.context_info.as_option();
+    }
     interactive::context(base)
 }
 
@@ -15149,6 +15221,9 @@ fn classify_base(base: &wa::Message) -> Option<Content> {
     }
     if let Some(pack) = base.sticker_pack_message.as_option() {
         return Some(stickers::sticker_pack_content(pack));
+    }
+    if base.request_location_message.is_set() {
+        return Some(interactive::location_request());
     }
     if let Some(content) = interactive::classify(base) {
         return Some(content);
@@ -16360,12 +16435,24 @@ pub(super) async fn file_outbound(
 fn parse_history(compressed: &[u8]) -> Result<ParsedHistory, String> {
     let mut stream = HistorySyncStream::new(compressed, MAX_DECOMPRESSED);
     let mut chats = Vec::new();
+    let mut identities = Vec::new();
     loop {
         let conversation = match stream.next_conversation() {
             Ok(Some(conversation)) => conversation,
             Ok(None) => break,
             Err(error) => return Err(error.to_string()),
         };
+        if let Some(username) = conversation
+            .username
+            .as_deref()
+            .and_then(crate::usernames::clean)
+        {
+            let news = crate::usernames::News {
+                username: Some(Some(username)),
+                number: None,
+            };
+            identities.push((conversation.id.clone(), news));
+        }
         chats.push(parse_conversation(conversation));
     }
     let remainder = stream.remainder().map_err(|error| error.to_string())?;
@@ -16379,10 +16466,12 @@ fn parse_history(compressed: &[u8]) -> Result<ParsedHistory, String> {
         .iter()
         .filter_map(|entry| Some((entry.lid_jid.clone()?, entry.pn_jid.clone()?)))
         .collect();
+    identities.extend(usernames::account_news(&remainder.accounts));
     Ok(ParsedHistory {
         chats,
         push_names,
         lids,
+        identities,
         stickers: remainder.recent_stickers,
     })
 }
@@ -18987,6 +19076,7 @@ mod tests {
                     })],
                     push_names: Vec::new(),
                     lids: Vec::new(),
+                    identities: Vec::new(),
                     stickers: Vec::new(),
                 },
                 true,
@@ -23255,6 +23345,7 @@ mod receipt_tests {
             me_name: None,
             me_about: None,
             lid_to_pn: HashMap::new(),
+            identities: HashMap::new(),
             contacts: HashMap::new(),
             status: LinkStatus::Connected,
             pairing_phone: None,
@@ -23739,6 +23830,7 @@ mod receipt_tests {
                 chats: vec![parsed],
                 push_names: Vec::new(),
                 lids: Vec::new(),
+                identities: Vec::new(),
                 stickers: Vec::new(),
             },
             true,
@@ -23789,6 +23881,7 @@ mod receipt_tests {
                 chats: vec![parsed],
                 push_names: Vec::new(),
                 lids: Vec::new(),
+                identities: Vec::new(),
                 stickers: Vec::new(),
             },
             true,
@@ -24150,6 +24243,7 @@ mod receipt_tests {
                 chats: vec![parsed],
                 push_names: Vec::new(),
                 lids: Vec::new(),
+                identities: Vec::new(),
                 stickers: Vec::new(),
             },
             true,
@@ -24184,6 +24278,7 @@ mod receipt_tests {
                 })],
                 push_names: Vec::new(),
                 lids: Vec::new(),
+                identities: Vec::new(),
                 stickers: Vec::new(),
             },
             false,
@@ -25217,6 +25312,7 @@ mod receipt_tests {
                 chats: vec![history],
                 push_names: Vec::new(),
                 lids: Vec::new(),
+                identities: Vec::new(),
                 stickers: Vec::new(),
             },
             false,
@@ -25781,6 +25877,7 @@ mod receipt_tests {
                 ],
                 push_names: Vec::new(),
                 lids: Vec::new(),
+                identities: Vec::new(),
                 stickers: Vec::new(),
             },
             true,
@@ -25849,6 +25946,7 @@ mod receipt_tests {
                 chats,
                 push_names: Vec::new(),
                 lids: Vec::new(),
+                identities: Vec::new(),
                 stickers: Vec::new(),
             },
             true,
@@ -26052,6 +26150,7 @@ mod receipt_tests {
                 chats: vec![history],
                 push_names: Vec::new(),
                 lids: Vec::new(),
+                identities: Vec::new(),
                 stickers: Vec::new(),
             },
             false,
@@ -26118,6 +26217,7 @@ mod receipt_tests {
             })],
             push_names: Vec::new(),
             lids: Vec::new(),
+            identities: Vec::new(),
             stickers: Vec::new(),
         }
     }
@@ -26180,6 +26280,7 @@ mod receipt_tests {
             })],
             push_names: Vec::new(),
             lids: Vec::new(),
+            identities: Vec::new(),
             stickers: Vec::new(),
         };
         worker.apply_history(replay, true);
@@ -28181,6 +28282,7 @@ mod receipt_tests {
                 chats: vec![parsed],
                 push_names: Vec::new(),
                 lids: Vec::new(),
+                identities: Vec::new(),
                 stickers: Vec::new(),
             },
             true,
@@ -29551,6 +29653,7 @@ mod chat_removal_tests {
             }],
             push_names: Vec::new(),
             lids: Vec::new(),
+            identities: Vec::new(),
             stickers: Vec::new(),
         }
     }
@@ -31972,6 +32075,7 @@ mod bot_stream_tests {
                 chats: vec![parsed],
                 push_names: Vec::new(),
                 lids: Vec::new(),
+                identities: Vec::new(),
                 stickers: Vec::new(),
             },
             true,

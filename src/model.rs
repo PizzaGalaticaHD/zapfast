@@ -1173,6 +1173,30 @@ pub enum InteractiveAction {
     Reply,
     Copy(String),
     Select(Vec<InteractiveOption>),
+    /// Asks for our location. The click only opens the dialog that sends one.
+    ShareLocation,
+}
+
+impl InteractiveCard {
+    /// Whether the message asks for our location in no words of its own.
+    pub fn asks_location(&self) -> bool {
+        self.body.is_empty()
+            && matches!(
+                self.buttons.first().map(|button| &button.action),
+                Some(InteractiveAction::ShareLocation)
+            )
+    }
+}
+
+impl InteractiveButton {
+    /// The button as drawn: what sharing a location does is said in our own
+    /// words, never the sender's.
+    pub fn shown(&self, locale: crate::i18n::Locale) -> std::borrow::Cow<'_, str> {
+        match self.action {
+            InteractiveAction::ShareLocation => crate::i18n::gettext(locale, "Send location"),
+            _ => std::borrow::Cow::Borrowed(&self.label),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1567,10 +1591,11 @@ impl Content {
     /// rather than the message's own text.
     pub fn labelled(&self) -> bool {
         match self {
-            Self::Interactive {
-                card: Some(card), ..
-            } => card.document.is_some() && card.body.is_empty() && card.buttons.is_empty(),
-            Self::Text { .. } | Self::Interactive { .. } => false,
+            Self::Text { .. } => false,
+            Self::Interactive { card, .. } => card.as_ref().is_some_and(|card| {
+                card.asks_location()
+                    || card.document.is_some() && card.body.is_empty() && card.buttons.is_empty()
+            }),
             _ => true,
         }
     }
@@ -1950,7 +1975,7 @@ fn video_label(gif: bool, note: bool) -> &'static str {
 /// The labels a summary of content other than text starts with. Summaries
 /// are made in English where the archive and the worker build them, and
 /// [`localized_summary`] translates the label when one is shown.
-const SUMMARY_LABELS: [&str; 26] = [
+const SUMMARY_LABELS: [&str; 27] = [
     "Photo",
     "Video",
     "GIF",
@@ -1963,6 +1988,7 @@ const SUMMARY_LABELS: [&str; 26] = [
     "Location",
     "Live location",
     "Live location ended",
+    "Location request",
     "Contact",
     "Poll",
     "This message was deleted",
@@ -1998,6 +2024,7 @@ fn summary_label(
         "Location" => gettext(locale, "Location"),
         "Live location" => gettext(locale, "Live location"),
         "Live location ended" => gettext(locale, "Live location ended"),
+        "Location request" => gettext(locale, "Location request"),
         "Contact" => gettext(locale, "Contact"),
         "Poll" => gettext(locale, "Poll"),
         "This message was deleted" => gettext(locale, "This message was deleted"),
@@ -2823,6 +2850,8 @@ pub enum Dialog {
     UnlockLockedChats,
     ConfirmLockChat(ChatId),
     BlockedContacts,
+    /// Asks before reporting a stranger to WhatsApp.
+    ConfirmReport(ChatId),
     ConfirmBlock {
         chat: ChatId,
         blocked: bool,
@@ -3203,6 +3232,12 @@ pub enum Action {
         /// Quoted message, in this chat or, for a private reply, in its group.
         quoting: Option<ReplyTarget>,
     },
+    /// Opens the location dialog as the answer to a message that asked for
+    /// ours. Nothing is sent before Send is pressed there.
+    ShareRequestedLocation {
+        chat: ChatId,
+        message: String,
+    },
     ReplyInteractive {
         chat: ChatId,
         message: String,
@@ -3569,6 +3604,16 @@ pub enum Action {
     /// Checks a number, optionally saves it, and opens its chat.
     /// `to_phone` is the dialog's "Save to phone" choice; `None` uses the
     /// last one.
+    /// Keeps the scam warning over a conversation away.
+    DismissScamWarning(ChatId),
+    /// Reports a stranger to WhatsApp; only the confirmation pushes it.
+    ReportSender(ChatId),
+    /// Looks up who has a username, to open their chat. The key goes along
+    /// once WhatsApp asked for one.
+    FindUsername {
+        username: String,
+        key: Option<crate::usernames::Key>,
+    },
     NewContact {
         phone: String,
         first: String,

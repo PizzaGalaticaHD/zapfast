@@ -25,6 +25,10 @@ pub enum Stop {
     ChatSearchDate,
     ChatSearchField,
     ChatSearchDay,
+    /// The scam warning's buttons, under the chat's header.
+    ScamBlock,
+    ScamReport,
+    ScamDismiss,
     /// The info panel's close or back button, then its buttons and tabs
     /// in reading order. Its members, pictures, documents and links are
     /// pointer and accessibility targets, like chat rows.

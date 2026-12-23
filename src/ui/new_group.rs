@@ -288,7 +288,7 @@ fn member_row(app: &mut App, ui: &mut egui::Ui, id: &str, picked: bool) {
         super::widgets::paint_avatar(ui, &palette, avatar, &name, id, picture.as_deref());
         let left = rect.left() + 50.0;
         let width = rect.width() - 90.0;
-        let detail = crate::model::phone_of(id).map(crate::util::phone);
+        let detail = app.identity_detail(id, &name);
         let line = super::widgets::line(ui, &name, theme::medium(14.5), palette.text, width, 1);
         match detail.filter(|phone| *phone != name) {
             Some(phone) => {

@@ -125,6 +125,11 @@ overview, `communities-list` for the list alone, `communities-chat` for one of
 its groups open beside the list, and `community-chat` for a linked group with
 its chat-list community badge, header switcher, and info panel community card.
 
+Use `--demo-page usernames`, `username-info`, `username-find` or `username-key`
+for people with usernames, `scam-warning` or `scam-report` for a stranger's
+suspicious chat, and `location-request` or `location-share` for someone asking
+where you are.
+
 Use `--demo-page preview` for a photo viewer with three pictures, text between
 the second and third picture. Hover over the photo to show the previous/next
 arrows on it, or use Left/Right arrow keys. Use `--demo-hover 590,450` to

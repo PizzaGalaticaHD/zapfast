@@ -1715,7 +1715,7 @@ fn hit_row(app: &mut App, ui: &mut egui::Ui, hit: &Message) {
 /// A contact without a chat. Clicking starts one.
 pub(super) fn contact_row(app: &mut App, ui: &mut egui::Ui, contact: &Contact, selected: bool) {
     let name = app.display_name(&contact.id);
-    let detail = crate::model::phone_of(&contact.id).map(crate::util::phone);
+    let detail = app.identity_detail(&contact.id, &name);
     if person_row(app, ui, &contact.id, &name, detail.as_deref(), selected).clicked() {
         app.actions.push(Action::StartChat {
             id: contact.id.clone(),
@@ -2675,7 +2675,7 @@ fn context_menu(app: &mut App, ui: &mut fastframe_ui::MenuUi<'_>, chat: &Chat) {
         });
     }
     ui.separator();
-    if let Some(phone) = chat.phone()
+    if let Some(phone) = app.visible_digits(&chat.id)
         && super::menu::item(
             ui,
             Some(Icon::Copy),

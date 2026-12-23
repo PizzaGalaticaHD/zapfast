@@ -3206,6 +3206,7 @@ impl App {
                     | Dialog::SendLocation(chat)
                     | Dialog::ConfirmDeleteChat(chat)
                     | Dialog::ConfirmClearChat(chat)
+                    | Dialog::ConfirmReport(chat)
             ) if chat == id
         ) || matches!(
             &self.dialog,
@@ -3491,7 +3492,9 @@ impl App {
                 .filter(|name| !name.is_empty())
                 .unwrap_or_else(|| crate::i18n::gettext(self.locale, "You").into_owned());
         }
-        self.person_name(id, None)
+        // The mention's own `@` stands before the name already.
+        let name = self.person_name(id, None);
+        name.strip_prefix('@').map_or(name.clone(), str::to_owned)
     }
 
     /// Resolves the chat-list title.
@@ -3587,8 +3590,13 @@ impl App {
         let contact = self.contacts.get(id);
         let present = |name: Option<&str>| name.filter(|name| !name.is_empty()).map(str::to_owned);
         let saved = present(contact.and_then(|contact| contact.full_name.as_deref()));
+        let username = self.username(id);
+        let withheld = self.number_withheld(id);
+        // A label the worker made is no profile name: the username itself, or
+        // a number from before its owner hid it.
         let called = present(contact.and_then(|contact| contact.push_name.as_deref()))
-            .or_else(|| present(hint));
+            .or_else(|| present(hint).filter(|hint| Some(hint) != username.as_ref()))
+            .filter(|name| !withheld || !crate::model::is_number_only(name));
         // Saved names first, as WhatsApp does; a profile name wears a tilde.
         if let Some(name) = saved.or_else(|| called.map(|name| format!("~{name}"))) {
             return name;
@@ -3605,10 +3613,16 @@ impl App {
         if let Some(chat) = chat.or_else(|| self.chat(id))
             && !chat.name.is_empty()
             && !number_only(&chat.name)
+            && !(username.is_some() && chat.name.starts_with('@'))
         {
             return chat.name.clone();
         }
+        if let Some(username) = username {
+            return username;
+        }
         match phone {
+            Some(digits) if withheld => crate::util::masked_phone(digits)
+                .unwrap_or_else(|| crate::i18n::gettext(self.locale, "Unknown").into_owned()),
             Some(digits) => crate::util::phone(digits),
             // A bot whose profile has not named it yet (#1243).
             None if crate::model::is_bot(id) => {
@@ -3646,6 +3660,7 @@ impl App {
             let known = digits >= 5
                 && (self.me.as_deref() == Some(id.as_str())
                     || self.contacts.contains_key(&id)
+                    || self.identities.contains_key(&id)
                     || self.chat(&id).is_some());
             if known {
                 out.push_str(&self.mention_name(&id));
@@ -3708,7 +3723,7 @@ impl App {
                 named.push((id.clone(), name));
             }
         }
-        named.sort_by_key(|(_, name)| name.trim_start_matches('~').to_lowercase());
+        named.sort_by_key(|(_, name)| name.trim_start_matches(['~', '@']).to_lowercase());
         numbers.sort_by(|a, b| a.1.cmp(&b.1));
         named.extend(numbers);
         if let Some(me) = me
@@ -3744,8 +3759,11 @@ impl App {
                     return true;
                 }
                 // A query of accents alone folds to nothing and must not match everyone.
-                (!needle.is_empty() && self.text_matches(name.trim_start_matches('~'), &needle))
+                (!needle.is_empty()
+                    && self.text_matches(name.trim_start_matches(['~', '@']), &needle))
+                    || self.identity_matches(id, &needle)
                     || (!digits.is_empty()
+                        && !self.number_withheld(id)
                         && id
                             .split('@')
                             .next()
@@ -3784,7 +3802,7 @@ impl App {
                 names.push(self.short_name(id, name.trim_start_matches('~')).to_owned());
             }
         }
-        names.sort_by_key(|name| name.to_lowercase());
+        names.sort_by_key(|name| name.trim_start_matches('@').to_lowercase());
         let mut counted = Vec::new();
         let mut iter = names.into_iter().peekable();
         while let Some(name) = iter.next() {
@@ -3912,7 +3930,7 @@ impl App {
                 (self.locked_folder && !self.chat_lock_authenticated())
                     || needle.is_empty()
                     || self.name_matches(&self.chat_title(chat), &needle)
-                    || chat.phone().is_some_and(|phone| phone.contains(&needle))
+                    || self.identity_matches(&chat.id, &needle)
                     || chat
                         .last
                         .as_ref()
@@ -3970,11 +3988,7 @@ impl App {
                 contact
                     .display_name()
                     .is_some_and(|name| self.name_matches(name, &needle))
-                    || contact
-                        .id
-                        .split('@')
-                        .next()
-                        .is_some_and(|phone| phone.contains(&needle))
+                    || self.identity_matches(&contact.id, &needle)
             })
             .collect();
         contacts
@@ -5070,6 +5084,22 @@ impl App {
                 for contact in contacts {
                     self.contacts.insert(contact.id.clone(), contact);
                 }
+            }
+            Event::Identities(changed) => {
+                if live {
+                    self.info_members = None;
+                }
+                self.identities.extend(changed);
+            }
+            Event::ScamWarning { chat, reasons } => {
+                if reasons.is_empty() {
+                    self.scam_warnings.remove(&chat);
+                } else {
+                    self.scam_warnings.insert(chat, reasons);
+                }
+            }
+            Event::UsernameLookup { request, answer } => {
+                self.username_answered(request, answer, live);
             }
             Event::Typing {
                 chat,
@@ -8852,8 +8882,13 @@ impl App {
             } => {
                 self.send_location(chat, latitude, longitude, quoting);
                 self.reply_to = None;
+                self.location_request = None;
                 self.location_draft.clear();
                 self.dialog = None;
+            }
+            Action::ShareRequestedLocation { chat, message } => {
+                self.apply(Action::ShowDialog(Dialog::SendLocation(chat)), ctx);
+                self.location_request = Some(message);
             }
             Action::RefreshPoll { chat, message } => {
                 if let Some(row) = self
@@ -10093,6 +10128,8 @@ impl App {
                     && self.composer.is_char_boundary(end)
                     && mention_at
                 {
+                    // A username is written once, not as `@@name`.
+                    let name = name.trim_start_matches('@').to_owned();
                     let mention = if everyone {
                         format!("@{}", crate::mentions::ALL_USER)
                     } else {
@@ -10402,6 +10439,7 @@ impl App {
                 if dialog == Dialog::NewChat {
                     self.new_chat_search.clear();
                     self.new_group = None;
+                    self.username_lookup = None;
                 }
                 if let Dialog::AddGroupMembers(chat) = &dialog {
                     let Some(existing) = self
@@ -10421,6 +10459,7 @@ impl App {
                 }
                 if matches!(&dialog, Dialog::SendLocation(_)) {
                     self.location_draft.clear();
+                    self.location_request = None;
                 }
                 if let Dialog::Forward { chat, messages } = &dialog {
                     self.forward_search.clear();
@@ -10469,6 +10508,7 @@ impl App {
                     None
                 };
                 self.invite = None;
+                self.location_request = None;
                 self.forward_search.clear();
                 self.forward_recipients.clear();
                 self.forward_reviewing = false;
@@ -10496,6 +10536,16 @@ impl App {
                     to_phone: self.account().settings.save_contacts_to_phone,
                 });
             }
+            Action::DismissScamWarning(chat) => {
+                self.scam_warnings.remove(&chat);
+                self.backend.send(Command::DismissScamWarning(chat));
+            }
+            Action::ReportSender(chat) => {
+                if self.is_connected() {
+                    self.backend.send(Command::ReportSender(chat));
+                }
+            }
+            Action::FindUsername { username, key } => self.find_username(username, key),
             Action::NewContact {
                 phone,
                 first,

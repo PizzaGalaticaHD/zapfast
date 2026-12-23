@@ -46,6 +46,13 @@ impl Text {
     }
 
     fn native_button(&mut self, name: Option<&str>, json: Option<&str>) {
+        // A business asking for our location. The button needs no parameters
+        // and no reply envelope: the answer is an ordinary location message.
+        if name == Some("send_location") {
+            self.buttons.push(share_location_button());
+            self.replies.push(Vec::new());
+            return;
+        }
         // Only recognized actions are executable. Never echo arbitrary JSON
         // back to the sender or expose private flow fields to the interface.
         let Some(json) = json.filter(|json| json.len() <= 64 * 1024) else {
@@ -235,6 +242,25 @@ impl Text {
             },
             card,
         }
+    }
+}
+
+fn share_location_button() -> InteractiveButton {
+    InteractiveButton {
+        label: "Send location".into(),
+        url: None,
+        action: InteractiveAction::ShareLocation,
+    }
+}
+
+/// Someone asked for our location. The request has no words of its own.
+pub(super) fn location_request() -> Content {
+    Content::Interactive {
+        text: "Location request".into(),
+        card: Some(Box::new(InteractiveCard {
+            buttons: vec![share_location_button()],
+            ..Default::default()
+        })),
     }
 }
 

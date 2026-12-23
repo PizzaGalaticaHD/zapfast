@@ -195,6 +195,10 @@ pub fn content_description(locale: Locale, content: &Content, text: &str) -> Str
     };
     let seconds = |seconds: &Option<u32>| seconds.map(crate::util::duration).unwrap_or_default();
     match content {
+        // A request for a location says so; a document alone reads below.
+        Content::Interactive {
+            card: Some(card), ..
+        } if card.asks_location() => content.summary_in(locale),
         Content::Text { .. } => text.to_owned(),
         Content::Interactive { card, .. } => {
             if let Some(name) = content.document_name() {

@@ -3653,7 +3653,7 @@ msgstr "Atualizada às {time}"
 
 #: src/ui/mod.rs:771
 msgid "Dismiss"
-msgstr ""
+msgstr "Dispensar"
 
 #: src/ui/mod.rs:786
 #, fuzzy
@@ -4346,6 +4346,114 @@ msgstr "Esta parte só pode ser vista no seu celular."
 #: src/ui/conversation/reply_blocks.rs
 msgid "This reply was edited, and this may be an earlier version of it."
 msgstr "Esta resposta foi editada, e esta pode ser uma versão anterior."
+
+#: src/scam.rs
+msgid "Asks for a verification code. Never share it: it gives away your account."
+msgstr "Pede um código de verificação. Nunca compartilhe: ele entrega a sua conta."
+
+#: src/scam.rs
+msgid "Says to have a new number and asks for money. Call the old number first."
+msgstr "Diz que está com número novo e pede dinheiro. Antes, ligue para o número antigo."
+
+#: src/scam.rs
+msgid "Sent a link that imitates another site."
+msgstr "Enviou um link que imita outro site."
+
+#: src/scam.rs
+msgid "Sent a file that can install a program."
+msgstr "Enviou um arquivo que pode instalar um programa."
+
+#: src/scam.rs
+msgid "Asks for money."
+msgstr "Pede dinheiro."
+
+#: src/scam.rs
+msgid "Says an account will be blocked or cancelled."
+msgstr "Diz que uma conta será bloqueada ou cancelada."
+
+#: src/scam.rs
+msgid "Promises a prize."
+msgstr "Promete um prêmio."
+
+#: src/scam.rs
+msgid "Offers easy money or work from home."
+msgstr "Oferece dinheiro fácil ou trabalho em casa."
+
+#: src/scam.rs
+msgid "Sent a shortened link that hides where it leads."
+msgstr "Enviou um link encurtado, que esconde o destino."
+
+#: src/ui/scam.rs
+msgid "This may be a scam"
+msgstr "Isto pode ser um golpe"
+
+#: src/ui/scam.rs
+msgid "Report"
+msgstr "Denunciar"
+
+#: src/ui/scam.rs
+msgid "Report to WhatsApp?"
+msgstr "Denunciar ao WhatsApp?"
+
+#: src/ui/scam.rs
+msgid "WhatsApp gets who sent the last message of {name}, its id and its time. The text of your messages is not sent."
+msgstr "O WhatsApp recebe quem enviou a última mensagem de {name}, o identificador e o horário dela. O texto das mensagens não é enviado."
+
+#: src/ui/scam.rs
+msgid "Reporting does not block the contact. You can block them too."
+msgstr "Denunciar não bloqueia o contato. Você também pode bloqueá-lo."
+
+#: src/backend/worker/scam.rs
+msgid "Could not send the report"
+msgstr "Não foi possível enviar a denúncia"
+
+#: src/backend/worker/scam.rs
+msgid "Report sent to WhatsApp"
+msgstr "Denúncia enviada ao WhatsApp"
+
+#: src/model.rs
+msgid "Location request"
+msgstr "Pedido de localização"
+
+#: src/ui/locations.rs
+msgid "{name} asked for your location. Nothing is shared until you press Send."
+msgstr "{name} pediu a sua localização. Nada é compartilhado até você clicar em Enviar."
+
+#: src/ui/locations.rs
+msgid "{name} gets this point once. It does not follow you, and it stays in the chat until it is deleted."
+msgstr "{name} recebe este ponto uma única vez. Ele não acompanha você e fica na conversa até ser apagado."
+
+#: src/ui/usernames.rs
+msgid "Find @{username} on WhatsApp"
+msgstr "Buscar @{username} no WhatsApp"
+
+#: src/ui/usernames.rs
+msgid "Nobody on WhatsApp has this username"
+msgstr "Ninguém no WhatsApp tem este nome de usuário"
+
+#: src/ui/usernames.rs
+msgid "Could not look up this username. Try again."
+msgstr "Não foi possível buscar este nome de usuário. Tente de novo."
+
+#: src/ui/usernames.rs
+msgid "Looking up @{username}…"
+msgstr "Buscando @{username}…"
+
+#: src/ui/usernames.rs
+msgid "@{username} asks for a username key. The person can tell you theirs."
+msgstr "@{username} pede uma chave do nome de usuário. A pessoa pode informar a dela."
+
+#: src/ui/usernames.rs
+msgid "That key did not match. Try again."
+msgstr "Essa chave não confere. Tente de novo."
+
+#: src/ui/usernames.rs
+msgid "Username key"
+msgstr "Chave do nome de usuário"
+
+#: src/ui/usernames.rs
+msgid "Find"
+msgstr "Buscar"
 
 #~ msgid "Back to the chats"
 #~ msgstr "Voltar para as conversas"

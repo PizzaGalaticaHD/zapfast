@@ -1,5 +1,6 @@
 //! Offline sample data for screenshots, recorded tours, and headless UI tests.
 
+mod identity;
 pub mod stock;
 pub mod tour;
 
@@ -2712,6 +2713,9 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
         return;
     };
     for part in page.split(',').map(str::trim) {
+        if identity::show(app, part) {
+            continue;
+        }
         match part {
             "history-date" => history_date_sample(app),
             "chat" | "" => {}
@@ -11129,6 +11133,14 @@ mod tests {
             "info-media",
             "info-docs",
             "info-links",
+            "usernames",
+            "username-info",
+            "username-find",
+            "username-key",
+            "scam-warning",
+            "scam-report",
+            "location-request",
+            "location-share",
             "group-description",
             "group-info",
             "group-info-rename",
@@ -12196,7 +12208,7 @@ mod tests {
     }
 
     /// Presses and releases the primary button at `pos`.
-    fn press_at(app: &mut App, ctx: &egui::Context, pos: egui::Pos2) {
+    pub(super) fn press_at(app: &mut App, ctx: &egui::Context, pos: egui::Pos2) {
         // Twice: the tooltip of the control the pointer left goes first.
         frame_with(app, ctx, vec![egui::Event::PointerMoved(pos)]);
         frame_with(app, ctx, Vec::new());
@@ -12216,7 +12228,7 @@ mod tests {
     }
 
     /// Clicks the accessible node labelled `label` with the role `role`.
-    fn press_labelled(
+    pub(super) fn press_labelled(
         app: &mut App,
         ctx: &egui::Context,
         label: &str,
@@ -13081,7 +13093,7 @@ mod tests {
     }
 
     /// Every text a frame of `page` paints, with where it painted it.
-    fn painted_texts(page: &str) -> (egui::Context, Vec<(String, egui::Rect)>) {
+    pub(super) fn painted_texts(page: &str) -> (egui::Context, Vec<(String, egui::Rect)>) {
         let mut app = app();
         let ctx = egui::Context::default();
         app.attach(&ctx);
@@ -20421,7 +20433,7 @@ mod tests {
     }
 
     /// One frame with AccessKit on; returns (label, role, centre) per node.
-    fn accessible_nodes(
+    pub(super) fn accessible_nodes(
         app: &mut App,
         ctx: &egui::Context,
         events: Vec<egui::Event>,

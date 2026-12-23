@@ -4,7 +4,7 @@ use egui::{Align, Layout};
 
 use crate::app::App;
 use crate::geo;
-use crate::model::Action;
+use crate::model::{Action, ReplyTarget};
 use crate::theme::{self, Icon};
 
 pub fn send(app: &mut App, ui: &mut egui::Ui, chat: &str) {
@@ -33,6 +33,20 @@ pub fn send(app: &mut App, ui: &mut egui::Ui, chat: &str) {
         });
     });
     ui.add_space(8.0);
+    let request = app.location_request.clone();
+    if request.is_some() {
+        theme::paragraph(
+            ui,
+            crate::i18n::gettext(
+                app.locale,
+                "{name} asked for your location. Nothing is shared until you press Send.",
+            )
+            .replace("{name}", &app.chat_title_of(chat)),
+            theme::regular(13.5),
+            palette.text,
+        );
+        ui.add_space(4.0);
+    }
     let hint = crate::i18n::gettext(app.locale, "Paste a map link or coordinates");
     ui.add(
         egui::TextEdit::singleline(&mut app.location_draft)
@@ -53,6 +67,17 @@ pub fn send(app: &mut App, ui: &mut egui::Ui, chat: &str) {
             if theme::link(ui, open.as_ref(), theme::regular(12.5), palette.link).clicked() {
                 app.actions.push(Action::OpenUrl(geo::map_url(here)));
             }
+            ui.add_space(4.0);
+            theme::paragraph(
+                ui,
+                crate::i18n::gettext(
+                    app.locale,
+                    "{name} gets this point once. It does not follow you, and it stays in the chat until it is deleted.",
+                )
+                .replace("{name}", &app.chat_title_of(chat)),
+                theme::regular(12.5),
+                palette.secondary,
+            );
         }
         None if app.location_draft.trim().is_empty() => {}
         // A short link names its spot only on the server it redirects
@@ -92,7 +117,10 @@ pub fn send(app: &mut App, ui: &mut egui::Ui, chat: &str) {
                     chat: chat.to_owned(),
                     latitude: here.latitude,
                     longitude: here.longitude,
-                    quoting: app.reply_to.clone(),
+                    quoting: request
+                        .clone()
+                        .map(|id| ReplyTarget { id, chat: None })
+                        .or_else(|| app.reply_to.clone()),
                 });
             }
         });
