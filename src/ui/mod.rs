@@ -33,6 +33,7 @@ pub mod rail;
 pub mod settings;
 pub mod update;
 pub mod updates;
+mod usernames;
 mod viewfinder;
 mod voice_bar;
 pub mod widgets;

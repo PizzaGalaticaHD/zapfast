@@ -140,6 +140,11 @@ pub struct Account {
     pub reply_when_loaded: Option<(ChatId, String)>,
     pub account_privacy: crate::privacy::Snapshot,
     pub blocklist: crate::blocking::Blocklist,
+    /// Usernames, and whose number is ours to see.
+    pub identities: crate::usernames::Identities,
+    /// The username being looked up in the New chat dialog.
+    pub username_lookup: Option<crate::usernames::Lookup>,
+    pub(crate) username_sequence: u64,
     pub interactive_sending: HashSet<(ChatId, String)>,
     pub group_saving: HashSet<ChatId>,
     /// Chats whose disappearing-timer change is on its way to WhatsApp. The
@@ -321,6 +326,9 @@ impl Account {
             reply_when_loaded: None,
             account_privacy: crate::privacy::Snapshot::default(),
             blocklist: Default::default(),
+            identities: Default::default(),
+            username_lookup: None,
+            username_sequence: 0,
             interactive_sending: HashSet::new(),
             group_saving: HashSet::new(),
             timer_saving: HashSet::new(),

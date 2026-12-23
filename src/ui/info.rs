@@ -256,7 +256,9 @@ struct Shown {
     has_chat: bool,
     group: bool,
     channel: bool,
+    /// The number, unless its owner keeps it from us.
     phone: Option<String>,
+    username: Option<String>,
     members: usize,
     can_leave: bool,
     can_edit_info: bool,
@@ -296,7 +298,8 @@ impl Shown {
             has_chat,
             group: chat.is_group(),
             channel: chat.is_channel(),
-            phone: chat.phone().map(str::to_owned),
+            phone: app.visible_digits(&chat.id).map(str::to_owned),
+            username: app.username(&chat.id),
             members: chat.participants.len(),
             can_leave: chat.can_leave(&ours),
             can_edit_info: chat.can_edit_info(),
@@ -537,6 +540,13 @@ fn identity(app: &mut App, ui: &mut egui::Ui, shown: &Shown, overlay: bool) {
             }
         } else {
             widgets::selectable_rich_text(ui, name, theme::bold(19.0), palette.text);
+        }
+        if let Some(username) = shown
+            .username
+            .as_ref()
+            .filter(|username| **username != shown.name)
+        {
+            theme::selectable_text(ui, username, theme::regular(13.5), palette.secondary);
         }
         if let Some(phone) = &shown.phone {
             theme::selectable_text(
@@ -863,7 +873,7 @@ fn actions(app: &mut App, ui: &mut egui::Ui, shown: &Shown, mine: bool, editable
             .into_owned(),
             vec![Action::EditContact {
                 id: id.to_owned(),
-                name: shown.name.trim_start_matches('~').to_owned(),
+                name: shown.name.trim_start_matches(['~', '@']).to_owned(),
             }],
         ));
     }
@@ -1250,11 +1260,14 @@ fn members(app: &mut App, ui: &mut egui::Ui, shown: &Shown) {
 }
 
 /// Whether the member `id` named `name` matches `needle`, the `search_key` of
-/// what was typed: by name, or by the digits of their number.
-fn member_matches(id: &str, name: &str, needle: &str, digits: &str) -> bool {
+/// what was typed: by name, by username, or by the digits of their number.
+fn member_matches(app: &App, id: &str, name: &str, needle: &str, digits: &str) -> bool {
     crate::util::search_matches(&crate::util::search_key(name), needle)
+        || app.identity_matches(id, needle)
         || (!digits.is_empty()
-            && crate::model::phone_of(id).is_some_and(|phone| phone.contains(digits)))
+            && app
+                .visible_digits(id)
+                .is_some_and(|phone| phone.contains(digits)))
 }
 
 /// Every member of a group, as WhatsApp's own "View all" lists them: a
@@ -1314,7 +1327,7 @@ fn members_view(app: &mut App, ui: &mut egui::Ui, chat: &str) {
         members
             .iter()
             .enumerate()
-            .filter(|(_, (id, name))| member_matches(id, name, &needle, &digits))
+            .filter(|(_, (id, name))| member_matches(app, id, name, &needle, &digits))
             .map(|(index, _)| index)
             .collect()
     };

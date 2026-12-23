@@ -788,7 +788,7 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
                                         chat.id.clone(),
                                     )));
                             }
-                            if let Some(phone) = chat.phone()
+                            if let Some(phone) = app.visible_digits(&chat.id)
                                 && super::menu::item(
                                     ui,
                                     Some(Icon::Copy),
@@ -1077,12 +1077,10 @@ fn subtitle(app: &App, chat: &Chat) -> (String, Color32) {
             return (crate::util::last_seen(app.locale, seen), palette.secondary);
         }
     }
-    match chat.phone() {
-        Some(phone) if !app.is_saved_contact(&chat.id) => {
-            (crate::util::phone(phone), palette.secondary)
-        }
-        _ => (String::new(), palette.secondary),
-    }
+    let detail = (!app.is_saved_contact(&chat.id))
+        .then(|| app.identity_detail(&chat.id, &app.chat_title(chat)))
+        .flatten();
+    (detail.unwrap_or_default(), palette.secondary)
 }
 
 /// Byte position of a freshly typed standalone trigger immediately before
@@ -1477,9 +1475,7 @@ fn mention_picker(app: &mut App, ui: &mut egui::Ui, chat: &Chat, field: egui::Id
                 {
                     everyone_alias.clone()
                 } else {
-                    crate::model::phone_of(id)
-                        .map(crate::util::phone)
-                        .unwrap_or_default()
+                    app.identity_detail(id, label).unwrap_or_default()
                 };
                 let detail = widgets::line(
                     ui,
@@ -2831,6 +2827,8 @@ struct View<'a> {
     keyboard_navigation: &'a std::cell::Cell<bool>,
     /// Resolves a name with the message's stored name as fallback.
     names_or: &'a dyn Fn(&str, Option<&str>) -> String,
+    /// The username to draw beside a group sender's name.
+    sender_detail: &'a dyn Fn(&str, &str) -> Option<String>,
     /// Resolves mention names without replacing our name with "You".
     mention_names: &'a dyn Fn(&str) -> String,
     avatars: &'a HashMap<String, Option<PathBuf>>,
@@ -3274,6 +3272,7 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
         avatars.insert(sender, picture);
     }
     let names_or = |id: &str, hint: Option<&str>| app.display_name_or(id, hint);
+    let sender_detail = |id: &str, name: &str| app.sender_detail(id, name);
     let mention_names = |id: &str| app.mention_name(id);
     let keyboard_navigation = std::cell::Cell::new(false);
     // The list's name says whose messages it holds. Built only while a screen
@@ -3319,6 +3318,7 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
         reaction_emoji: &app.settings.reaction_emoji,
         keyboard_navigation: &keyboard_navigation,
         names_or: &names_or,
+        sender_detail: &sender_detail,
         mention_names: &mention_names,
         avatars: &avatars,
         contacts: &app.contacts,
@@ -4246,7 +4246,16 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
                             let sender = if message.from_me {
                                 crate::i18n::gettext(view.locale, "You").into_owned()
                             } else {
-                                (view.names_or)(&message.sender, message.sender_name.as_deref())
+                                let name = (view.names_or)(
+                                    &message.sender,
+                                    message.sender_name.as_deref(),
+                                );
+                                match (view.sender_detail)(&message.sender, &name)
+                                    .filter(|_| view.chat.is_group())
+                                {
+                                    Some(detail) => format!("{name} {detail}"),
+                                    None => name,
+                                }
                             };
                             // The same text the bubble draws as its body or caption.
                             let text = match &message.content {
@@ -6073,15 +6082,17 @@ fn bubble_frame(
         ui.spacing_mut().item_spacing.y = 4.0;
         if show_sender && view.chat.is_group() {
             let name = (view.names_or)(&message.sender, message.sender_name.as_deref());
-            let response = widgets::rich_text(
+            let detail = (view.sender_detail)(&message.sender, &name);
+            let heading = sender_heading(
                 ui,
                 &name,
-                theme::semibold(13.0),
+                detail.as_deref(),
                 palette.sender(crate::util::hue(&message.sender)),
+                palette.secondary,
             );
             let response = ui
                 .interact(
-                    response.rect,
+                    heading,
                     ui.scope_id().with(("sender", &message.id)),
                     Sense::CLICK,
                 )
@@ -6808,6 +6819,52 @@ fn quote_colours(palette: &Palette, own: bool, tint: impl FnOnce() -> Color32) -
         name: tint,
         text: palette.secondary,
     }
+}
+
+/// Lays out a sender's name with their username after it, and answers where
+/// the name is: the username gives way first where the bubble is narrow.
+fn sender_heading(
+    ui: &mut egui::Ui,
+    name: &str,
+    detail: Option<&str>,
+    colour: Color32,
+    secondary: Color32,
+) -> Rect {
+    let font = theme::semibold(13.0);
+    let width = ui.available_width();
+    let Some(detail) = detail.filter(|_| width >= 56.0) else {
+        return widgets::rich_text(ui, name, font, colour).rect;
+    };
+    let gap = 6.0;
+    let detail = widgets::line(ui, detail, theme::regular(11.5), secondary, width * 0.42, 1);
+    let name = widgets::line(
+        ui,
+        name,
+        font,
+        colour,
+        (width - detail.size().x - gap).max(1.0),
+        1,
+    );
+    let (row, _) = ui.allocate_exact_size(
+        vec2(
+            name.size().x + gap + detail.size().x,
+            name.size().y.max(detail.size().y),
+        ),
+        Sense::hover(),
+    );
+    let name_rect = Rect::from_min_size(
+        pos2(row.left(), row.center().y - name.size().y / 2.0),
+        name.size(),
+    );
+    if ui.is_rect_visible(row) {
+        let at = pos2(
+            name_rect.right() + gap,
+            row.center().y - detail.size().y / 2.0,
+        );
+        name.paint(ui, name_rect.min, colour);
+        detail.paint(ui, at, secondary);
+    }
+    name_rect
 }
 
 /// Whether a quote is of one of our own messages.
@@ -7901,6 +7958,7 @@ pub(crate) fn list_menu(
         .into_iter()
         .collect();
     let names_or = |id: &str, hint: Option<&str>| app.display_name_or(id, hint);
+    let sender_detail = |id: &str, name: &str| app.sender_detail(id, name);
     let mention_names = |id: &str| app.mention_name(id);
     let avatars = HashMap::new();
     let keyboard_navigation = std::cell::Cell::new(false);
@@ -7921,6 +7979,7 @@ pub(crate) fn list_menu(
         reaction_emoji: &app.settings.reaction_emoji,
         keyboard_navigation: &keyboard_navigation,
         names_or: &names_or,
+        sender_detail: &sender_detail,
         mention_names: &mention_names,
         avatars: &avatars,
         contacts: &app.contacts,
@@ -14661,6 +14720,7 @@ END:VCARD"
         );
         let chat = Chat::new("1@s.whatsapp.net".into(), "Ada".into());
         let names_or = |id: &str, hint: Option<&str>| app.display_name_or(id, hint);
+        let sender_detail = |id: &str, name: &str| app.sender_detail(id, name);
         let mention_names = |id: &str| app.mention_name(id);
         let avatars = HashMap::new();
         let keyboard_navigation = std::cell::Cell::new(false);
@@ -14680,6 +14740,7 @@ END:VCARD"
             reaction_emoji: &app.settings.reaction_emoji,
             keyboard_navigation: &keyboard_navigation,
             names_or: &names_or,
+            sender_detail: &sender_detail,
             mention_names: &mention_names,
             avatars: &avatars,
             contacts: &app.contacts,

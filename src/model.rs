@@ -3467,6 +3467,12 @@ pub enum Action {
     /// Checks a number, optionally saves it, and opens its chat.
     /// `to_phone` is the dialog's "Save to phone" choice; `None` uses the
     /// last one.
+    /// Looks up who has a username, to open their chat. The key goes along
+    /// once WhatsApp asked for one.
+    FindUsername {
+        username: String,
+        key: Option<crate::usernames::Key>,
+    },
     NewContact {
         phone: String,
         first: String,
