@@ -357,6 +357,14 @@ protocol. These notes are for coding agents and new contributors.
   and the phone's own message, filed later, retires it
   (`retire_local_call_twins`); local entries are never sent, read-receipted, reacted to or forwarded. The
   Calls page reads `archive::call_log` per account.
+- How a call shows: `App::call_layout` picks the card of a ringing call (the
+  default of `settings.incoming_calls`), the thin bar of a voice call answered
+  from it, the mini window or the full one, all in the one call viewport
+  (`ui::call::window`, or the standalone `WindowKind::Call` while the main
+  window is closed or minimized). The card and the bar sit at the bottom right
+  of the work area (`ui::call::work_area`) and never take the focus
+  (`with_active(false)`); a ringing call changes nothing about the main window,
+  and only expanding it or accepting video opens the full window.
 - Status updates (the Updates page, `src/ui/updates.rs`; the worker's
   `backend/worker/statuses.rs`) are filed in the archive's `statuses` table
   for their 24 hours, with each post's raw protobuf so its media can be

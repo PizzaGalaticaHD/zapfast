@@ -16,12 +16,26 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use super::{App, CALL_FAREWELL, notification_sound};
+use super::{App, CALL_FAREWELL, WindowKind, notification_sound};
 use crate::backend::{Backend, Command};
 use crate::call_tones::Tone;
 use crate::calls::{CallPhase, CallUpdate};
 use crate::model::{AccountId, Action, CallDirection, Chat, ChatId};
-use crate::settings::NotificationSound;
+use crate::settings::{IncomingCallStyle, NotificationSound};
+
+/// Which shape the call window takes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CallLayout {
+    /// The full call window.
+    #[default]
+    Full,
+    /// The compact floating window of a call the reader stepped away from.
+    Mini,
+    /// The card a ringing call shows at the bottom right of the screen.
+    Card,
+    /// The thin bar of a voice call answered from the card.
+    Bar,
+}
 
 /// One person on a group call, as the call screen draws them.
 #[derive(Clone, Debug, PartialEq)]
@@ -57,16 +71,50 @@ impl App {
             && !self.call_surface_hidden
     }
 
-    /// Whether a call (or its farewell after ending compact) is currently
-    /// stepped away into the compact floating call window. Locked chats and
-    /// locked app screens stay behind the discreet bottom strip instead.
+    /// Whether a call (or its farewell) is currently in one of the compact
+    /// shapes of the call window: the ringing card, the voice bar or the mini
+    /// window. Locked chats and locked app screens stay behind the discreet
+    /// bottom strip instead.
     pub fn call_floating(&self) -> bool {
-        self.call
-            .as_ref()
-            .is_some_and(|call| call.phase != CallPhase::Incoming)
+        self.call.is_some()
             && self.call_surface_hidden
             && !self.call_is_private()
             && !self.app_lock.is_locked()
+    }
+
+    /// Which shape the call window takes now.
+    pub fn call_layout(&self) -> CallLayout {
+        let Some(call) = self.call.as_ref().filter(|_| self.call_floating()) else {
+            return CallLayout::Full;
+        };
+        // A call that ended without being answered here says so on the card.
+        let unanswered = call.phase == CallPhase::Incoming
+            || (self.call_card
+                && !call.phase.is_live()
+                && self.call_answering != Some(call.generation));
+        if unanswered {
+            CallLayout::Card
+        } else if self.call_card
+            && !call.video
+            && !call.camera_on
+            && !call.remote_video
+            && !call.video_requested
+        {
+            CallLayout::Bar
+        } else {
+            CallLayout::Mini
+        }
+    }
+
+    /// Whether the ringing call takes the whole screen, as Settings asks.
+    pub(crate) fn call_rings_full_screen(&self) -> bool {
+        self.settings.incoming_calls == IncomingCallStyle::FullScreen
+            && !self.call_surface_hidden
+            && self.call_window_open()
+            && self
+                .call
+                .as_ref()
+                .is_some_and(|call| call.phase == CallPhase::Incoming)
     }
 
     /// Whether a call window should be open on screen: any live or farewell call
@@ -89,14 +137,14 @@ impl App {
     }
 
     /// The window level the call window wants right now: always-on-top while
-    /// ringing or when pinned (which compact mini mode sets automatically),
-    /// normal otherwise.
+    /// ringing (unless Settings turns that off) or when pinned (which compact
+    /// mini mode sets by the same setting), normal otherwise.
     pub fn call_window_level(&self) -> egui::viewport::WindowLevel {
         let incoming = self
             .call
             .as_ref()
             .is_some_and(|call| call.phase == CallPhase::Incoming);
-        if incoming || self.call_window_pinned {
+        if (incoming && self.settings.calls_on_top) || self.call_window_pinned {
             egui::viewport::WindowLevel::AlwaysOnTop
         } else {
             egui::viewport::WindowLevel::Normal
@@ -111,9 +159,96 @@ impl App {
         self.call_surface_until = None;
         self.call_placed = None;
         self.call_rings = None;
-        self.call_window_pinned = false;
+        self.reset_call_shape();
         self.drop_call_frames();
         self.sync_call_tone();
+    }
+
+    /// Forgets how the last call was shown.
+    fn reset_call_shape(&mut self) {
+        self.call_window_pinned = false;
+        self.call_card = false;
+        self.call_bar_devices = false;
+    }
+
+    /// Shows a call that just began ringing as Settings asks: a card that
+    /// takes neither the focus nor the main window, the full call window, or
+    /// the full window over the whole screen. A locked chat's call waits
+    /// behind the bar either way. With no window (the tray), one is made for
+    /// the call alone, which closes with it.
+    fn present_incoming_call(&mut self) {
+        let private = self.call_is_private();
+        self.call_card = self.settings.incoming_calls == IncomingCallStyle::Compact;
+        self.call_bar_devices = false;
+        self.call_surface_hidden = private || self.call_card;
+        self.call_window_pinned = self.call_card && self.settings.calls_on_top;
+        self.call_fullscreen = self.call_rings_full_screen();
+        if self.window_hidden && self.call_window_open() {
+            self.pending_window_kind = WindowKind::Call;
+            self.wants_show = true;
+        }
+    }
+
+    /// Where the window goes once the standalone call window closes: the main
+    /// window comes back minimized if that is how the call found it, and
+    /// otherwise as closing it would leave it.
+    pub(super) fn leave_call_window(&mut self, reopen: bool) {
+        self.pending_window_kind = WindowKind::Main;
+        if std::mem::take(&mut self.call_window_from_minimized) {
+            self.reopen = true;
+            self.restore_minimized = true;
+        } else if reopen {
+            self.reopen = true;
+        } else {
+            self.hide_intent = true;
+        }
+    }
+
+    /// Whether the main window about to be made comes back minimized, after
+    /// standing aside for a call.
+    pub fn restores_minimized(&self) -> bool {
+        self.restore_minimized
+    }
+
+    /// Declines the ringing call and opens its chat with the message field
+    /// ready. Nothing is written or sent: that is the reader's own to do.
+    fn reply_to_call(&mut self, ctx: &egui::Context) {
+        let Some(call) = self
+            .call
+            .clone()
+            .filter(|call| call.phase == CallPhase::Incoming)
+        else {
+            return;
+        };
+        if call.chat.is_empty() || self.call_is_private() || self.app_lock.is_locked() {
+            return;
+        }
+        let account = self.call_account.clone();
+        self.send_call_command(Command::DeclineCall {
+            generation: call.generation,
+        });
+        self.dismiss_call();
+        if let Some(account) = account {
+            self.switch_account(&account);
+        }
+        // The reader asked to be brought to the chat: the main window comes
+        // forward, and not minimized.
+        self.call_window_from_minimized = false;
+        if self.chat(&call.chat).is_some() {
+            self.apply(Action::OpenChat(call.chat), ctx);
+        } else {
+            let name = self.display_name(&call.chat);
+            self.apply(
+                Action::StartChat {
+                    id: call.chat,
+                    name,
+                    dismiss_dialog: false,
+                },
+                ctx,
+            );
+        }
+        self.apply(Action::FocusComposer, ctx);
+        self.apply(Action::ShowWindow, ctx);
     }
 
     /// Whether this chat of the account on screen has the live call, which is
@@ -156,6 +291,26 @@ impl App {
                     .iter()
                     .any(|chat| chat.id == call.chat && chat.locked)
             })
+    }
+
+    /// The call window's smallest and wanted sizes in a shape, in points.
+    pub fn call_window_sizes(&self, layout: CallLayout) -> (egui::Vec2, egui::Vec2) {
+        use crate::ui::call;
+        match layout {
+            CallLayout::Full => (
+                call::CALL_WINDOW_MIN,
+                self.call_window_size.max(call::CALL_WINDOW_MIN),
+            ),
+            CallLayout::Mini => (
+                call::FLOATING_MIN,
+                self.call_floating_size.max(call::FLOATING_MIN),
+            ),
+            CallLayout::Card => (call::CARD_SIZE, call::CARD_SIZE),
+            CallLayout::Bar if self.call_bar_devices => {
+                (call::BAR_DEVICES_SIZE, call::BAR_DEVICES_SIZE)
+            }
+            CallLayout::Bar => (call::BAR_SIZE, call::BAR_SIZE),
+        }
     }
 
     /// Whether the call belongs to a chat the lock is hiding right now: a
@@ -435,11 +590,11 @@ impl App {
             self.call_notified = None;
             self.notifications.clear_call(&account, &update.chat);
         }
-        let ringing = update.phase == CallPhase::Incoming
-            && self
-                .call
-                .as_ref()
-                .is_none_or(|current| current.generation != update.generation);
+        let new_call = self
+            .call
+            .as_ref()
+            .is_none_or(|current| current.generation != update.generation);
+        let ringing = update.phase == CallPhase::Incoming && new_call;
         let finished = !update.phase.is_live();
         let incoming = update.direction == CallDirection::Incoming;
         let was_live = self.call_live() && !other_account;
@@ -481,11 +636,14 @@ impl App {
             self.call_surface_hidden = self.call_is_private() || self.call_surface_hidden;
         } else {
             self.call_surface_until = None;
-            // A call that has just begun takes the screen, unless its chat is
-            // locked: then it waits in the bar under the folder's name.
-            if !was_live {
+            if ringing {
+                self.present_incoming_call();
+            } else if !was_live || (new_call && self.call_card) {
+                // A call that has just begun takes the screen, unless its chat
+                // is locked: then it waits in the bar under the folder's name.
+                // One that takes a card's place does not keep its shape.
                 self.call_surface_hidden = self.call_is_private();
-                self.call_window_pinned = false;
+                self.reset_call_shape();
             }
         }
         if finished || incoming {
@@ -579,7 +737,7 @@ impl App {
         self.call_surface_until = None;
         self.call_placed = None;
         self.call_rings = None;
-        self.call_window_pinned = false;
+        self.reset_call_shape();
         self.drop_call_frames();
         self.sync_call_tone();
         self.request_call_repaint();
@@ -770,11 +928,21 @@ impl App {
     /// call's tone.
     pub(super) fn tick_call(&mut self, ctx: &egui::Context) {
         let now = Instant::now();
+        // The demo's `call-later` page: a call that rings after a few seconds.
+        #[cfg(any(test, feature = "demo"))]
+        if let Some(at) = self.demo_ring_at {
+            if now >= at {
+                self.demo_ring_at = None;
+                self.handle_call_update(crate::demo::ringing_sample());
+            } else {
+                ctx.request_repaint_after(at.saturating_duration_since(now));
+            }
+        }
         if self.call_surface_until.is_some_and(|until| now >= until) {
             self.call_surface_until = None;
             self.call = None;
             self.call_account = None;
-            self.call_window_pinned = false;
+            self.reset_call_shape();
             self.drop_call_frames();
         }
         if self.call_is_private() {
@@ -794,8 +962,9 @@ impl App {
             self.handle_call_update(call.not_placed());
         }
         // Full screen belongs to the call surface while the reader is looking
-        // at it: however the surface was put aside, the window comes back.
-        if self.call_fullscreen && !self.call_surface_open() {
+        // at it, or to a ringing call that asked for it: however the surface
+        // was put aside, the window comes back.
+        if self.call_fullscreen && !self.call_surface_open() && !self.call_rings_full_screen() {
             self.set_call_fullscreen(ctx, false);
         }
         self.sync_call_tone();
@@ -826,7 +995,17 @@ impl App {
             }
             Action::StartCall(chat) => self.place_call(chat, false),
             Action::StartVideoCall(chat) => self.place_call(chat, true),
-            Action::SetCallCamera(on) => self.send_call_command(Command::SetCallCamera(on)),
+            Action::SetCallCamera(on) => {
+                // Accepting a request to switch to video opens the full window.
+                if on
+                    && self.call_card
+                    && self.call.as_ref().is_some_and(|call| call.video_requested)
+                {
+                    self.call_surface_hidden = false;
+                    self.call_window_pinned = false;
+                }
+                self.send_call_command(Command::SetCallCamera(on));
+            }
             Action::SetCallCameraDevice(device) => {
                 self.send_call_command(Command::SetCallCameraDevice(device));
             }
@@ -835,6 +1014,12 @@ impl App {
                     && self.call_answering != Some(call.generation)
                 {
                     self.call_answering = Some(call.generation);
+                    // Answering video from the card opens the full window;
+                    // voice stays compact and becomes the bar.
+                    if call.video && self.call_card {
+                        self.call_surface_hidden = false;
+                        self.call_window_pinned = false;
+                    }
                     self.send_call_command(Command::AnswerCall);
                 }
             }
@@ -860,9 +1045,16 @@ impl App {
             Action::SetCallSpeaker(device) => {
                 self.send_call_command(Command::SetCallSpeaker(device));
             }
+            Action::ReplyToCall => self.reply_to_call(ctx),
+            Action::ToggleCallBarDevices => {
+                if self.call.is_some() {
+                    self.call_bar_devices = !self.call_bar_devices;
+                }
+            }
             Action::LeaveCallSurface => {
                 self.call_surface_hidden = true;
-                self.call_window_pinned = true;
+                self.call_bar_devices = false;
+                self.call_window_pinned = self.settings.calls_on_top;
                 if self.call_fullscreen {
                     self.set_call_fullscreen(ctx, false);
                 }
@@ -922,7 +1114,7 @@ impl App {
             self.call_rings = None;
             self.call_cancel = None;
             self.call_placed = None;
-            self.call_window_pinned = false;
+            self.reset_call_shape();
             self.drop_call_frames();
             self.sync_call_tone();
         }
@@ -1010,25 +1202,28 @@ mod tests {
     }
 
     #[test]
-    fn a_ringing_call_takes_the_screen_and_is_announced_once() {
+    fn a_ringing_call_shows_a_card_and_is_announced_once() {
         let directory = tempfile::tempdir().unwrap();
         let (mut app, _) = app(directory.path());
         app.handle_call_update(update(1, CallPhase::Incoming));
         assert!(app.call_live());
-        assert!(!app.call_surface_hidden, "a ringing call takes the screen");
         assert!(
-            !app.call_surface_open(),
-            "but it is answered, not stepped away from"
+            app.call_floating(),
+            "a ringing call is a card, not the screen"
         );
+        assert_eq!(app.call_layout(), CallLayout::Card);
+        assert!(!app.call_surface_open());
+        assert!(!app.call_fullscreen);
         assert_eq!(app.notifications.shown.len(), 1, "the desktop is told");
         assert_eq!(app.notifications.shown[0].title, "Ada");
         // The same call again is not a second ring.
         app.handle_call_update(update(1, CallPhase::Incoming));
         assert_eq!(app.notifications.shown.len(), 1);
-        // Answered, its notification is taken back and the call stays up.
+        // Answered, its notification is taken back and the voice call keeps to
+        // the thin bar.
         app.handle_call_update(update(1, CallPhase::Active));
         assert_eq!(app.call_notified, None);
-        assert!(app.call_surface_open(), "the running call is the screen");
+        assert_eq!(app.call_layout(), CallLayout::Bar);
     }
 
     #[test]
@@ -1740,13 +1935,15 @@ mod tests {
         let (mut app, _) = app(directory.path());
         let ctx = egui::Context::default();
 
-        // Incoming call never floats.
+        // A ringing call floats as its card until it is expanded.
         app.handle_call_update(update(1, CallPhase::Incoming));
-        app.apply(Action::LeaveCallSurface, &ctx);
+        assert_eq!(app.call_layout(), CallLayout::Card);
+        app.apply(Action::ReturnToCall, &ctx);
         assert!(!app.call_floating());
 
-        // Active voice call floats.
+        // Stepped away from, an active voice call floats.
         app.handle_call_update(update(1, CallPhase::Active));
+        app.apply(Action::LeaveCallSurface, &ctx);
         assert!(app.call_floating());
 
         // Active video call floats too.
@@ -1876,8 +2073,11 @@ mod tests {
             egui::viewport::WindowLevel::AlwaysOnTop
         );
 
-        // Active full call window starts normal (unpinned), can be pinned.
+        // The bar keeps on top as well; the expanded window starts normal
+        // (unpinned) and can be pinned.
         app.handle_call_update(update(1, CallPhase::Active));
+        assert!(app.call_window_pinned);
+        app.apply(Action::ReturnToCall, &ctx);
         assert!(!app.call_window_pinned);
         assert_eq!(app.call_window_level(), egui::viewport::WindowLevel::Normal);
 
@@ -2350,5 +2550,422 @@ mod tests {
                     .any(|cmd| matches!(cmd, egui::ViewportCommand::Title(_)))),
             "unchanged title must not be resent every frame"
         );
+    }
+
+    /// One pass of the main window as eframe runs it, with a second viewport
+    /// for the call: what the main window was told, and how the call's window
+    /// was built.
+    fn native_pass(
+        app: &mut App,
+        ctx: &egui::Context,
+    ) -> (Vec<egui::ViewportCommand>, Option<egui::ViewportBuilder>) {
+        type Seen = (Vec<egui::ViewportCommand>, Option<egui::ViewportBuilder>);
+        let seen = std::rc::Rc::new(std::cell::RefCell::new(Seen::default()));
+        let inner = seen.clone();
+        egui::Context::set_immediate_viewport_renderer(move |ctx, mut viewport| {
+            let id = viewport.ids.this;
+            let mut input = egui::RawInput {
+                viewport_id: id,
+                ..Default::default()
+            };
+            input.viewports.insert(id, egui::ViewportInfo::default());
+            let mut output = ctx.run_ui(input, |ui| (viewport.viewport_ui_cb)(ui));
+            output.textures_delta.clear();
+            let mut seen = inner.borrow_mut();
+            if let Some(root) = output.viewport_output.get(&egui::ViewportId::ROOT) {
+                seen.0.extend(root.commands.iter().cloned());
+            }
+            seen.1 = Some(viewport.builder);
+        });
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            app.window_logic(ui.ctx());
+            app.frame_ui(ui);
+        });
+        output.textures_delta.clear();
+        let mut seen = seen.borrow_mut();
+        if let Some(root) = output.viewport_output.get(&egui::ViewportId::ROOT) {
+            seen.0.extend(root.commands.iter().cloned());
+        }
+        std::mem::take(&mut *seen)
+    }
+
+    /// Whether a command would move, resize or focus the window it is sent to.
+    fn moves_the_window(command: &egui::ViewportCommand) -> bool {
+        use egui::ViewportCommand as C;
+        matches!(
+            command,
+            C::InnerSize(_)
+                | C::MinInnerSize(_)
+                | C::OuterPosition(_)
+                | C::Maximized(_)
+                | C::Minimized(_)
+                | C::Fullscreen(_)
+                | C::Visible(_)
+                | C::Decorations(_)
+                | C::WindowLevel(_)
+                | C::Focus
+        )
+    }
+
+    #[test]
+    fn a_ringing_call_leaves_the_main_window_and_the_focus_alone() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _) = app(directory.path());
+        let ctx = egui::Context::default();
+        ctx.set_embed_viewports(false);
+        app.attach(&ctx);
+        native_pass(&mut app, &ctx);
+        native_pass(&mut app, &ctx);
+
+        app.handle_call_update(update(1, CallPhase::Incoming));
+        let (commands, card) = native_pass(&mut app, &ctx);
+        assert!(!commands.iter().any(moves_the_window), "{commands:?}");
+        let card = card.expect("the card has a window of its own");
+        assert_eq!(card.active, Some(false), "it takes no focus");
+        assert_eq!(card.inner_size, Some(crate::ui::call::CARD_SIZE));
+        assert_eq!(card.decorations, Some(false));
+        assert_eq!(card.resizable, Some(false));
+        assert_eq!(
+            card.window_level,
+            Some(egui::viewport::WindowLevel::AlwaysOnTop)
+        );
+        #[cfg(windows)]
+        assert!(card.position.is_some(), "placed by the work area");
+
+        // Answering keeps the main window where it was, too.
+        app.apply(Action::AnswerCall, &ctx);
+        app.handle_call_update(update(1, CallPhase::Active));
+        let (commands, bar) = native_pass(&mut app, &ctx);
+        assert!(!commands.iter().any(moves_the_window), "{commands:?}");
+        assert_eq!(bar.expect("the bar").active, Some(false));
+    }
+
+    #[test]
+    fn a_call_ringing_in_the_tray_opens_the_card_alone() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _) = app(directory.path());
+        app.window_hidden = true;
+        app.handle_call_update(update(1, CallPhase::Incoming));
+        assert!(app.wants_show);
+        assert_eq!(app.pending_window_kind, crate::app::WindowKind::Call);
+        assert_eq!(app.call_layout(), CallLayout::Card);
+    }
+
+    #[test]
+    fn a_card_over_a_minimized_window_gives_it_back_minimized() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _) = app(directory.path());
+        let ctx = egui::Context::default();
+        ctx.set_embed_viewports(false);
+        app.handle_call_update(update(1, CallPhase::Incoming));
+
+        let mut input = egui::RawInput::default();
+        input
+            .viewports
+            .entry(egui::ViewportId::ROOT)
+            .or_default()
+            .minimized = Some(true);
+        let mut out = ctx.run_ui(input, |ui| app.window_logic(ui.ctx()));
+        out.textures_delta.clear();
+        assert_eq!(app.pending_window_kind, crate::app::WindowKind::Call);
+        app.attach(&ctx);
+        assert_eq!(app.call_layout(), CallLayout::Card);
+
+        app.apply(Action::DeclineCall, &ctx);
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| app.window_logic(ui.ctx()));
+        out.textures_delta.clear();
+        assert_eq!(app.pending_window_kind, crate::app::WindowKind::Main);
+        assert!(app.reopen);
+        assert!(app.restores_minimized());
+
+        app.attach(&ctx);
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| app.window_logic(ui.ctx()));
+        out.textures_delta.clear();
+        assert!(
+            out.viewport_output
+                .get(&egui::ViewportId::ROOT)
+                .is_some_and(|vp| vp
+                    .commands
+                    .contains(&egui::ViewportCommand::Minimized(true)))
+        );
+        assert!(!app.restores_minimized(), "only once");
+    }
+
+    #[test]
+    fn replying_with_a_message_declines_and_opens_the_chat_to_write() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, mut commands) = app(directory.path());
+        let ctx = egui::Context::default();
+        app.handle_call_update(update(1, CallPhase::Incoming));
+        let _ = sent(&mut commands);
+
+        app.apply(Action::ReplyToCall, &ctx);
+        let commands = sent(&mut commands);
+        assert!(
+            commands
+                .iter()
+                .any(|command| matches!(command, Command::DeclineCall { generation: 1 }))
+        );
+        assert!(
+            !commands
+                .iter()
+                .any(|command| format!("{command:?}").starts_with("Send")),
+            "nothing is sent: {commands:?}"
+        );
+        assert!(app.call.is_none());
+        assert_eq!(app.open_chat.as_deref(), Some(ADA));
+        assert!(app.focus_composer, "ready to write");
+        assert!(app.composer.is_empty(), "nothing is written for the reader");
+    }
+
+    #[test]
+    fn replying_from_the_call_window_brings_the_chat_window_back() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _) = app(directory.path());
+        let ctx = egui::Context::default();
+        app.handle_call_update(update(1, CallPhase::Incoming));
+        app.window_kind = crate::app::WindowKind::Call;
+        app.pending_window_kind = crate::app::WindowKind::Call;
+        app.call_window_from_minimized = true;
+
+        app.apply(Action::ReplyToCall, &ctx);
+        assert_eq!(app.pending_window_kind, crate::app::WindowKind::Main);
+        assert!(app.reopen);
+        assert!(!app.call_window_from_minimized, "not back to minimized");
+        assert_eq!(app.open_chat.as_deref(), Some(ADA));
+    }
+
+    #[test]
+    fn replying_does_nothing_once_answered_or_behind_a_lock() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, mut commands) = app(directory.path());
+        let ctx = egui::Context::default();
+        app.handle_call_update(update(1, CallPhase::Active));
+        app.apply(Action::ReplyToCall, &ctx);
+        assert!(app.call.is_some());
+
+        let directory = tempfile::tempdir().unwrap();
+        let (mut locked, mut locked_commands) = self::app(directory.path());
+        locked.settings.set_chat_lock_code(Some("test-code"));
+        locked.chats[0].locked = true;
+        locked.handle_call_update(update(1, CallPhase::Incoming));
+        locked.apply(Action::ReplyToCall, &ctx);
+        assert!(locked.call.is_some());
+        for commands in [&mut commands, &mut locked_commands] {
+            assert!(
+                !sent(commands)
+                    .iter()
+                    .any(|command| matches!(command, Command::DeclineCall { .. }))
+            );
+        }
+    }
+
+    #[test]
+    fn answering_voice_keeps_a_bar_and_video_opens_the_window() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, mut commands) = app(directory.path());
+        let ctx = egui::Context::default();
+        app.handle_call_update(update(1, CallPhase::Incoming));
+        app.apply(Action::AnswerCall, &ctx);
+        assert_eq!(app.call_layout(), CallLayout::Card, "still connecting");
+        app.handle_call_update(update(1, CallPhase::Active));
+        assert_eq!(app.call_layout(), CallLayout::Bar);
+        assert_eq!(
+            app.call_window_level(),
+            egui::viewport::WindowLevel::AlwaysOnTop
+        );
+        assert_eq!(
+            app.call_window_sizes(CallLayout::Bar).1,
+            crate::ui::call::BAR_SIZE
+        );
+
+        // The bar carries the devices, mute and hang up.
+        app.apply(Action::ToggleCallBarDevices, &ctx);
+        assert_eq!(
+            app.call_window_sizes(app.call_layout()).1,
+            crate::ui::call::BAR_DEVICES_SIZE
+        );
+        let _ = sent(&mut commands);
+        app.apply(Action::SetCallMuted(true), &ctx);
+        app.apply(Action::SetCallMicrophone(Some("usb".into())), &ctx);
+        assert!(matches!(
+            sent(&mut commands).as_slice(),
+            [
+                Command::SetCallMuted(true),
+                Command::SetCallMicrophone(Some(_))
+            ]
+        ));
+
+        // Expanding is the reader's choice, and stepping away goes back to the
+        // bar with the devices folded.
+        app.apply(Action::ReturnToCall, &ctx);
+        assert!(app.call_surface_open());
+        assert_eq!(app.call_layout(), CallLayout::Full);
+        app.apply(Action::LeaveCallSurface, &ctx);
+        assert_eq!(app.call_layout(), CallLayout::Bar);
+        assert_eq!(
+            app.call_window_sizes(app.call_layout()).1,
+            crate::ui::call::BAR_SIZE
+        );
+        app.apply(Action::HangupCall, &ctx);
+        assert!(app.call.is_none());
+        assert!(!app.call_card);
+
+        // Accepting video opens the window at once.
+        let mut video = update(2, CallPhase::Incoming);
+        video.video = true;
+        app.handle_call_update(video.clone());
+        assert_eq!(app.call_layout(), CallLayout::Card);
+        app.apply(Action::AnswerCall, &ctx);
+        assert_eq!(app.call_layout(), CallLayout::Full);
+        video.phase = CallPhase::Active;
+        app.handle_call_update(video);
+        assert!(app.call_surface_open());
+    }
+
+    #[test]
+    fn a_request_for_video_on_the_bar_opens_the_window_only_when_accepted() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _) = app(directory.path());
+        let ctx = egui::Context::default();
+        app.handle_call_update(update(1, CallPhase::Incoming));
+        app.apply(Action::AnswerCall, &ctx);
+        app.handle_call_update(update(1, CallPhase::Active));
+        let mut asked = update(1, CallPhase::Active);
+        asked.video_requested = true;
+        app.handle_call_update(asked);
+        assert_eq!(app.call_layout(), CallLayout::Mini, "offered, not opened");
+        app.apply(Action::SetCallCamera(true), &ctx);
+        assert_eq!(app.call_layout(), CallLayout::Full);
+    }
+
+    #[test]
+    fn a_missed_call_says_so_on_the_card() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _) = app(directory.path());
+        app.handle_call_update(update(1, CallPhase::Incoming));
+        app.handle_call_update(ended(1, CallOutcome::Missed));
+        assert_eq!(app.call_layout(), CallLayout::Card);
+    }
+
+    #[test]
+    fn the_incoming_call_setting_picks_how_a_call_rings() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _) = app(directory.path());
+        let ctx = egui::Context::default();
+        app.settings.incoming_calls = IncomingCallStyle::Window;
+        app.handle_call_update(update(1, CallPhase::Incoming));
+        assert!(!app.call_floating());
+        assert_eq!(app.call_layout(), CallLayout::Full);
+        assert!(!app.call_fullscreen);
+        app.apply(Action::DeclineCall, &ctx);
+
+        app.settings.incoming_calls = IncomingCallStyle::FullScreen;
+        app.handle_call_update(update(2, CallPhase::Incoming));
+        assert!(!app.call_floating());
+        assert!(app.call_fullscreen);
+        app.tick_call(&ctx);
+        assert!(app.call_fullscreen, "ringing keeps the screen");
+        app.apply(Action::DeclineCall, &ctx);
+        app.tick_call(&ctx);
+        assert!(!app.call_fullscreen);
+
+        app.settings.incoming_calls = IncomingCallStyle::Compact;
+        app.settings.calls_on_top = false;
+        app.handle_call_update(update(3, CallPhase::Incoming));
+        assert_eq!(app.call_layout(), CallLayout::Card);
+        assert_eq!(app.call_window_level(), egui::viewport::WindowLevel::Normal);
+    }
+
+    #[test]
+    fn a_locked_app_or_chat_shows_no_card() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _) = app(directory.path());
+        app.settings.set_chat_lock_code(Some("test-code"));
+        app.chats[0].locked = true;
+        app.handle_call_update(update(1, CallPhase::Incoming));
+        assert!(!app.call_floating());
+        assert!(!app.call_window_open());
+
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _) = self::app(directory.path());
+        app.settings.app_lock_hash = Some(crate::app_lock::verifier("secret"));
+        app.app_lock.lock();
+        app.handle_call_update(update(1, CallPhase::Incoming));
+        assert!(!app.call_floating());
+        assert!(!app.call_window_open());
+    }
+
+    /// The card drawn in a window of its own, with the given focus and keys.
+    fn card_keys(app: &mut App, focused: bool, keys: &[egui::Key]) -> Vec<Command> {
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        let ctx = egui::Context::default();
+        app.window_kind = crate::app::WindowKind::Call;
+        app.pending_window_kind = crate::app::WindowKind::Call;
+        app.attach(&ctx);
+        app.handle_call_update(update(1, CallPhase::Incoming));
+        for events in [Vec::new(), {
+            keys.iter()
+                .map(|&key| egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                })
+                .collect()
+        }] {
+            let mut input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    crate::ui::call::CARD_SIZE,
+                )),
+                events,
+                ..Default::default()
+            };
+            input
+                .viewports
+                .entry(egui::ViewportId::ROOT)
+                .or_default()
+                .focused = Some(focused);
+            let mut output = ctx.run_ui(input, |ui| app.frame_ui(ui));
+            output.textures_delta.clear();
+        }
+        sent(&mut commands)
+    }
+
+    #[test]
+    fn escape_and_enter_act_only_on_a_focused_card() {
+        let answered = |commands: &[Command]| {
+            commands
+                .iter()
+                .any(|command| matches!(command, Command::AnswerCall))
+        };
+        let declined = |commands: &[Command]| {
+            commands
+                .iter()
+                .any(|command| matches!(command, Command::DeclineCall { .. }))
+        };
+        for (focused, key) in [
+            (false, egui::Key::Enter),
+            (false, egui::Key::Escape),
+            (true, egui::Key::Enter),
+            (true, egui::Key::Escape),
+        ] {
+            let directory = tempfile::tempdir().unwrap();
+            let (mut app, _) = app(directory.path());
+            let commands = card_keys(&mut app, focused, &[key]);
+            assert_eq!(
+                answered(&commands),
+                focused && key == egui::Key::Enter,
+                "focused {focused}, {key:?}"
+            );
+            assert_eq!(
+                declined(&commands),
+                focused && key == egui::Key::Escape,
+                "focused {focused}, {key:?}"
+            );
+        }
     }
 }

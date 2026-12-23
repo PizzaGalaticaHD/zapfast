@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use egui::{Align, Color32, CornerRadius, Frame, Layout, Margin, Rect, TextureOptions, Vec2, vec2};
 
-use crate::app::{App, CallPerson};
+use crate::app::{App, CallLayout, CallPerson};
 use crate::calls::{CallOutcome, CallPhase, CallUpdate, DeviceKind, PeerAudio, SilenceReason};
 use crate::i18n::{Locale, gettext};
 use crate::model::Action;
@@ -39,6 +39,17 @@ pub const CALL_WINDOW_MIN: Vec2 = vec2(420.0, 360.0);
 pub const FLOATING_DEFAULT: Vec2 = vec2(340.0, 220.0);
 /// Minimum logical size of the compact floating call window.
 pub const FLOATING_MIN: Vec2 = vec2(240.0, 160.0);
+/// Logical size of the card a ringing call shows.
+pub const CARD_SIZE: Vec2 = vec2(372.0, 176.0);
+/// Logical size of the thin bar of a voice call answered from the card.
+pub const BAR_SIZE: Vec2 = vec2(372.0, 56.0);
+/// The bar with its list of microphones and speakers open above it.
+pub const BAR_DEVICES_SIZE: Vec2 = vec2(372.0, 336.0);
+/// The room the card and the bar keep from the work area's corner.
+const CORNER_MARGIN: f32 = 16.0;
+/// The room left for a panel or dock where the system does not say its work
+/// area.
+const PANEL_ROOM: f32 = 48.0;
 const FLOATING_VIEWPORT: &str = "zapfast-call-floating";
 /// Seconds of pointer inactivity after which compact mini-PiP controls hide.
 const FLOATING_CONTROLS_IDLE: f64 = 2.5;
@@ -96,7 +107,7 @@ fn clear_floating_hover(ctx: &egui::Context) {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct CallViewportState {
     open_geom: Option<(Vec2, Option<egui::Pos2>)>,
-    pub(crate) mode_applied: Option<bool>,
+    pub(crate) mode_applied: Option<(CallLayout, Vec2)>,
     pub(crate) pending_resize_from: Option<Vec2>,
     pub(crate) level_applied: Option<egui::viewport::WindowLevel>,
     pub(crate) fullscreen_applied: bool,
@@ -106,7 +117,9 @@ pub(crate) struct CallViewportState {
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct CallViewportTarget<'a> {
-    pub(crate) compact: bool,
+    pub(crate) layout: CallLayout,
+    /// The work area in this window's points, where the card and the bar go.
+    pub(crate) work_area: Option<Rect>,
     pub(crate) live_non_incoming: bool,
     pub(crate) call_fullscreen: bool,
     pub(crate) custom_bar: bool,
@@ -125,6 +138,82 @@ pub(crate) struct CallViewportSync {
     pub(crate) geometry: Option<(bool, Vec2, Option<egui::Pos2>)>,
 }
 
+/// The bottom-right corner of the work area, for a window of `size`.
+fn corner_position(work: Rect, size: Vec2) -> egui::Pos2 {
+    (work.max - size - Vec2::splat(CORNER_MARGIN)).max(work.min)
+}
+
+/// Where to move the call window when its shape changes, `None` to leave it.
+/// The card and the bar sit at the bottom right of the work area, and keep
+/// their own corner as they change size; the other shapes go back on screen
+/// when they follow one of them.
+fn placement(
+    previous: Option<CallLayout>,
+    layout: CallLayout,
+    size: Vec2,
+    work: Option<Rect>,
+    outer: Option<Rect>,
+) -> Option<egui::Pos2> {
+    let work = work?;
+    let was_small = matches!(previous, Some(CallLayout::Card | CallLayout::Bar));
+    match layout {
+        CallLayout::Card | CallLayout::Bar => match outer {
+            Some(outer) if was_small => Some((outer.max - size).max(work.min)),
+            _ => Some(corner_position(work, size)),
+        },
+        CallLayout::Mini if was_small => Some(corner_position(work, size)),
+        CallLayout::Full if was_small => Some((work.center() - size / 2.0).max(work.min)),
+        _ => None,
+    }
+}
+
+/// The part of the screen no taskbar or dock covers, in this window's points:
+/// the primary monitor's work area on Windows; elsewhere the monitor, leaving
+/// room for a panel at the bottom. `None` where the desktop says nothing, as
+/// on Wayland, which places windows itself.
+pub(crate) fn work_area(ctx: &egui::Context) -> Option<Rect> {
+    #[cfg(windows)]
+    if let Some((min, max)) = windows_work_area() {
+        let scale = ctx.pixels_per_point();
+        return Some(Rect::from_min_max(
+            egui::pos2(min.0 / scale, min.1 / scale),
+            egui::pos2(max.0 / scale, max.1 / scale),
+        ));
+    }
+    ctx.input(|input| input.viewport().monitor_size)
+        .map(|size| {
+            Rect::from_min_size(
+                egui::Pos2::ZERO,
+                vec2(size.x, (size.y - PANEL_ROOM).max(0.0)),
+            )
+        })
+}
+
+/// The primary monitor's work area in physical pixels, as its two corners.
+#[cfg(windows)]
+fn windows_work_area() -> Option<((f32, f32), (f32, f32))> {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SPI_GETWORKAREA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+    };
+    let mut rect = RECT::default();
+    // SAFETY: SPI_GETWORKAREA writes one RECT to the pointer, which outlives
+    // the call, and changes no system setting.
+    let read = unsafe {
+        SystemParametersInfoW(
+            SPI_GETWORKAREA,
+            0,
+            Some(std::ptr::from_mut(&mut rect).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    read.ok()?;
+    (rect.right > rect.left && rect.bottom > rect.top).then_some((
+        (rect.left as f32, rect.top as f32),
+        (rect.right as f32, rect.bottom as f32),
+    ))
+}
+
 /// Synchronises a native call viewport (either the immediate secondary viewport
 /// or the standalone `WindowKind::Call` root window) with the desired compact
 /// mode, titlebar, window level, fullscreen state, minimize-to-compact, and
@@ -135,41 +224,62 @@ pub(crate) fn sync_call_viewport(
     target: CallViewportTarget<'_>,
 ) -> CallViewportSync {
     let mut out = CallViewportSync::default();
-    let (minimized, maximized, native_fullscreen, inner_size, outer_pos) = ctx.input(|input| {
+    let (minimized, maximized, native_fullscreen, inner_size, outer) = ctx.input(|input| {
         let vp = input.viewport();
         (
             vp.minimized,
             vp.maximized,
             vp.fullscreen,
             viewport_inner_size(input.content_rect(), vp),
-            vp.outer_rect.map(|rect| rect.min),
+            vp.outer_rect,
         )
     });
-    if target.track_geometry
-        && !target.compact
-        && target.live_non_incoming
-        && minimized == Some(true)
-    {
+    let outer_pos = outer.map(|rect| rect.min);
+    let compact = target.layout != CallLayout::Full;
+    // The card and the bar have one size each, and nothing to remember.
+    let fixed = matches!(target.layout, CallLayout::Card | CallLayout::Bar);
+    let applied = (
+        target.layout,
+        if fixed {
+            target.target_size
+        } else {
+            Vec2::ZERO
+        },
+    );
+    if target.track_geometry && !compact && target.live_non_incoming && minimized == Some(true) {
         ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
         out.leave_call_surface = true;
     }
-    let mode_changed = state.mode_applied != Some(target.compact);
+    let mode_changed = state.mode_applied != Some(applied);
     if mode_changed || state.titlebar_applied != Some(target.custom_bar) {
         if mode_changed && state.mode_applied.is_some() {
             state.pending_resize_from =
                 inner_size.filter(|size| (*size - target.target_size).length() > 0.5);
         }
-        state.mode_applied = Some(target.compact);
+        let previous = state.mode_applied.map(|(layout, _)| layout);
+        state.mode_applied = Some(applied);
         state.titlebar_applied = Some(target.custom_bar);
-        if target.compact && maximized == Some(true) {
+        if compact && maximized == Some(true) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(false));
         }
         ctx.send_viewport_cmd(egui::ViewportCommand::Decorations(
-            !target.compact && !target.custom_bar,
+            !compact && !target.custom_bar,
         ));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Resizable(!fixed));
         ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(target.target_min));
         ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(target.target_size));
-        if target.compact && target.call_fullscreen {
+        if mode_changed
+            && let Some(at) = placement(
+                previous,
+                target.layout,
+                target.target_size,
+                target.work_area,
+                outer,
+            )
+        {
+            ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(at));
+        }
+        if compact && target.call_fullscreen {
             out.exit_fullscreen = true;
         }
     }
@@ -191,6 +301,7 @@ pub(crate) fn sync_call_viewport(
         ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(target.call_fullscreen));
     }
     if target.track_geometry
+        && !fixed
         && !mode_changed
         && !fullscreen_changed
         && !out.leave_call_surface
@@ -216,11 +327,7 @@ pub(crate) fn sync_call_viewport(
         if state.pending_resize_from.is_none()
             && (size_changed || (!target.call_fullscreen && pos_changed))
         {
-            out.geometry = Some((
-                target.compact,
-                next_size.unwrap_or(target.target_size),
-                outer_pos,
-            ));
+            out.geometry = Some((compact, next_size.unwrap_or(target.target_size), outer_pos));
         }
     }
     out
@@ -707,7 +814,8 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
         if !app.call_floating() {
             return;
         }
-        let size = app.call_floating_size.max(FLOATING_MIN);
+        let layout = app.call_layout();
+        let (_, size) = app.call_window_sizes(layout);
         let screen = ctx.content_rect();
         let margin = 16.0;
         let max_size = (screen.size() - Vec2::splat(margin * 2.0)).max(Vec2::splat(120.0));
@@ -736,7 +844,7 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                         let (inner_rect, _) =
                             ui.allocate_exact_size(tile_size, egui::Sense::hover());
                         ui.scope_builder(egui::UiBuilder::new().max_rect(inner_rect), |ui| {
-                            floating_contents(ui, app);
+                            call_contents(ui, app, layout, true);
                         });
                     });
             });
@@ -746,41 +854,36 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
     let Some(call) = app.call.clone() else {
         return;
     };
-    let compact = app.call_floating();
-    let target_min = if compact {
-        FLOATING_MIN
-    } else {
-        CALL_WINDOW_MIN
-    };
-    let target_size = if compact {
-        app.call_floating_size.max(FLOATING_MIN)
-    } else {
-        app.call_window_size.max(CALL_WINDOW_MIN)
-    };
+    let layout = app.call_layout();
+    let compact = layout != CallLayout::Full;
+    let fixed = matches!(layout, CallLayout::Card | CallLayout::Bar);
+    let (target_min, target_size) = app.call_window_sizes(layout);
     let target_level = app.call_window_level();
     let custom_bar = fastframe_titlebar::enabled();
     let title = app.floating_call_title();
     let vp_state_id = egui::Id::unique(FLOATING_VIEWPORT).with("vp-state");
+    let open_at = if fixed {
+        work_area(ctx).map(|work| corner_position(work, target_size))
+    } else {
+        app.call_floating_pos
+    };
     let mut vp_state = ctx.data_mut(|data| {
         let state = data.get_temp_mut_or_default::<CallViewportState>(vp_state_id);
-        state
-            .open_geom
-            .get_or_insert((target_size, app.call_floating_pos));
+        state.open_geom.get_or_insert((target_size, open_at));
         std::mem::take(state)
     });
-    let (init_size, init_pos) = vp_state
-        .open_geom
-        .unwrap_or((target_size, app.call_floating_pos));
+    let (init_size, init_pos) = vp_state.open_geom.unwrap_or((target_size, open_at));
     let mut builder = egui::ViewportBuilder::default()
         .with_title(title.as_str())
         .with_inner_size(init_size.max(target_min))
         .with_min_inner_size(target_min)
         .with_decorations(!compact && !custom_bar)
-        .with_resizable(true)
+        .with_resizable(!fixed)
         .with_window_level(target_level)
+        // A call never takes the focus from whatever the reader is using.
         .with_active(false)
-        .with_minimize_button(true)
-        .with_maximize_button(true);
+        .with_minimize_button(!fixed)
+        .with_maximize_button(!fixed);
     if let Some(pos) = init_pos {
         builder = builder.with_position(pos);
     }
@@ -809,7 +912,8 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                 ui.ctx(),
                 &mut vp_state,
                 CallViewportTarget {
-                    compact,
+                    layout,
+                    work_area: work_area(ui.ctx()),
                     live_non_incoming: call.phase.is_live() && call.phase != CallPhase::Incoming,
                     call_fullscreen: app.call_fullscreen,
                     custom_bar,
@@ -832,24 +936,12 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                     .push(Action::UpdateCallGeometry { compact, size, pos });
             }
             super::keys::handle_call_window(app, ui.ctx(), Some(close_action));
-            if !egui::Popup::is_any_open(ui.ctx())
-                && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
-            {
-                if app.call_fullscreen {
-                    app.actions.push(Action::ToggleCallFullscreen);
-                } else if !compact && call.phase.is_live() && call.phase != CallPhase::Incoming {
-                    app.actions.push(Action::LeaveCallSurface);
-                }
-            }
+            super::track_keyboard_focus(ui.ctx());
+            escape_call_window(app, ui, compact);
             egui::CentralPanel::default()
                 .frame(Frame::NONE)
-                .show(ui, |ui| {
-                    if compact {
-                        floating_contents(ui, app);
-                    } else {
-                        full_contents(app, ui, ui.max_rect(), false);
-                    }
-                });
+                .show(ui, |ui| call_contents(ui, app, layout, false));
+            super::focus_ring(app, ui.ctx());
         }
         _ => {}
     });
@@ -865,33 +957,511 @@ pub fn floating_root(app: &mut App, ui: &mut egui::Ui) {
     if !app.call_window_open() {
         return;
     }
-    let compact = app.call_floating();
+    let layout = app.call_layout();
+    let compact = layout != CallLayout::Full;
     if !compact {
         clear_floating_hover(ui.ctx());
     }
-    if !egui::Popup::is_any_open(ui.ctx())
-        && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
-    {
-        if app.call_fullscreen {
-            app.actions.push(Action::ToggleCallFullscreen);
-        } else if !compact
-            && app
-                .call
-                .as_ref()
-                .is_some_and(|call| call.phase.is_live() && call.phase != CallPhase::Incoming)
-        {
-            app.actions.push(Action::LeaveCallSurface);
-        }
-    }
+    escape_call_window(app, ui, compact);
     egui::CentralPanel::default()
         .frame(Frame::NONE)
-        .show(ui, |ui| {
-            if compact {
-                floating_contents(ui, app);
-            } else {
-                full_contents(app, ui, ui.max_rect(), false);
-            }
+        .show(ui, |ui| call_contents(ui, app, layout, false));
+}
+
+/// Escape in the call window: out of full screen first, then the full call
+/// screen aside. The card reads it itself, to decline; the other compact
+/// shapes leave it alone.
+fn escape_call_window(app: &mut App, ui: &mut egui::Ui, compact: bool) {
+    let live = app
+        .call
+        .as_ref()
+        .is_some_and(|call| call.phase.is_live() && call.phase != CallPhase::Incoming);
+    if !(app.call_fullscreen || (!compact && live))
+        || egui::Popup::is_any_open(ui.ctx())
+        || !ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+    {
+        return;
+    }
+    app.actions.push(if app.call_fullscreen {
+        Action::ToggleCallFullscreen
+    } else {
+        Action::LeaveCallSurface
+    });
+}
+
+/// Draws the call window's contents in its current shape.
+fn call_contents(ui: &mut egui::Ui, app: &mut App, layout: CallLayout, embedded: bool) {
+    match layout {
+        CallLayout::Full => full_contents(app, ui, ui.max_rect(), false),
+        CallLayout::Mini => floating_contents(ui, app),
+        CallLayout::Card => card_contents(ui, app, embedded),
+        CallLayout::Bar => bar_contents(ui, app, embedded),
+    }
+}
+
+/// Moves the frameless card or bar by a drag on its empty space. Drawn
+/// first, so the buttons over it take their own clicks.
+fn drag_to_move(ui: &mut egui::Ui, area: Rect, embedded: bool) {
+    if embedded {
+        return;
+    }
+    let drag = ui.interact(
+        area,
+        egui::Id::unique(FLOATING_VIEWPORT).with("move"),
+        egui::Sense::drag(),
+    );
+    if drag.drag_started_by(egui::PointerButton::Primary) {
+        ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+    }
+}
+
+/// The diameter of the card's three answers.
+const CARD_CONTROL: f32 = 42.0;
+/// The diameter of the small buttons on the card and the bar.
+const SMALL_CONTROL: f32 = 32.0;
+
+/// A small round button on the card or the bar.
+fn small_control(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    icon: Icon,
+    colors: (Color32, Color32),
+    tooltip: &str,
+    enabled: bool,
+) -> egui::Response {
+    let (fill, tint) = colors;
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect)
+            .layout(Layout::centered_and_justified(egui::Direction::TopDown)),
+    );
+    if !enabled {
+        child.disable();
+    }
+    let hover = theme::blend(fill, tint, 0.12);
+    theme::circle_button(&mut child, icon, rect.width(), fill, hover, tint, tooltip)
+}
+
+/// One answer on the card: a round button with its words under it.
+fn card_answer(
+    ui: &mut egui::Ui,
+    column: Rect,
+    icon: Icon,
+    colors: (Color32, Color32),
+    label: &str,
+    palette: &Palette,
+    enabled: bool,
+) -> egui::Response {
+    let button = Rect::from_min_size(
+        egui::pos2(column.center().x - CARD_CONTROL / 2.0, column.top()),
+        Vec2::splat(CARD_CONTROL),
+    );
+    let response = small_control(ui, button, icon, colors, label, enabled);
+    // Longer words, as in other languages, take a second line.
+    let mut words = egui::text::LayoutJob::simple(
+        label.to_owned(),
+        theme::medium(12.0),
+        palette.secondary,
+        column.width() - 4.0,
+    );
+    words.halign = egui::Align::Center;
+    let words = ui.painter().layout_job(words);
+    ui.painter().galley(
+        egui::pos2(column.center().x, button.bottom() + 5.0),
+        words,
+        palette.secondary,
+    );
+    response
+}
+
+/// The name, clipped to its room, and the line under it.
+fn who_lines(ui: &egui::Ui, room: Rect, name: &str, line: &str, colors: (Color32, Color32)) {
+    let (name_color, line_color) = colors;
+    let painter = ui.painter().with_clip_rect(room);
+    painter.text(
+        egui::pos2(room.left(), room.center().y - 1.0),
+        egui::Align2::LEFT_BOTTOM,
+        name,
+        theme::semibold(14.0),
+        name_color,
+    );
+    painter.text(
+        egui::pos2(room.left(), room.center().y + 1.0),
+        egui::Align2::LEFT_TOP,
+        line,
+        theme::medium(12.5),
+        line_color,
+    );
+}
+
+/// The picture on the card or the bar.
+fn small_avatar(
+    ui: &mut egui::Ui,
+    palette: &Palette,
+    rect: Rect,
+    call: &CallUpdate,
+    peer: &str,
+    picture: Option<&std::path::Path>,
+) {
+    if call.group.as_ref().is_some_and(|group| group.link) {
+        paint_link_avatar(ui, palette, rect);
+    } else {
+        widgets::paint_avatar(ui, palette, rect, peer, &call.chat, picture);
+    }
+}
+
+fn card_focus_id() -> egui::Id {
+    egui::Id::unique(FLOATING_VIEWPORT).with("card-focus")
+}
+
+/// The card of a ringing call: who it is, and Decline, Reply with a message or
+/// Accept, without taking the screen.
+fn card_contents(ui: &mut egui::Ui, app: &mut App, embedded: bool) {
+    let Some(call) = app.call.clone() else {
+        return;
+    };
+    let palette = app.palette;
+    let locale = app.locale;
+    let peer = app.call_name();
+    let picture = app.call_avatar();
+    let caller = app.call_caller_name();
+    let ringing = call.phase == CallPhase::Incoming;
+    let answering = app.call_being_answered();
+    let area = ui.max_rect();
+    ui.painter().rect_filled(area, 0.0, palette.window);
+    drag_to_move(ui, area, embedded);
+    let inner = area.shrink(14.0);
+    let avatar = Rect::from_min_size(inner.min, Vec2::splat(48.0));
+    small_avatar(ui, &palette, avatar, &call, &peer, picture.as_deref());
+    let expand = Rect::from_min_size(
+        egui::pos2(inner.right() - SMALL_CONTROL, inner.top()),
+        Vec2::splat(SMALL_CONTROL),
+    );
+    let line = if ringing && !answering {
+        incoming_text(locale, &call, caller.as_deref())
+    } else if ringing {
+        gettext(locale, "Connecting…").into_owned()
+    } else {
+        status(locale, &call)
+    };
+    who_lines(
+        ui,
+        Rect::from_min_max(
+            egui::pos2(avatar.right() + 12.0, avatar.top()),
+            egui::pos2(expand.left() - 8.0, avatar.bottom()),
+        ),
+        &peer,
+        &line,
+        (palette.text, status_color(&call, &palette)),
+    );
+    if !ringing {
+        // The farewell of a call that never connected here.
+        return;
+    }
+    let mut buttons = Vec::new();
+    let expand_tip = gettext(locale, "Expand");
+    let response = small_control(
+        ui,
+        expand,
+        Icon::Maximize,
+        (palette.surface, palette.text),
+        &expand_tip,
+        true,
+    );
+    buttons.push(response.id);
+    if response.clicked() {
+        app.actions.push(Action::ReturnToCall);
+    }
+
+    let row = Rect::from_min_max(egui::pos2(inner.left(), avatar.bottom() + 14.0), inner.max);
+    // Nothing to reply to on a call link, which has no chat.
+    let reply = !call.chat.is_empty();
+    let columns: usize = if reply { 3 } else { 2 };
+    let width = row.width() / columns as f32;
+    let column = |index: usize| {
+        Rect::from_min_size(
+            egui::pos2(row.left() + width * index as f32, row.top()),
+            vec2(width, row.height()),
+        )
+    };
+    let decline = gettext(locale, "Decline");
+    let response = card_answer(
+        ui,
+        column(0),
+        Icon::PhoneOff,
+        (palette.danger, Color32::WHITE),
+        &decline,
+        &palette,
+        true,
+    );
+    buttons.push(response.id);
+    if response.clicked() {
+        app.actions.push(Action::DeclineCall);
+    }
+    if reply {
+        let label = gettext(locale, "Reply with message");
+        let response = card_answer(
+            ui,
+            column(1),
+            Icon::MessageCircle,
+            (palette.surface_active, palette.text),
+            &label,
+            &palette,
+            true,
+        );
+        buttons.push(response.id);
+        if response.clicked() {
+            app.actions.push(Action::ReplyToCall);
+        }
+    }
+    let accept = gettext(locale, "Accept");
+    let response = card_answer(
+        ui,
+        column(columns - 1),
+        if call.video { Icon::Video } else { Icon::Phone },
+        (palette.accent, palette.on_accent),
+        &accept,
+        &palette,
+        !answering,
+    );
+    buttons.push(response.id);
+    if response.clicked() {
+        app.actions.push(Action::AnswerCall);
+    }
+    card_keys(app, ui, &buttons, embedded);
+}
+
+/// Escape declines and Enter answers, only while the card has the focus: its
+/// window's, or one of its buttons'. A focused button takes Enter itself.
+fn card_keys(app: &mut App, ui: &mut egui::Ui, buttons: &[egui::Id], embedded: bool) {
+    let window_focused = !embedded && ui.input(|input| input.viewport().focused == Some(true));
+    let on_button = ui.memory(|memory| memory.focused().is_some_and(|id| buttons.contains(&id)));
+    // Escape drops the focus before the frame draws, so the frame before counts.
+    let was_on_button = ui
+        .ctx()
+        .data(|data| data.get_temp::<bool>(card_focus_id()))
+        .unwrap_or(false);
+    ui.ctx()
+        .data_mut(|data| data.insert_temp(card_focus_id(), on_button));
+    if egui::Popup::is_any_open(ui.ctx()) {
+        return;
+    }
+    if (window_focused || on_button || was_on_button)
+        && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+    {
+        app.actions.push(Action::DeclineCall);
+        return;
+    }
+    let enter = ui.input(|input| {
+        input.events.iter().any(|event| {
+            matches!(
+                event,
+                egui::Event::Key {
+                    key: egui::Key::Enter,
+                    pressed: true,
+                    repeat: false,
+                    ..
+                }
+            )
+        })
+    });
+    if window_focused && !on_button && enter && !app.call_being_answered() {
+        app.actions.push(Action::AnswerCall);
+    }
+}
+
+/// The thin bar of a voice call answered from the card: how long it has run,
+/// mute, the devices, the full window and hang up.
+fn bar_contents(ui: &mut egui::Ui, app: &mut App, embedded: bool) {
+    let Some(call) = app.call.clone() else {
+        return;
+    };
+    let palette = app.palette;
+    let locale = app.locale;
+    let peer = app.call_name();
+    let picture = app.call_avatar();
+    let area = ui.max_rect();
+    ui.painter().rect_filled(area, 0.0, palette.window);
+    drag_to_move(ui, area, embedded);
+    let row = Rect::from_min_max(
+        egui::pos2(area.left(), area.bottom() - BAR_SIZE.y),
+        area.max,
+    )
+    .shrink2(vec2(12.0, (BAR_SIZE.y - 36.0) / 2.0));
+    let avatar = Rect::from_min_size(row.min, Vec2::splat(row.height()));
+    small_avatar(ui, &palette, avatar, &call, &peer, picture.as_deref());
+    let live = call.phase.is_live();
+    let slot = |index: usize| {
+        Rect::from_min_size(
+            egui::pos2(
+                row.right() - SMALL_CONTROL - index as f32 * (SMALL_CONTROL + 8.0),
+                row.center().y - SMALL_CONTROL / 2.0,
+            ),
+            Vec2::splat(SMALL_CONTROL),
+        )
+    };
+    let text_end = if live { slot(3).left() } else { row.right() };
+    who_lines(
+        ui,
+        Rect::from_min_max(
+            egui::pos2(avatar.right() + 10.0, row.top()),
+            egui::pos2(text_end - 8.0, row.bottom()),
+        ),
+        &peer,
+        &status(locale, &call),
+        (palette.text, status_color(&call, &palette)),
+    );
+    if !live {
+        return;
+    }
+    let tip = gettext(locale, "Hang up");
+    if small_control(
+        ui,
+        slot(0),
+        Icon::PhoneOff,
+        (palette.danger, Color32::WHITE),
+        &tip,
+        true,
+    )
+    .clicked()
+    {
+        app.actions.push(Action::HangupCall);
+    }
+    let tip = gettext(locale, "Expand");
+    if small_control(
+        ui,
+        slot(1),
+        Icon::Maximize,
+        (palette.surface, palette.text),
+        &tip,
+        true,
+    )
+    .clicked()
+    {
+        app.actions.push(Action::ReturnToCall);
+    }
+    let tip = gettext(locale, "Audio devices");
+    let colors = if app.call_bar_devices {
+        (palette.text, palette.window)
+    } else {
+        (palette.surface_active, palette.text)
+    };
+    if small_control(ui, slot(2), Icon::Volume2, colors, &tip, true).clicked() {
+        app.actions.push(Action::ToggleCallBarDevices);
+    }
+    let (icon, tip, colors) = if call.muted {
+        (
+            Icon::MicOff,
+            gettext(locale, "Unmute"),
+            (palette.text, palette.window),
+        )
+    } else {
+        (
+            Icon::Mic,
+            gettext(locale, "Mute"),
+            (palette.surface_active, palette.text),
+        )
+    };
+    if small_control(ui, slot(3), icon, colors, &tip, call.phase.is_connected()).clicked() {
+        app.actions.push(Action::SetCallMuted(!call.muted));
+    }
+    if app.call_bar_devices {
+        let list = Rect::from_min_max(
+            area.min + vec2(8.0, 8.0),
+            egui::pos2(area.right() - 8.0, area.bottom() - BAR_SIZE.y),
+        );
+        ui.scope_builder(egui::UiBuilder::new().max_rect(list), |ui| {
+            egui::ScrollArea::vertical()
+                .max_height(list.height())
+                .show(ui, |ui| {
+                    for kind in [DeviceKind::Microphone, DeviceKind::Speaker] {
+                        device_rows(ui, app, kind, &call, &palette);
+                    }
+                });
         });
+    }
+}
+
+/// The devices of one kind a call may use: the heading, the default's name,
+/// the one in use, and each one's id and name.
+struct DeviceChoices {
+    title: String,
+    default_label: String,
+    current: Option<String>,
+    devices: Vec<(String, String)>,
+}
+
+fn device_choices(app: &App, kind: DeviceKind, call: &CallUpdate) -> DeviceChoices {
+    let locale = app.locale;
+    let pairs = |found: Vec<(&String, &String)>| -> Vec<(String, String)> {
+        found
+            .into_iter()
+            .map(|(id, label)| (id.clone(), label.clone()))
+            .collect()
+    };
+    let list = &app.call_devices;
+    let (title, default_label, current, devices) = match kind {
+        DeviceKind::Microphone => (
+            gettext(locale, "Microphone"),
+            gettext(locale, "System default"),
+            call.microphone.as_deref(),
+            pairs(list.microphones.iter().map(|d| (&d.id, &d.label)).collect()),
+        ),
+        DeviceKind::Camera => (
+            gettext(locale, "Camera"),
+            gettext(locale, "First camera"),
+            // A voice call has no camera yet: turning video on opens the one
+            // picked in Settings unless another is picked here.
+            call.camera
+                .as_deref()
+                .or(app.settings.devices.camera.as_deref()),
+            pairs(list.cameras.iter().map(|d| (&d.id, &d.label)).collect()),
+        ),
+        DeviceKind::Speaker => (
+            gettext(locale, "Speaker"),
+            gettext(locale, "System default"),
+            call.speaker.as_deref(),
+            pairs(list.speakers.iter().map(|d| (&d.id, &d.label)).collect()),
+        ),
+    };
+    DeviceChoices {
+        title: title.into_owned(),
+        default_label: default_label.into_owned(),
+        current: current.map(str::to_owned),
+        devices,
+    }
+}
+
+/// The action that moves the running call to `device`.
+fn device_action(kind: DeviceKind, device: Option<String>) -> Action {
+    match kind {
+        DeviceKind::Microphone => Action::SetCallMicrophone(device),
+        DeviceKind::Speaker => Action::SetCallSpeaker(device),
+        DeviceKind::Camera => Action::SetCallCameraDevice(device),
+    }
+}
+
+/// One kind's devices, listed in place, for the bar's panel.
+fn device_rows(
+    ui: &mut egui::Ui,
+    app: &mut App,
+    kind: DeviceKind,
+    call: &CallUpdate,
+    palette: &Palette,
+) {
+    let choices = device_choices(app, kind, call);
+    theme::text(ui, &choices.title, theme::medium(12.0), palette.secondary);
+    let check = |selected: bool| selected.then_some(Icon::Check);
+    let default = check(choices.current.is_none());
+    if widgets::menu_item(ui, palette, default, &choices.default_label) {
+        app.actions.push(device_action(kind, None));
+    }
+    for (id, name) in choices.devices {
+        let selected = choices.current.as_deref() == Some(id.as_str());
+        if widgets::menu_item(ui, palette, check(selected), &name) {
+            app.actions.push(device_action(kind, Some(id)));
+        }
+    }
 }
 
 fn compact_local_preview_rect(area: Rect, image_size: Vec2) -> Rect {
@@ -1747,38 +2317,12 @@ fn device_menu(
     palette: &Palette,
 ) {
     let locale = app.locale;
-    let pairs = |found: Vec<(&String, &String)>| -> Vec<(String, String)> {
-        found
-            .into_iter()
-            .map(|(id, label)| (id.clone(), label.clone()))
-            .collect()
-    };
-    let list = &app.call_devices;
-    let (title, default_label, current, devices) = match kind {
-        DeviceKind::Microphone => (
-            gettext(locale, "Microphone"),
-            gettext(locale, "System default"),
-            call.microphone.as_deref(),
-            pairs(list.microphones.iter().map(|d| (&d.id, &d.label)).collect()),
-        ),
-        DeviceKind::Camera => (
-            gettext(locale, "Camera"),
-            gettext(locale, "First camera"),
-            // A voice call has no camera yet: turning video on opens the one
-            // picked in Settings unless another is picked here.
-            call.camera
-                .as_deref()
-                .or(app.settings.devices.camera.as_deref()),
-            pairs(list.cameras.iter().map(|d| (&d.id, &d.label)).collect()),
-        ),
-        DeviceKind::Speaker => (
-            gettext(locale, "Speaker"),
-            gettext(locale, "System default"),
-            call.speaker.as_deref(),
-            pairs(list.speakers.iter().map(|d| (&d.id, &d.label)).collect()),
-        ),
-    };
-    let current = current.map(str::to_owned);
+    let DeviceChoices {
+        title,
+        default_label,
+        current,
+        devices,
+    } = device_choices(app, kind, call);
     let center = control.rect.right_top() + vec2(-MENU_ARROW / 4.0, MENU_ARROW / 4.0);
     let rect = Rect::from_center_size(center, Vec2::splat(MENU_ARROW));
     let tip = match kind {
@@ -1818,7 +2362,7 @@ fn device_menu(
         .width(260.0)
         .frame(widgets::menu_frame(palette))
         .show(|ui| {
-            theme::text(ui, title.as_ref(), theme::medium(12.0), palette.secondary);
+            theme::text(ui, &title, theme::medium(12.0), palette.secondary);
             let check = |selected: bool| selected.then_some(Icon::Check);
             if widgets::menu_item(ui, palette, check(current.is_none()), &default_label) {
                 actions.push(None);
@@ -1832,11 +2376,7 @@ fn device_menu(
         });
     app.call_device_menu_open |= egui::Popup::is_id_open(ui.ctx(), menu);
     for device in actions {
-        app.actions.push(match kind {
-            DeviceKind::Microphone => Action::SetCallMicrophone(device),
-            DeviceKind::Speaker => Action::SetCallSpeaker(device),
-            DeviceKind::Camera => Action::SetCallCameraDevice(device),
-        });
+        app.actions.push(device_action(kind, device));
     }
 }
 

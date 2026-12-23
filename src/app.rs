@@ -983,6 +983,19 @@ pub struct App {
     pub call_floating_pos: Option<egui::Pos2>,
     /// Whether the call window is pinned always-on-top.
     pub call_window_pinned: bool,
+    /// Whether the call rang as the compact card, so a voice call answered
+    /// from it keeps to the thin bar.
+    pub(crate) call_card: bool,
+    /// Whether the thin bar's list of devices is open.
+    pub(crate) call_bar_devices: bool,
+    /// Whether the standalone call window replaced a minimized main window,
+    /// which comes back minimized.
+    pub(crate) call_window_from_minimized: bool,
+    /// Whether the main window being made should minimize itself again.
+    pub(crate) restore_minimized: bool,
+    /// When the demo's `call-later` page starts ringing.
+    #[cfg(any(test, feature = "demo"))]
+    pub(crate) demo_ring_at: Option<Instant>,
     /// Last applied native call viewport state (mode, pending resize, level,
     /// fullscreen, and titlebar) shared with [`crate::ui::call::sync_call_viewport`].
     pub(crate) call_viewport: crate::ui::call::CallViewportState,
@@ -1929,6 +1942,12 @@ impl App {
             call_floating_size: crate::ui::call::FLOATING_DEFAULT,
             call_floating_pos: None,
             call_window_pinned: false,
+            call_card: false,
+            call_bar_devices: false,
+            call_window_from_minimized: false,
+            restore_minimized: false,
+            #[cfg(any(test, feature = "demo"))]
+            demo_ring_at: None,
             call_viewport: crate::ui::call::CallViewportState::default(),
             call_window_identity: None,
             call_notified: None,
@@ -2408,8 +2427,8 @@ impl App {
         self.hide_intent = false;
         self.wants_show = false;
         // The window is gone with the full screen it was in; a new one starts
-        // at its normal size.
-        self.call_fullscreen = false;
+        // at its normal size, unless a ringing call asks for the screen.
+        self.call_fullscreen = self.call_rings_full_screen();
         self.window_kind = self.pending_window_kind;
         self.call_window_identity = if self.window_kind == WindowKind::Call {
             self.current_call_identity()
@@ -2986,7 +3005,7 @@ impl App {
         // A window is here, so a hidden start's wait for a panel is over.
         self.tray_wait = None;
         self.ignore_window_close = false;
-        self.call_fullscreen = false;
+        self.call_fullscreen = self.call_rings_full_screen();
         self.window_kind = self.pending_window_kind;
         self.call_window_identity = if self.window_kind == WindowKind::Call {
             self.current_call_identity()
@@ -2995,10 +3014,14 @@ impl App {
         };
         self.call_viewport = crate::ui::call::CallViewportState::default();
         if self.window_kind == WindowKind::Main {
-            self.wants_focus = true;
+            // A window that comes back minimized takes no focus, and is not
+            // maximized again, which would bring it forward.
+            self.wants_focus = !self.restore_minimized;
             // egui reads macOS's maximized state only at creation, where the
             // builder's request is enough.
-            self.pending_maximize = (!cfg!(target_os = "macos") && self.settings.window_maximized)
+            self.pending_maximize = (!cfg!(target_os = "macos")
+                && self.settings.window_maximized
+                && !self.restore_minimized)
                 .then(|| PendingMaximize::new(Instant::now()));
         } else {
             self.wants_focus = false;
@@ -8072,25 +8095,16 @@ impl App {
         match self.window_kind {
             WindowKind::Call => {
                 let sync_once = |app: &mut Self, track_geometry: bool| {
-                    let compact = app.call_floating();
-                    let (target_min, target_size) = if compact {
-                        (
-                            crate::ui::call::FLOATING_MIN,
-                            app.call_floating_size.max(crate::ui::call::FLOATING_MIN),
-                        )
-                    } else {
-                        (
-                            crate::ui::call::CALL_WINDOW_MIN,
-                            app.call_window_size.max(crate::ui::call::CALL_WINDOW_MIN),
-                        )
-                    };
+                    let layout = app.call_layout();
+                    let (target_min, target_size) = app.call_window_sizes(layout);
                     let title = app.floating_call_title();
                     let mut vp_state = std::mem::take(&mut app.call_viewport);
                     let sync = crate::ui::call::sync_call_viewport(
                         ctx,
                         &mut vp_state,
                         crate::ui::call::CallViewportTarget {
-                            compact,
+                            layout,
+                            work_area: crate::ui::call::work_area(ctx),
                             live_non_incoming: app.call.as_ref().is_some_and(|call| {
                                 call.phase.is_live()
                                     && call.phase != crate::calls::CallPhase::Incoming
@@ -8123,12 +8137,8 @@ impl App {
                 if !self.call_window_open() {
                     if !self.ignore_window_close {
                         self.call_window_identity = None;
-                        self.pending_window_kind = WindowKind::Main;
-                        if self.app_lock.is_locked() || !self.keeps_running_on_close() {
-                            self.reopen = true;
-                        } else {
-                            self.hide_intent = true;
-                        }
+                        let reopen = self.app_lock.is_locked() || !self.keeps_running_on_close();
+                        self.leave_call_window(reopen);
                         self.ignore_window_close = true;
                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     }
@@ -8150,17 +8160,16 @@ impl App {
                             }
                         }
                         self.call_window_identity = None;
-                        self.pending_window_kind = WindowKind::Main;
-                        if self.keeps_running_on_close() {
-                            self.hide_intent = true;
-                        } else {
-                            self.reopen = true;
-                        }
+                        let reopen = !self.keeps_running_on_close();
+                        self.leave_call_window(reopen);
                         self.ignore_window_close = true;
                     }
                 }
             }
             WindowKind::Main => {
+                if std::mem::take(&mut self.restore_minimized) {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                }
                 self.sync_window_state(ctx);
                 let (main_minimized, call_child_visible, call_child_minimized) =
                     ctx.input(|input| {
@@ -8195,6 +8204,7 @@ impl App {
                         self.apply(Action::LeaveCallSurface, ctx);
                     }
                     self.pending_window_kind = WindowKind::Call;
+                    self.call_window_from_minimized = true;
                     self.reopen = true;
                     self.ignore_window_close = true;
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -8595,6 +8605,8 @@ impl App {
             | Action::ReturnToCall
             | Action::ToggleCallFullscreen
             | Action::ToggleCallPin
+            | Action::ReplyToCall
+            | Action::ToggleCallBarDevices
             | Action::DismissCallFarewell
             | Action::UpdateCallGeometry { .. } => {}
             Action::PickCall { chat, message } => {
@@ -11426,6 +11438,7 @@ impl App {
                     self.wants_show = true;
                 } else if self.window_kind == WindowKind::Call {
                     self.pending_window_kind = WindowKind::Main;
+                    self.call_window_from_minimized = false;
                     self.reopen = true;
                     self.ignore_window_close = true;
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -14158,7 +14171,7 @@ fn notification_eligible(chat: &Chat, now: i64, message_at: i64) -> bool {
 }
 
 mod calls;
-pub use calls::CallPerson;
+pub use calls::{CallLayout, CallPerson};
 
 /// The composer characters in `start..end`, if the range is a real one.
 fn composer_char_range(text: &str, start: usize, end: usize) -> Option<String> {

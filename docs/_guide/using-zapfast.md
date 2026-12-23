@@ -615,17 +615,39 @@ video call; while that chat has a call, a hang-up button takes their place.
 The call screen opens as soon as you press the button and says
 **Connecting…** while the call is set up, **Calling…** once it is sent, and
 **Ringing…** once the other phone rings, when you also hear a ringback tone.
-Hanging up before then cancels the call before it reaches them. An incoming call takes over the
-window with the caller's picture and name, and **Accept** and **Decline**. It
-also raises a desktop notification and plays a ringtone until it is answered, declined,
-or given up, so a window hidden in the tray does not hide the call. If word
-that a call ended never arrives (a dropped connection can lose it), a call
-still ringing after two minutes is filed as missed, so the next call rings. The
-ringtone follows your notification sound: with the sound set to **None**, or
-notifications off, a call shows without ringing. A call in a
+Hanging up before then cancels the call before it reaches them.
+
+An incoming call shows as a compact card at the bottom right of the screen,
+above the taskbar, with the caller's picture and name, the kind of call,
+**Accept**, **Decline**, **Reply with message** and **Expand**. The card takes
+neither the focus nor the screen: you keep typing where you were, and the
+ZapFast window is not resized or brought forward. It appears also while ZapFast
+is minimized or waiting in the tray. **Reply with message** declines the call
+and opens the chat with the message field ready; nothing is written or sent for
+you. While the card has the focus, `Enter` accepts and `Escape` declines, and
+`Tab` moves between its buttons. Accepting a voice call leaves a thin bar with
+the length of the call, **Mute**, **Audio devices** (the microphones and
+speakers), **Expand** and **Hang up**. Accepting a video call opens the call
+window. The bar becomes the full call window only when you press **Expand**, or
+when you accept the other side's request for video. On Windows the card sits on
+the primary monitor's work area; on Linux and macOS it sits near the bottom
+right of the screen, and under Wayland the compositor decides where it goes.
+
+**Settings > Audio and video > Incoming calls** picks how a call rings: the
+**Compact card** (the default), the **Normal window**, or **Full screen**, the
+last of which does take the screen while the call rings. **Keep calls on top**
+(on by default) keeps a ringing call and the bar above other windows.
+
+A call also raises a desktop notification and plays a ringtone until it is
+answered, declined, or given up, so a window hidden in the tray does not hide
+the call. If word that a call ended never arrives (a dropped connection can lose
+it), a call still ringing after two minutes is filed as missed, so the next call
+rings. The ringtone follows your notification sound: with the sound set to
+**None**, or notifications off, a call shows without ringing. A call in a
 muted, archived, or locked chat stays as quiet as a message in it. A locked
-chat's call waits in a strip at the bottom of the window as "Locked chat" until
-you open the locked chats with their code.
+chat's call shows no card: it waits in a strip at the bottom of the window as
+"Locked chat" until you open the locked chats with their code. While ZapFast
+itself is locked there is no card either, and no name or picture.
 
 During a call the window shows the length of the call, counted from the moment
 the two sides are connected, and the controls along the bottom: mute, the
@@ -653,9 +675,10 @@ up (or declines an incoming call), and minimizing or closing the main chat
 window keeps the call window open. A locked chat's call stays in the discreet
 strip at the bottom of the window until you open its folder. For a full-screen
 call, the first Escape exits full screen and the second switches to compact
-mode. Otherwise, Escape switches a live call to the compact window. A call you
-hang up or decline leaves the screen at once; one the other side ends, declines,
-or misses, or one that could not connect, says so for a second and a half.
+mode. Otherwise, Escape switches a live call to the compact window (a voice call
+answered from the card goes back to its bar). A call you hang up or decline
+leaves the screen at once; one the other side ends, declines, or misses, or one
+that could not connect, says so for a second and a half.
 
 In a video call the other side's picture fills the window and yours sits in the
 top corner, as a mirror shows you; the other side sees you unmirrored. The

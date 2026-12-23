@@ -90,6 +90,12 @@ locked.
 `--demo-page call-bubbles` ends a group with one call entry of each kind
 (answered with a length, unanswered, missed and declined, voice and video,
 ours and members'), and `call-entries` files the sample calls in a chat.
+`--demo-page call` rings a call on its compact card (`call-card-video` a video
+one, `call-window` with the Normal window setting), `call-bar` shows the thin
+bar of a voice call answered from the card, `call-bar-devices` with its devices
+open, and `call-later` rings after six seconds, to try the card over another
+program. Screenshots draw the card and the bar as tiles inside the window;
+without `--demo-shot` they are windows of their own.
 `--demo-page video` shows a video and round video messages,
 `--demo-page video-expanded` the video playing in the full-window viewer, and
 `video-playing` or `note-playing` starts one of them, silently.

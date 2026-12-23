@@ -362,6 +362,33 @@ impl AutoLock {
     }
 }
 
+/// How a call that rings shows itself.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IncomingCallStyle {
+    /// A small card at the bottom right of the screen that takes neither the
+    /// focus nor the main window; a voice call answered from it keeps to a
+    /// thin bar.
+    #[default]
+    Compact,
+    /// The full call window.
+    Window,
+    /// The full call window, over the whole screen.
+    FullScreen,
+}
+
+impl IncomingCallStyle {
+    pub const ALL: [IncomingCallStyle; 3] = [Self::Compact, Self::Window, Self::FullScreen];
+
+    pub fn label(self, locale: crate::i18n::Locale) -> std::borrow::Cow<'static, str> {
+        match self {
+            Self::Compact => crate::i18n::gettext(locale, "Compact card"),
+            Self::Window => crate::i18n::gettext(locale, "Normal window"),
+            Self::FullScreen => crate::i18n::gettext(locale, "Full screen"),
+        }
+    }
+}
+
 /// Which chats show one notification, then stay quiet for ten minutes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -562,6 +589,11 @@ pub struct Settings {
     /// The microphone, speaker and camera picked in Settings, for recording,
     /// playback and calls alike.
     pub devices: DevicePreferences,
+    /// How a ringing call shows itself.
+    pub incoming_calls: IncomingCallStyle,
+    /// Keep a ringing call's card or window, and the thin bar of an answered
+    /// voice call, above other windows.
+    pub calls_on_top: bool,
 }
 
 /// The devices picked in Settings, each by the system's own id for it
@@ -734,6 +766,8 @@ impl Default for Settings {
             window_y: None,
             window_maximized: false,
             devices: DevicePreferences::default(),
+            incoming_calls: IncomingCallStyle::Compact,
+            calls_on_top: true,
         }
     }
 }
@@ -1101,6 +1135,27 @@ impl AccountRoster {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A file from before the call options loads with the compact card on
+    /// top, keeps its own values, and the choices survive a save.
+    #[test]
+    fn call_options_default_in_older_files_and_survive_a_save() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        std::fs::write(&path, r#"{"version":1,"zoom":1.25,"notifications":false}"#).unwrap();
+        let mut settings = Settings::load(&path);
+        assert_eq!(settings.incoming_calls, IncomingCallStyle::Compact);
+        assert!(settings.calls_on_top);
+        assert!(!settings.notifications, "the rest of the file is kept");
+        assert_eq!(settings.zoom, 1.25);
+
+        settings.incoming_calls = IncomingCallStyle::FullScreen;
+        settings.calls_on_top = false;
+        std::fs::write(&path, serde_json::to_string(&settings).unwrap()).unwrap();
+        let saved = Settings::load(&path);
+        assert_eq!(saved.incoming_calls, IncomingCallStyle::FullScreen);
+        assert!(!saved.calls_on_top);
+    }
 
     #[test]
     fn theme_defaults_to_follow_system_for_new_and_missing_settings() {

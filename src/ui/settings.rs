@@ -9,7 +9,7 @@ use crate::calls::DeviceKind;
 use crate::i18n::Locale;
 use crate::model::{Action, Dialog, Page};
 use crate::privacy::{PrivacyChoice, PrivacyKind};
-use crate::settings::{Settings, ThemeChoice, WallpaperColor};
+use crate::settings::{IncomingCallStyle, Settings, ThemeChoice, WallpaperColor};
 use crate::theme::{self, Icon, Palette};
 use crate::wallpaper;
 
@@ -627,6 +627,22 @@ fn sections(app: &App) -> Vec<Section> {
         translated(locale, "Camera"),
         translated(locale, "For video calls."),
         |ui, app| device_picker(ui, app, DeviceKind::Camera),
+    );
+    devices.row(
+        translated(locale, "Incoming calls"),
+        translated(
+            locale,
+            "A compact card takes neither the focus nor the screen; a voice call answered from it keeps to a thin bar.",
+        ),
+        incoming_call_picker,
+    );
+    devices.toggle(
+        translated(locale, "Keep calls on top"),
+        translated(
+            locale,
+            "A ringing call and the thin bar stay above other windows.",
+        ),
+        |settings| &mut settings.calls_on_top,
     );
 
     let mut privacy = Section::new(translated(locale, "Privacy"));
@@ -2288,6 +2304,25 @@ fn device_picker(ui: &mut egui::Ui, app: &mut App, kind: DeviceKind) {
                 if theme_option(ui, &palette, name, current.as_deref() == Some(id.as_str())) {
                     app.actions
                         .push(Action::SetPreferredDevice(kind, Some(id.clone())));
+                }
+            }
+        });
+    theme::reveal_focus(&response.response);
+}
+
+/// How a ringing call shows itself.
+fn incoming_call_picker(ui: &mut egui::Ui, app: &mut App) {
+    let palette = app.palette;
+    let current = app.settings.incoming_calls;
+    let response = egui::ComboBox::from_id_salt("settings-incoming-calls")
+        .selected_text(current.label(app.locale))
+        .width(240.0_f32.min(ui.available_width()))
+        .truncate()
+        .show_ui(ui, |ui| {
+            for style in IncomingCallStyle::ALL {
+                if theme_option(ui, &palette, &style.label(app.locale), current == style) {
+                    app.settings.incoming_calls = style;
+                    app.actions.push(Action::SettingsChanged);
                 }
             }
         });

@@ -3056,6 +3056,11 @@ pub enum Action {
     ToggleCallFullscreen,
     /// Pins or unpins the call window above other windows.
     ToggleCallPin,
+    /// Declines the ringing call and opens its chat with the message field
+    /// ready. Nothing is sent.
+    ReplyToCall,
+    /// Opens or closes the device list of the voice call's thin bar.
+    ToggleCallBarDevices,
     /// Dismisses a finished call farewell early.
     DismissCallFarewell,
     /// Records user-resized/moved call window geometry from a secondary viewport.

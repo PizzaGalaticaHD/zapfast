@@ -3082,7 +3082,29 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
             "wallpaper" => app.page = Page::Wallpaper,
             // The call surface itself: the incoming call waiting to be answered, and a call that
             // has been up for a few minutes.
-            "call" => call_sample(app, true, false),
+            // A ringing call: the compact card at the bottom right, or with
+            // `call-window` the full window Settings can ask for.
+            "call" | "call-card" => call_sample(app, true, false),
+            "call-card-video" => call_sample(app, true, true),
+            "call-window" => {
+                app.settings.incoming_calls = crate::settings::IncomingCallStyle::Window;
+                call_sample(app, true, false);
+            }
+            // The thin bar of a voice call answered from the card, and with
+            // its list of devices open.
+            "call-bar" | "call-bar-devices" => {
+                call_bar_sample(app);
+                if part == "call-bar-devices" {
+                    app.call_devices = sample_devices();
+                    app.call_bar_devices = true;
+                }
+            }
+            // A call that starts ringing after a few seconds, to check by hand
+            // that it takes neither the focus nor the window.
+            "call-later" => {
+                app.demo_ring_at =
+                    Some(std::time::Instant::now() + std::time::Duration::from_secs(6));
+            }
             // A call link from a message asks before joining, voice or video.
             "call-link-confirm" | "call-link-confirm-video" => {
                 app.dialog = Some(Dialog::ConfirmJoinCallLink {
@@ -5179,9 +5201,50 @@ pub fn call_sample(app: &mut App, incoming: bool, video: bool) {
         group: None,
     });
     app.call_account = Some(app.account().id.clone());
+    app.call_card =
+        incoming && app.settings.incoming_calls == crate::settings::IncomingCallStyle::Compact;
+    app.call_surface_hidden = app.call_card;
+    app.call_window_pinned = app.call_card && app.settings.calls_on_top;
+    app.call_bar_devices = false;
+    app.call_answering = None;
     if video && !incoming {
         app.call_remote_frame = Some(std::sync::Arc::new(stock_frame(stock::SPACEWALK, 720)));
         app.call_local_frame = Some(std::sync::Arc::new(stock_frame(stock::DUSK, 320)));
+    }
+}
+
+/// A voice call answered from the card, three minutes and forty-one seconds
+/// in, on its thin bar.
+pub fn call_bar_sample(app: &mut App) {
+    call_sample(app, true, false);
+    if let Some(call) = app.call.as_mut() {
+        call.phase = CallPhase::Active;
+        call.started = Some(std::time::Instant::now() - std::time::Duration::from_secs(221));
+        app.call_answering = Some(call.generation);
+    }
+}
+
+/// A voice call from the first sample chat, as the worker would report it.
+pub(crate) fn ringing_sample() -> CallUpdate {
+    CallUpdate {
+        generation: crate::calls::next_generation(),
+        chat: SAMPLES[0].id.to_owned(),
+        direction: CallDirection::Incoming,
+        video: false,
+        phase: CallPhase::Incoming,
+        started: None,
+        muted: false,
+        camera_on: false,
+        speaker_muted: false,
+        remote_video: false,
+        video_requested: false,
+        outcome: None,
+        peer_audio: None,
+        lost_devices: Vec::new(),
+        microphone: None,
+        speaker: None,
+        camera: None,
+        group: None,
     }
 }
 
@@ -10900,6 +10963,10 @@ mod tests {
             "call-video,light",
             "call-video-incoming",
             "call-video-off",
+            "call-card-video",
+            "call-window",
+            "call-bar",
+            "call-bar-devices",
             "updates",
             "updates-viewer",
             "updates-picture",
@@ -29423,16 +29490,16 @@ mod call_surface_tests {
     }
 
     #[test]
-    fn an_incoming_call_stays_on_screen_until_it_is_answered_or_declined() {
+    fn an_incoming_call_waits_on_its_card_until_it_is_answered_or_declined() {
         let mut app = app();
         apply_flags(&mut app, Some("call"));
         let ctx = egui::Context::default();
         app.attach(&ctx);
         app.backend.record_demo_commands();
-        // Escape is not an answer and not a refusal, so the ringing call stays where it can be
-        // answered.
+        // Escape pressed in the chat window is not the card's: the call rings on.
         frame_with(&mut app, &ctx, vec![key(egui::Key::Escape)]);
-        assert!(!app.call_surface_hidden, "the ringing call is still there");
+        assert_eq!(app.call_layout(), crate::app::CallLayout::Card);
+        assert!(!app.call_surface_open(), "the card takes no screen");
         assert_eq!(
             app.call.as_ref().map(|call| call.phase),
             Some(CallPhase::Incoming)
@@ -29447,6 +29514,96 @@ mod call_surface_tests {
                         | crate::backend::Command::DeclineCall { .. }
                 )),
             "escape neither answers nor declines"
+        );
+    }
+
+    #[test]
+    fn the_card_offers_its_answers_and_the_bar_its_controls() {
+        for (page, expected) in [
+            (
+                "call",
+                &["Accept", "Decline", "Reply with message", "Expand"][..],
+            ),
+            (
+                "call-bar",
+                &["Mute", "Audio devices", "Expand", "Hang up"][..],
+            ),
+            (
+                "call-bar-devices",
+                &["Mute", "Audio devices", "Hang up"][..],
+            ),
+        ] {
+            let mut app = app();
+            apply_flags(&mut app, Some(page));
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            app.attach(&ctx);
+            let shown = labels(&mut app, &ctx);
+            for label in expected {
+                assert!(
+                    shown.contains(&(*label).to_owned()),
+                    "{page} lacks {label}: {shown:?}"
+                );
+            }
+        }
+    }
+
+    /// A locked chat's ringing call shows no card, so no name and no photo.
+    #[test]
+    fn a_locked_chats_call_has_no_card() {
+        let mut app = app();
+        app.settings.set_chat_lock_code(Some("test-code"));
+        let chat = SAMPLES[0].id;
+        for entry in app.chats.iter_mut().filter(|entry| entry.id == chat) {
+            entry.locked = true;
+        }
+        apply_flags(&mut app, Some("call"));
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        app.attach(&ctx);
+        let shown = labels(&mut app, &ctx);
+        assert!(
+            !shown.contains(&"Reply with message".to_owned()),
+            "{shown:?}"
+        );
+        assert!(!app.call_floating());
+    }
+
+    /// Alone in its window, the card's buttons take a focus that is drawn, and
+    /// the focused one is what Enter presses.
+    #[test]
+    fn the_cards_buttons_take_a_visible_focus() {
+        let mut app = app();
+        apply_flags(&mut app, Some("call"));
+        app.backend.record_demo_commands();
+        app.window_kind = crate::app::WindowKind::Call;
+        app.pending_window_kind = crate::app::WindowKind::Call;
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        frame_with(&mut app, &ctx, Vec::new());
+        // Expand comes first, then Decline.
+        for _ in 0..2 {
+            frame_with(&mut app, &ctx, vec![key(egui::Key::Tab)]);
+            frame_with(&mut app, &ctx, Vec::new());
+            assert!(
+                ctx.data(|data| data.get_temp::<egui::Rect>(crate::ui::focus_ring_id()))
+                    .is_some(),
+                "the focused button shows it"
+            );
+        }
+        frame_with(&mut app, &ctx, vec![key(egui::Key::Enter)]);
+        let commands = app.backend.take_demo_commands();
+        assert!(
+            commands
+                .iter()
+                .any(|command| matches!(command, crate::backend::Command::DeclineCall { .. })),
+            "Enter presses Decline: {commands:?}"
+        );
+        assert!(
+            !commands
+                .iter()
+                .any(|command| matches!(command, crate::backend::Command::AnswerCall)),
+            "and answers nothing"
         );
     }
 

@@ -459,20 +459,17 @@ fn run() -> eframe::Result<()> {
                 })
             };
             zapfast::backdrop::set_window_transparent(transparent);
-            let call_compact = lease.peek(app::App::call_floating);
-            let call_min = if call_compact {
-                zapfast::ui::call::FLOATING_MIN
-            } else {
-                zapfast::ui::call::CALL_WINDOW_MIN
-            };
-            let call_size = lease.peek(|app: &app::App| {
-                if call_compact {
-                    app.call_floating_size
-                } else {
-                    app.call_window_size
+            let call_layout = lease.peek(app::App::call_layout);
+            let (call_min, call_size) =
+                lease.peek(|app: &app::App| app.call_window_sizes(call_layout));
+            // The card and the bar are placed once the window knows its
+            // scale.
+            let call_pos = match call_layout {
+                app::CallLayout::Full | app::CallLayout::Mini => {
+                    lease.peek(|app: &app::App| app.call_floating_pos)
                 }
-            });
-            let call_pos = lease.peek(|app: &app::App| app.call_floating_pos);
+                app::CallLayout::Card | app::CallLayout::Bar => None,
+            };
             let call_level = lease.peek(app::App::call_window_level);
             let call_title = if call_window {
                 lease.peek(app::App::floating_call_title)
@@ -519,10 +516,15 @@ fn run() -> eframe::Result<()> {
                     call_min,
                     call_pos,
                     call_level,
-                    call_compact,
+                    call_layout,
                 )
             } else {
-                native_options(demo_persistence.clone(), geometry, transparent)
+                let mut options = native_options(demo_persistence.clone(), geometry, transparent);
+                // A window coming back minimized takes no focus on the way.
+                if lease.peek(app::App::restores_minimized) {
+                    options.viewport = options.viewport.with_active(false);
+                }
+                options
             };
             eframe::run_native(
                 if call_window { &call_title } else { "ZapFast" },
@@ -707,8 +709,10 @@ fn call_native_options(
     min_size: egui::Vec2,
     pos: Option<egui::Pos2>,
     level: egui::viewport::WindowLevel,
-    compact: bool,
+    layout: app::CallLayout,
 ) -> eframe::NativeOptions {
+    let compact = layout != app::CallLayout::Full;
+    let fixed = matches!(layout, app::CallLayout::Card | app::CallLayout::Bar);
     let mut viewport = egui::ViewportBuilder::default()
         .with_title(title)
         .with_app_id(if demo {
@@ -719,11 +723,11 @@ fn call_native_options(
         .with_inner_size(size.max(min_size))
         .with_min_inner_size(min_size)
         .with_decorations(!compact && !fastframe_titlebar::enabled())
-        .with_resizable(true)
+        .with_resizable(!fixed)
         .with_window_level(level)
         .with_active(false)
-        .with_minimize_button(true)
-        .with_maximize_button(true)
+        .with_minimize_button(!fixed)
+        .with_maximize_button(!fixed)
         .with_icon(app_icon());
     if let Some(pos) = pos {
         viewport = viewport.with_position(pos);
