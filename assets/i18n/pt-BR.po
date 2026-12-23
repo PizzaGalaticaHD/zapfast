@@ -2767,7 +2767,7 @@ msgstr[1] ""
 
 #: src/app.rs:10276
 msgid "This file is no longer on this computer. Download it again."
-msgstr ""
+msgstr "Este arquivo não está mais neste computador. Baixe-o novamente."
 
 #: src/app.rs:10652
 msgid "App lock password saved"
@@ -4454,6 +4454,41 @@ msgstr "Chave do nome de usuário"
 #: src/ui/usernames.rs
 msgid "Find"
 msgstr "Buscar"
+
+#: src/ui/desktop_save.rs
+msgid "Save to Desktop"
+msgstr "Salvar na Área de Trabalho"
+
+#: src/ui/desktop_save.rs
+#, rust-format
+msgid "Downloading… {percent}%"
+msgstr "Baixando… {percent}%"
+
+#: src/app/desktop_save.rs
+#, rust-format
+msgid "Saved to the Desktop: {name}"
+msgstr "Salvo na Área de Trabalho: {name}"
+
+#: src/app/desktop_save.rs
+msgid "The copy is no longer on the Desktop."
+msgstr "A cópia não está mais na Área de Trabalho."
+
+#: src/desktop_save.rs
+msgid "Couldn't find your Desktop folder. Use \"Save as…\" from the message menu instead."
+msgstr "Não foi possível encontrar sua Área de Trabalho. Use \"Salvar como…\" no menu da mensagem."
+
+#: src/desktop_save.rs
+msgid "Couldn't save to the Desktop: there is no permission to write there."
+msgstr "Não foi possível salvar na Área de Trabalho: não há permissão para gravar nela."
+
+#: src/desktop_save.rs
+msgid "Couldn't save to the Desktop: there is not enough free space."
+msgstr "Não foi possível salvar na Área de Trabalho: não há espaço livre suficiente."
+
+#: src/desktop_save.rs
+#, rust-format
+msgid "Couldn't save to the Desktop: {error}"
+msgstr "Não foi possível salvar na Área de Trabalho: {error}"
 
 #~ msgid "Back to the chats"
 #~ msgstr "Voltar para as conversas"

@@ -25,6 +25,7 @@ pub mod camera;
 pub mod clipboard;
 #[cfg(any(test, feature = "demo"))]
 pub mod demo;
+pub mod desktop_save;
 pub mod diagnostics;
 pub mod emoji;
 pub mod geo;

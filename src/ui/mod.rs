@@ -9,6 +9,7 @@ mod chat_export;
 pub mod chats;
 pub mod communities;
 pub mod conversation;
+pub(crate) mod desktop_save;
 pub mod dialogs;
 pub(crate) mod focus;
 mod glass;

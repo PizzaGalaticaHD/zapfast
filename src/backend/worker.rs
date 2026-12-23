@@ -9441,6 +9441,26 @@ impl Worker {
                     }
                 });
             }
+            Command::SaveToDesktop {
+                chat,
+                message,
+                source,
+                name,
+            } => {
+                let events = self.events.clone();
+                let waker = self.waker.clone();
+                tokio::task::spawn_blocking(move || {
+                    let folder = crate::desktop_save::desktop_folder();
+                    let result = crate::desktop_save::save(&source, &name, folder.as_deref());
+                    let _ = events.send(Event::SavedToDesktop {
+                        chat,
+                        message,
+                        source,
+                        result,
+                    });
+                    waker.wake();
+                });
+            }
             Command::SaveAttachments { files } => {
                 let events = self.events.clone();
                 let waker = self.waker.clone();

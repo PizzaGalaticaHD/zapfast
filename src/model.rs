@@ -3401,6 +3401,16 @@ pub enum Action {
         message: String,
         path: PathBuf,
     },
+    /// Copies a document to the Desktop, downloading it first when needed.
+    SaveToDesktop {
+        chat: ChatId,
+        message: String,
+    },
+    /// Shows a document's copy on the Desktop in its folder.
+    ShowDesktopCopy {
+        chat: ChatId,
+        message: String,
+    },
     /// Saves a copy of a downloaded attachment where the person chooses.
     ExportChat {
         chat: ChatId,
