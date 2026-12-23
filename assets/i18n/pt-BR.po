@@ -4097,6 +4097,54 @@ msgstr "Reproduzida"
 msgid "not sent"
 msgstr "Enter envia"
 
+#: src/ui/settings.rs
+msgid "Incoming calls"
+msgstr "Chamadas recebidas"
+
+#: src/ui/settings.rs
+msgid "A compact card takes neither the focus nor the screen; a voice call answered from it keeps to a thin bar."
+msgstr "O cartão compacto não tira o foco nem ocupa a tela; a chamada de voz atendida por ele fica numa barra fina."
+
+#: src/ui/settings.rs
+msgid "Keep calls on top"
+msgstr "Manter chamadas por cima"
+
+#: src/ui/settings.rs
+msgid "A ringing call and the thin bar stay above other windows."
+msgstr "A chamada tocando e a barra fina ficam por cima das outras janelas."
+
+#: src/settings.rs
+msgid "Compact card"
+msgstr "Cartão compacto"
+
+#: src/settings.rs
+msgid "Normal window"
+msgstr "Janela normal"
+
+#: src/ui/call.rs
+msgid "Audio devices"
+msgstr "Dispositivos de áudio"
+
+#: src/ui/call.rs
+msgid "Expand"
+msgstr "Expandir"
+
+#: src/ui/call.rs
+msgid "Pin on top"
+msgstr "Fixar por cima"
+
+#: src/ui/call.rs
+msgid "Reply with message"
+msgstr "Responder com mensagem"
+
+#: src/ui/call.rs
+msgid "Wants to switch to video"
+msgstr "Quer mudar para vídeo"
+
+#: src/app/calls.rs
+msgid "ZapFast call"
+msgstr "Chamada do ZapFast"
+
 #~ msgid "Back to the chats"
 #~ msgstr "Voltar para as conversas"
 
