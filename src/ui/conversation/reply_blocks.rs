@@ -11,6 +11,10 @@ use crate::theme::{self, Icon};
 const GAP: f32 = 8.0;
 /// A table's widest column before its text wraps, and the room in a cell.
 const COLUMN: f32 = 190.0;
+/// The least a column is narrowed to when that spares scrolling sideways, and
+/// the strip under a table that scrolls, for its bar.
+const NARROW: f32 = 90.0;
+const BAR: f32 = 12.0;
 const CELL: egui::Vec2 = vec2(8.0, 5.0);
 const CELL_SIZE: f32 = 13.5;
 
@@ -324,6 +328,27 @@ fn clickable(
     }
 }
 
+/// Narrows the widest columns until all fit in `room`. When that would take
+/// one under [`NARROW`], they stay as they are and the table scrolls.
+fn fitted(natural: &[f32], room: f32) -> Vec<f32> {
+    let mut widths = natural.to_vec();
+    let mut over = widths.iter().sum::<f32>() - room;
+    while over > 0.0 {
+        let Some(widest) = widths
+            .iter_mut()
+            .max_by(|a, b| a.total_cmp(b))
+            .filter(|width| **width > NARROW)
+        else {
+            return natural.to_vec();
+        };
+        // A little at a time, so equally wide columns stay alike.
+        let cut = over.min(*widest - NARROW).min(4.0);
+        *widest -= cut;
+        over -= cut;
+    }
+    widths
+}
+
 /// A table with its columns lined up. One wider than the bubble scrolls
 /// sideways.
 fn table(
@@ -348,25 +373,32 @@ fn table(
         );
         ui.add_space(4.0);
     }
-    let galleys: Vec<Vec<_>> = rows
-        .iter()
-        .enumerate()
-        .map(|(at, row)| {
-            let font = if header && at == 0 {
-                theme::medium(CELL_SIZE)
-            } else {
-                theme::regular(CELL_SIZE)
-            };
-            row.iter()
-                .map(|cell| {
-                    ui.painter()
-                        .layout(cell.clone(), font.clone(), palette.text, COLUMN)
-                })
-                .collect()
-        })
-        .collect();
+    // Each cell wrapped to its column's width, or to the widest without one.
+    let lay = |widths: &[f32]| -> Vec<Vec<_>> {
+        rows.iter()
+            .enumerate()
+            .map(|(at, row)| {
+                let font = if header && at == 0 {
+                    theme::medium(CELL_SIZE)
+                } else {
+                    theme::regular(CELL_SIZE)
+                };
+                row.iter()
+                    .enumerate()
+                    .map(|(column, cell)| {
+                        let wrap = widths
+                            .get(column)
+                            .map_or(COLUMN, |width| width - 2.0 * CELL.x);
+                        ui.painter()
+                            .layout(cell.clone(), font.clone(), palette.text, wrap)
+                    })
+                    .collect()
+            })
+            .collect()
+    };
+    let mut galleys = lay(&[]);
     let count = galleys.iter().map(Vec::len).max().unwrap_or_default();
-    let widths: Vec<f32> = (0..count)
+    let natural: Vec<f32> = (0..count)
         .map(|column| {
             galleys
                 .iter()
@@ -376,6 +408,11 @@ fn table(
                 + 2.0 * CELL.x
         })
         .collect();
+    let room = ui.available_width();
+    let widths = fitted(&natural, room);
+    if widths != natural {
+        galleys = lay(&widths);
+    }
     let heights: Vec<f32> = galleys
         .iter()
         .map(|row| {
@@ -388,10 +425,13 @@ fn table(
     let size = vec2(widths.iter().sum(), heights.iter().sum());
     egui::ScrollArea::horizontal()
         .id_salt(("reply-table", &message.chat, &message.id, index))
-        .max_width(ui.available_width())
+        .max_width(room)
         .auto_shrink([false, true])
         .show(ui, |ui| {
             let (_, rect) = ui.allocate_space(size);
+            if size.x > room + 0.5 {
+                ui.add_space(BAR);
+            }
             if !ui.is_rect_visible(rect) {
                 return;
             }
@@ -415,4 +455,19 @@ fn table(
                 painter.hline(rect.x_range(), top, line);
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_table_narrows_its_widest_column_before_it_scrolls() {
+        assert_eq!(fitted(&[60.0, 100.0], 200.0), [60.0, 100.0]);
+        let widths = fitted(&[60.0, 200.0], 180.0);
+        assert_eq!(widths[0], 60.0);
+        assert!((widths[1] - 120.0).abs() < 0.1, "{widths:?}");
+        // No room for every column: none is squeezed, and it scrolls.
+        assert_eq!(fitted(&[100.0; 5], 300.0), [100.0; 5]);
+    }
 }

@@ -13628,7 +13628,15 @@ END:VCARD"
             let rect = ctx.data(|data| data.get_temp::<Rect>(id)).unwrap();
             drawn_bubble(&ctx, &row, Some(rect.center())).0
         };
-        assert!(click(3).is_empty(), "nothing to download");
+        // A click with nothing to download only returns to the message box, as
+        // one anywhere else on the bubble does.
+        let on_file = click(3);
+        assert!(
+            on_file
+                .iter()
+                .all(|action| matches!(action, Action::FocusComposer)),
+            "{on_file:?}"
+        );
         assert!(matches!(&click(4)[..], [Action::OpenUrl(url)] if url == "https://example.com/a"));
         // A suggestion is written in the message box, never sent.
         assert!(matches!(

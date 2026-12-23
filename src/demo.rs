@@ -1589,6 +1589,21 @@ fn assistant_reply_sample(app: &mut App, end: bool) {
                 ]),
             ],
         },
+        ReplyBlock::Table {
+            title: Some("Routes compared".into()),
+            header: true,
+            rows: vec![
+                ["Route", "Distance", "Climb", "Hours", "Difficulty"]
+                    .map(str::to_owned)
+                    .to_vec(),
+                ["Lakeside loop", "8 km", "120 m", "2 to 3", "Easy"]
+                    .map(str::to_owned)
+                    .to_vec(),
+                ["Northern ridge", "17 km", "940 m", "6 to 7", "Demanding"]
+                    .map(str::to_owned)
+                    .to_vec(),
+            ],
+        },
         words("To convert the distance:\n```\nmiles = kilometres * 0.621\n```"),
     ];
     let second = vec![
