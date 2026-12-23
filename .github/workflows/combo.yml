@@ -80,3 +80,23 @@ jobs:
           name: shots
           path: shots
           if-no-files-found: warn
+  # A build to try by hand, with the demo so a call can be tried without an
+  # account. A workflow artifact only, never a release.
+  windows-exe:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup show
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - run: cargo build --locked --release --features demo
+      - uses: actions/upload-artifact@v7
+        with:
+          name: zapfast-windows-teste
+          path: target/release/zapfast.exe
+          if-no-files-found: error
+          retention-days: 7
