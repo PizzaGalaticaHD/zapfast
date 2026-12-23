@@ -349,6 +349,12 @@ impl App {
             .is_none_or(|known| known.locked && !folder_open)
     }
 
+    /// Whether the account on screen may show what `chat`'s reminders hold:
+    /// a dialog left open when its folder closes must not.
+    pub(crate) fn may_show_reminder(&self, chat: &str) -> bool {
+        !self.reminder_private(self.account(), chat)
+    }
+
     /// The reminders to list, soonest first: one chat's of the account on
     /// screen, or every account's.
     pub(crate) fn reminder_rows(&mut self, only: Option<&str>) -> Vec<Row> {
@@ -1115,6 +1121,9 @@ mod tests {
         assert_eq!(fixture.app.composer, TEXT);
         let row = fixture.app.reminder_rows(None).remove(0);
         assert_eq!(row.title.as_deref(), Some("Ada"));
+        assert!(fixture.app.may_show_reminder(ADA));
+        fixture.app.close_locked_folder();
+        assert!(!fixture.app.may_show_reminder(ADA));
     }
 
     /// The bell off: no notification, and the reminder is due in the app.

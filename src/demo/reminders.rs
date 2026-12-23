@@ -83,7 +83,7 @@ mod tests {
     };
     use super::*;
     use crate::backend::Command;
-    use crate::reminders::{Act, Request};
+    use crate::reminders::Request;
     use egui::accesskit::Role;
 
     fn open(page: &str) -> (App, egui::Context) {
@@ -287,8 +287,6 @@ mod tests {
         let (mut app, ctx) = open("reminder-due");
         press_labelled(&mut app, &ctx, "Reminders to send, 1", Role::Button);
         assert_eq!(app.dialog, Some(Dialog::Reminders(View::List(None))));
-        app.actions.push(Action::Reminder(Act::Show(None)));
-        render(&mut app, &ctx);
         assert!(says(&labels(&mut app, &ctx), "Overdue, not sent"));
     }
 }

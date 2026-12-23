@@ -251,6 +251,10 @@ fn editor(app: &mut App, ui: &mut egui::Ui) {
         app.actions.push(Action::CloseDialog);
         return;
     };
+    if !app.may_show_reminder(&editor.chat) {
+        app.actions.push(Action::CloseDialog);
+        return;
+    }
     let title = if editor.id == 0 {
         gettext(app.locale, "Remind me to send")
     } else {
@@ -441,7 +445,7 @@ fn conflict(app: &mut App, ui: &mut egui::Ui, id: i64) {
     let Some(reminder) = app
         .reminders
         .iter()
-        .find(|reminder| reminder.id == id)
+        .find(|reminder| reminder.id == id && app.may_show_reminder(&reminder.chat))
         .cloned()
     else {
         app.actions.push(Action::CloseDialog);

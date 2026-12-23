@@ -6074,6 +6074,17 @@ pub(crate) mod tests {
             .set_chat_labels(lid, std::slice::from_ref(&label.id))
             .unwrap();
         archive.set_draft(lid, "unsent", 100).unwrap();
+        archive
+            .save_reminder(&crate::reminders::Reminder {
+                id: 0,
+                chat: lid.into(),
+                text: "later".into(),
+                mentions: Vec::new(),
+                at: 200,
+                offset: 0,
+                announced: false,
+            })
+            .unwrap();
 
         assert!(archive.put_lid("9", "1").unwrap());
 
@@ -6094,6 +6105,7 @@ pub(crate) mod tests {
         assert!(archive.messages(lid, None, 50).unwrap().is_empty());
         assert_eq!(archive.chat_labels(phone).unwrap(), [label.id]);
         assert_eq!(archive.drafts().unwrap(), [(phone.into(), "unsent".into())]);
+        assert_eq!(archive.reminders().unwrap()[0].chat, phone);
         assert_eq!(archive.read_through(phone).unwrap(), None);
         let ephemeral_timestamp: Option<i64> = archive
             .connection
