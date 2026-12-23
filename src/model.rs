@@ -951,6 +951,10 @@ pub enum Content {
     Unsupported {
         what: String,
     },
+    /// An event people answer in the chat.
+    Event {
+        event: Box<crate::event_card::EventCard>,
+    },
     /// A message WhatsApp only delivers to the phone, such as view-once
     /// media. Linked devices receive a placeholder that never fills in.
     PhoneOnly {
@@ -1416,6 +1420,9 @@ impl Content {
                 .chain(caption.as_deref())
                 .collect(),
             Self::Poll { question, .. } => vec![question],
+            Self::Event { event } => std::iter::once(event.name.as_str())
+                .chain(event.description.as_deref())
+                .collect(),
             Self::Contact { display_name, .. } => vec![display_name],
             Self::Location { name, .. } => name.as_deref().into_iter().collect(),
             _ => Vec::new(),
@@ -1559,6 +1566,7 @@ impl Content {
             }
             Self::Contact { display_name, .. } => format!("Contact: {display_name}"),
             Self::Poll { question, .. } => format!("Poll: {question}"),
+            Self::Event { event } => format!("Event: {}", event.name),
             Self::DisappearingTimer { seconds } => {
                 crate::util::disappearing_line(crate::i18n::Locale::English, Some(*seconds))
                     .unwrap_or_else(|| "Disappearing messages changed".to_owned())
@@ -1853,7 +1861,7 @@ fn video_label(gif: bool, note: bool) -> &'static str {
 /// The labels a summary of content other than text starts with. Summaries
 /// are made in English where the archive and the worker build them, and
 /// [`localized_summary`] translates the label when one is shown.
-const SUMMARY_LABELS: [&str; 26] = [
+const SUMMARY_LABELS: [&str; 27] = [
     "Photo",
     "Video",
     "GIF",
@@ -1868,6 +1876,7 @@ const SUMMARY_LABELS: [&str; 26] = [
     "Live location ended",
     "Contact",
     "Poll",
+    "Event",
     "This message was deleted",
     "Unsupported message",
     "View once photo",
@@ -1903,6 +1912,7 @@ fn summary_label(
         "Live location ended" => gettext(locale, "Live location ended"),
         "Contact" => gettext(locale, "Contact"),
         "Poll" => gettext(locale, "Poll"),
+        "Event" => gettext(locale, "Event"),
         "This message was deleted" => gettext(locale, "This message was deleted"),
         "Unsupported message" => gettext(locale, "Unsupported message"),
         "View once photo" => gettext(locale, "View once photo"),
@@ -2772,6 +2782,20 @@ pub enum Dialog {
     SendLocation(ChatId),
     /// Picks a contact to send to the chat as a contact card.
     SendContact(ChatId),
+    /// The form for a new event in the chat.
+    CreateEvent(ChatId),
+    /// The reader's Pix key: writing it down, or sending it to the chat.
+    SendPix(ChatId),
+    /// Who answered an event, and what.
+    EventAnswers {
+        chat: ChatId,
+        message: String,
+    },
+    /// Asks before an event is called off for everyone.
+    ConfirmCancelEvent {
+        chat: ChatId,
+        message: String,
+    },
     PollResults {
         chat: ChatId,
         message: String,
@@ -3107,14 +3131,8 @@ pub enum Action {
         /// Quoted message, in this chat or, for a private reply, in its group.
         quoting: Option<ReplyTarget>,
     },
-    /// Sends one of the reader's contacts as a contact card.
-    SendContact {
-        chat: ChatId,
-        /// The contact's id, a phone-number address.
-        contact: ChatId,
-        /// The name the card shows: how the contact is named here.
-        name: String,
-    },
+    /// What the plus menu and an event's bubble ask for.
+    Share(crate::sharing::ShareAction),
     ReplyInteractive {
         chat: ChatId,
         message: String,

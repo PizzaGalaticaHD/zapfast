@@ -373,6 +373,7 @@ pub(crate) fn can_select(content: &Content) -> bool {
             | Content::PhoneOnly { .. }
             | Content::Unsupported { .. }
             | Content::Poll { .. }
+            | Content::Event { .. }
             | Content::Interactive { .. }
             | Content::Call { .. }
             | Content::DisappearingTimer { .. }
@@ -647,8 +648,6 @@ pub struct App {
     pub chat_lock_confirm: String,
     pub chat_lock_error: bool,
     pub new_chat_search: String,
-    /// What the reader typed to find a contact to send as a card.
-    pub send_contact_search: String,
     /// Last answer from the slow code verifier, keyed by what was checked.
     chat_lock_check: std::cell::RefCell<Option<(String, Option<String>, bool)>>,
     /// Receipts of the message whose "Message info" is open.
@@ -1803,7 +1802,6 @@ impl App {
             chat_lock_confirm: String::new(),
             chat_lock_error: false,
             new_chat_search: String::new(),
-            send_contact_search: String::new(),
             chat_lock_check: Default::default(),
             message_receipts: None,
             receipts_watch: None,
@@ -3205,12 +3203,14 @@ impl App {
                 Dialog::CreatePoll(chat)
                     | Dialog::SendLocation(chat)
                     | Dialog::SendContact(chat)
+                    | Dialog::CreateEvent(chat)
+                    | Dialog::SendPix(chat)
                     | Dialog::ConfirmDeleteChat(chat)
                     | Dialog::ConfirmClearChat(chat)
             ) if chat == id
         ) || matches!(
             &self.dialog,
-            Some(Dialog::Forward { chat, .. } | Dialog::ConfirmDeleteMessage { chat, .. } | Dialog::ConfirmDeleteSelection { chat, .. })
+            Some(Dialog::Forward { chat, .. } | Dialog::ConfirmDeleteMessage { chat, .. } | Dialog::ConfirmDeleteSelection { chat, .. } | Dialog::EventAnswers { chat, .. } | Dialog::ConfirmCancelEvent { chat, .. })
                 if chat == id
         ) {
             self.dialog = None;
@@ -4712,9 +4712,7 @@ impl App {
                         }
                         self.open_chat = None;
                         // The dialog belongs to the account on screen.
-                        if live
-                            && matches!(&self.dialog, Some(Dialog::SendContact(chat)) if chat == &open)
-                        {
+                        if live && self.share_dialog_for(|chat| chat == open) {
                             self.dialog = None;
                         }
                     } else if self
@@ -5599,6 +5597,7 @@ impl App {
                 }
             }
             Event::Info(message) => self.toast(message),
+            Event::Share(event) => self.handle_share(event, live),
             Event::ClipboardImage(result) => {
                 self.handle_clipboard_image(result, write_clipboard_image);
             }
@@ -5992,6 +5991,7 @@ impl App {
                 self.interactive_sending.clear();
                 self.poll_creating = false;
                 self.poll_draft = Default::default();
+                self.share = Default::default();
                 self.notifications.clear_account(&account);
                 self.chats.clear();
                 self.conversations.clear();
@@ -7197,9 +7197,7 @@ impl App {
             self.search_hits.clear();
         }
         self.reset_notification_throttle(&id);
-        // The contact picker sends to the chat it was opened from, so it does
-        // not stay over another one.
-        if matches!(&self.dialog, Some(Dialog::SendContact(chat)) if chat != &id) {
+        if self.share_dialog_for(|chat| chat != id) {
             self.dialog = None;
         }
         if self.open_chat.as_deref() != Some(id.as_str()) {
@@ -8516,11 +8514,11 @@ impl App {
         let destination = match &action {
             Action::SendText { chat, .. }
             | Action::SendLocation { chat, .. }
-            | Action::SendContact { chat, .. }
             | Action::ReplyInteractive { chat, .. }
             | Action::CreatePoll { chat, .. }
             | Action::VotePoll { chat, .. }
             | Action::React { chat, .. } => Some(chat.as_str()),
+            Action::Share(share) => share.destination(),
             Action::SendPending { account, chat, .. } if account == &self.account().id => {
                 Some(chat.as_str())
             }
@@ -10374,21 +10372,7 @@ impl App {
             // The messages go once the phone confirmed, through
             // `Event::ChatCleared`; the chat stays either way.
             Action::ClearChat(chat) => self.backend.send(Command::ClearChat(chat)),
-            // A card goes only to the chat on screen, which may have closed
-            // between the click and here.
-            Action::SendContact {
-                chat,
-                contact,
-                name,
-            } if self.open_chat.as_deref() == Some(chat.as_str()) => {
-                self.backend.send(Command::SendContact {
-                    chat,
-                    contact,
-                    name,
-                });
-                self.follow_outgoing();
-            }
-            Action::SendContact { .. } => {}
+            Action::Share(share) => self.apply_share(share),
             Action::SetPinned(chat, pinned) => {
                 if pinned && self.pinned_count() >= self.pin_limit {
                     self.toast(format!("You can only pin {} chats", self.pin_limit));
@@ -10445,9 +10429,7 @@ impl App {
                 if dialog == Dialog::BlockedContacts {
                     self.backend.send(Command::FetchBlocklist);
                 }
-                if matches!(dialog, Dialog::SendContact(_)) {
-                    self.send_contact_search.clear();
-                }
+                self.open_share_dialog(&dialog);
                 if dialog == Dialog::NewChat {
                     self.new_chat_search.clear();
                     self.new_group = None;
@@ -14257,6 +14239,7 @@ fn notification_eligible(chat: &Chat, now: i64, message_at: i64) -> bool {
 }
 
 mod calls;
+mod sharing;
 mod sticker_making;
 pub use calls::{CallLayout, CallPerson};
 
@@ -28351,11 +28334,13 @@ mod tests {
         app.open_chat = Some("15550000003@s.whatsapp.net".into());
         app.reply_to = Some("synthetic-quote".into());
         app.apply(
-            Action::SendContact {
+            Action::Share(crate::sharing::ShareAction::SendContacts {
                 chat: "15550000003@s.whatsapp.net".into(),
-                contact: "15550000001@s.whatsapp.net".into(),
-                name: "Saved Person".into(),
-            },
+                contacts: vec![crate::sharing::ContactCard {
+                    contact: "15550000001@s.whatsapp.net".into(),
+                    name: "Saved Person".into(),
+                }],
+            }),
             &egui::Context::default(),
         );
         assert!(app.reply_to.is_some());
@@ -28442,18 +28427,26 @@ mod tests {
         app.backend = backend;
         let ctx = egui::Context::default();
         let chat = "15550000003@s.whatsapp.net";
-        let send = || Action::SendContact {
-            chat: chat.into(),
-            contact: "15550000001@s.whatsapp.net".into(),
-            name: "Saved Person".into(),
+        let send = || {
+            Action::Share(crate::sharing::ShareAction::SendContacts {
+                chat: chat.into(),
+                contacts: vec![crate::sharing::ContactCard {
+                    contact: "15550000001@s.whatsapp.net".into(),
+                    name: "Saved Person".into(),
+                }],
+            })
         };
         app.chats = vec![Chat::new(chat.into(), "First".into())];
         app.open_chat(chat.into());
         app.apply(Action::ShowDialog(Dialog::SendContact(chat.into())), &ctx);
         app.apply(send(), &ctx);
         let sent = |commands: &mut tokio::sync::mpsc::UnboundedReceiver<Command>| {
-            std::iter::from_fn(|| commands.try_recv().ok())
-                .any(|command| matches!(command, Command::SendContact { .. }))
+            std::iter::from_fn(|| commands.try_recv().ok()).any(|command| {
+                matches!(
+                    command,
+                    Command::Share(crate::sharing::ShareCommand::SendContacts { .. })
+                )
+            })
         };
         assert!(sent(&mut commands), "the open chat takes the card");
         // A full chat list closes a locked chat without leaving it.

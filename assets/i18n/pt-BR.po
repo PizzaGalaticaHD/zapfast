@@ -4303,6 +4303,270 @@ msgstr "Este arquivo não tem som"
 msgid "This picture could not be read"
 msgstr "Não foi possível ler esta imagem"
 
+msgid "Phone"
+msgstr "Telefone"
+
+msgid "Email"
+msgstr "E-mail"
+
+msgid "Random key"
+msgstr "Chave aleatória"
+
+msgid "Pix key ({kind})"
+msgstr "Chave Pix ({kind})"
+
+msgid "Name: {name}"
+msgstr "Nome: {name}"
+
+msgid "This CPF is not valid."
+msgstr "Este CPF não é válido."
+
+msgid "This CNPJ is not valid."
+msgstr "Este CNPJ não é válido."
+
+msgid "Enter a Brazilian number with its area code."
+msgstr "Digite um número brasileiro com DDD."
+
+msgid "This email address is not valid."
+msgstr "Este e-mail não é válido."
+
+msgid "A random key has 32 letters and digits in five groups."
+msgstr "A chave aleatória tem 32 letras e números em cinco grupos."
+
+msgid "Enter the name of the key's holder."
+msgstr "Digite o nome do titular da chave."
+
+msgid "Going"
+msgstr "Vou"
+
+msgid "Maybe"
+msgstr "Talvez"
+
+msgid "Not going"
+msgstr "Não vou"
+
+msgid "{start} to {end}"
+msgstr "{start} até {end}"
+
+msgid "Event canceled"
+msgstr "Evento cancelado"
+
+msgid "Give the event a name."
+msgstr "Dê um nome ao evento."
+
+msgid "Enter the start as day/month/year and hour:minute."
+msgstr "Digite o início como dia/mês/ano e hora:minuto."
+
+msgid "The event must start in the future."
+msgstr "O evento precisa começar no futuro."
+
+msgid "Enter the end as day/month/year and hour:minute."
+msgstr "Digite o término como dia/mês/ano e hora:minuto."
+
+msgid "The event must end after it starts."
+msgstr "O evento precisa terminar depois de começar."
+
+msgid "Photos and videos"
+msgstr "Fotos e vídeos"
+
+msgid "Event"
+msgstr "Evento"
+
+msgid "New sticker"
+msgstr "Nova figurinha"
+
+msgid "Not available in this chat"
+msgstr "Não disponível nesta conversa"
+
+msgid "Not available while messages disappear in this chat"
+msgstr "Não disponível enquanto as mensagens temporárias estiverem ativas nesta conversa"
+
+msgid "Send contact"
+msgstr "Enviar contato"
+
+msgid "Choose who to send. You see the cards before they go."
+msgstr "Escolha quem enviar. Você vê os cartões antes do envio."
+
+#, rust-format
+msgid "Send {} contact?"
+msgid_plural "Send {} contacts?"
+msgstr[0] "Enviar {} contato?"
+msgstr[1] "Enviar {} contatos?"
+
+#, rust-format
+msgid "{} contact chosen"
+msgid_plural "{} contacts chosen"
+msgstr[0] "{} contato escolhido"
+msgstr[1] "{} contatos escolhidos"
+
+#, rust-format
+msgid "{} contact"
+msgid_plural "{} contacts"
+msgstr[0] "{} contato"
+msgstr[1] "{} contatos"
+
+#, rust-format
+msgid "+{} guest"
+msgid_plural "+{} guests"
+msgstr[0] "+{} convidado"
+msgstr[1] "+{} convidados"
+
+msgid "To: {name}"
+msgstr "Para: {name}"
+
+msgid "day/month/year"
+msgstr "dia/mês/ano"
+
+msgid "hour:minute"
+msgstr "hora:minuto"
+
+msgid "New event"
+msgstr "Novo evento"
+
+msgid "Send event"
+msgstr "Enviar evento"
+
+msgid "Event name"
+msgstr "Nome do evento"
+
+msgid "Starts"
+msgstr "Início"
+
+msgid "Set an end"
+msgstr "Definir término"
+
+msgid "Place (optional)"
+msgstr "Local (opcional)"
+
+msgid "Description (optional)"
+msgstr "Descrição (opcional)"
+
+msgid "WhatsApp call link"
+msgstr "Link de chamada do WhatsApp"
+
+msgid "No link"
+msgstr "Sem link"
+
+msgid "Answer: {answer}"
+msgstr "Responder: {answer}"
+
+msgid "Show answers"
+msgstr "Mostrar respostas"
+
+msgid "Open call link"
+msgstr "Abrir link da chamada"
+
+msgid "Cancel event"
+msgstr "Cancelar evento"
+
+msgid "Answer this event on your phone."
+msgstr "Responda a este evento no celular."
+
+msgid "Reconnect to answer"
+msgstr "Reconecte para responder"
+
+msgid "Event answers"
+msgstr "Respostas do evento"
+
+msgid "This event is no longer available."
+msgstr "Este evento não está mais disponível."
+
+msgid "Cancel this event?"
+msgstr "Cancelar este evento?"
+
+msgid "Everyone in the chat sees it as canceled. This cannot be undone."
+msgstr "Todos na conversa verão o evento como cancelado. Isso não pode ser desfeito."
+
+msgid "Send Pix key"
+msgstr "Enviar chave Pix"
+
+msgid "Your Pix key"
+msgstr "Sua chave Pix"
+
+msgid "name@example.com"
+msgstr "nome@exemplo.com"
+
+msgid "Key"
+msgstr "Chave"
+
+msgid "Holder's name"
+msgstr "Nome do titular"
+
+msgid "Kept only in this account's encrypted file on this computer. ZapFast does not move or request money."
+msgstr "Guardada só no arquivo cifrado desta conta, neste computador. O ZapFast não movimenta nem cobra dinheiro."
+
+msgid "Save key"
+msgstr "Salvar chave"
+
+msgid "It goes as a text message: WhatsApp does not accept its Pix card from a linked computer. The key can still be copied."
+msgstr "Vai como mensagem de texto: o WhatsApp não aceita o cartão Pix dele vindo de um computador conectado. A chave ainda pode ser copiada."
+
+msgid "Send key"
+msgstr "Enviar chave"
+
+msgid "Events cannot be sent to this chat."
+msgstr "Não é possível enviar eventos nesta conversa."
+
+msgid "Could not load the group recipients"
+msgstr "Não foi possível carregar os participantes do grupo"
+
+msgid "WhatsApp did not create the call link. The event was not sent."
+msgstr "O WhatsApp não criou o link da chamada. O evento não foi enviado."
+
+msgid "Could not send the event. Please try again."
+msgstr "Não foi possível enviar o evento. Tente novamente."
+
+msgid "This event is not ready for answers. Reconnect and try again."
+msgstr "Este evento ainda não aceita respostas. Reconecte e tente novamente."
+
+msgid "Could not send your answer. Please try again."
+msgstr "Não foi possível enviar sua resposta. Tente novamente."
+
+msgid "Could not cancel the event. Please try again."
+msgstr "Não foi possível cancelar o evento. Tente novamente."
+
+msgid "Could not save the Pix key"
+msgstr "Não foi possível salvar a chave Pix"
+
+msgid "Could not delete the Pix key"
+msgstr "Não foi possível apagar a chave Pix"
+
+msgid "Could not read the Pix key"
+msgstr "Não foi possível ler a chave Pix"
+
+msgid "Send to WhatsApp"
+msgstr "Enviar para o WhatsApp"
+
+msgid "Send this kind of file as a document"
+msgstr "Envie este tipo de arquivo como documento"
+
+msgid "This contact has no phone number"
+msgstr "Este contato não tem número de telefone"
+
+msgid "Connect to WhatsApp to send this contact"
+msgstr "Conecte-se ao WhatsApp para enviar este contato"
+
+msgid "The camera could not open"
+msgstr "Não foi possível abrir a câmera"
+
+msgid "Opening the camera…"
+msgstr "Abrindo a câmera…"
+
+msgid "Close (Esc)"
+msgstr "Fechar (Esc)"
+
+msgid "Take photo (Enter)"
+msgstr "Tirar foto (Enter)"
+
+msgid "Take photo"
+msgstr "Tirar foto"
+
+msgid "Show fewer"
+msgstr "Mostrar menos"
+
+msgid "Show all contacts"
+msgstr "Mostrar todos os contatos"
+
 #: src/backend/worker/stickers.rs
 msgid "A shared pack carries only pictures: its stickers go without their sounds"
 msgstr "Um pacote compartilhado leva só as imagens: as figurinhas vão sem os sons"

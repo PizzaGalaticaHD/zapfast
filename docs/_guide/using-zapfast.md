@@ -351,7 +351,7 @@ ZapFast keeps this choice until you switch it off, send, or clear the draft.
 
 Pictures sent this way become photos, which WhatsApp shows inline but
 compresses: transparency and the file's metadata are lost. To send a picture as
-it is, choose **Send as document** in the plus menu beside the message field
+it is, choose **Document** in the plus menu beside the message field
 instead. The files you select there go as documents with their own name and
 bytes, pictures included, and show as files in the review area until you send
 them.
@@ -394,7 +394,7 @@ parts of it. Opening the cropper again
 starts from your original with the crop you chose, so you can widen it back out
 without a second pass over the picture.
 
-To send a photo from your camera, choose **Take photo** in the composer's **+**
+To send a photo from your camera, choose **Camera** in the composer's **+**
 menu. The camera opens over the window; click
 the round button or press Enter to take the photo, or press Escape or the close
 button to leave without one. The camera shows you as a mirror does, and the
@@ -436,13 +436,24 @@ it again. A live-location share shows the position this linked device received;
 WhatsApp sends later positions only to the phone. ZapFast marks when newer
 positions are available there, but cannot follow the moving location here.
 
-## Sending a contact
+## The plus menu
 
-**Send contact** in the plus menu beside the message field opens a list of your
-contacts, searchable by name or phone number. Choosing one sends a contact card
-to the open chat right away, with the name shown in ZapFast and the phone
-number, so the receiver can save the contact or message them. The card does not
-quote a message, and a reply you are writing stays as it is.
+The **+** beside the message field lists what a chat can be sent: **Document**,
+**Photos and videos**, **Camera**, **Audio**, **Contact**, **Poll**, **Pix**,
+**Event**, **New sticker** and **Location**. The file items open the system's
+picker with that kind of file, and what you choose waits in the review area
+until you send it. **Audio** takes MP3, M4A, AAC, AMR and OGG files and sends
+them as audio to play in the chat, not as a voice message. An item the chat does
+not take is dimmed and says why. From the keyboard, Enter on the **+** opens the
+menu on its first item.
+
+## Sending contacts
+
+**Contact** in the plus menu opens a list of your contacts, searchable by name
+or phone number. Choose up to 20 people, then **Next** shows the cards as they
+will arrive, with the name shown in ZapFast and the phone number. Nothing is
+sent until you choose **Send**. The receiver can save a contact or message them.
+The cards do not quote a message, and a reply you are writing stays as it is.
 
 The list holds your saved contacts and the people you have an unlocked
 one-to-one chat with, leaving out yourself, the open chat, and anyone whose phone
@@ -450,9 +461,46 @@ number ZapFast does not know. A saved contact stays in the list when its chat is
 locked. History sync can record a chat's title as the saved name, so someone you
 did not save may count as saved and stay listed with their chat locked.
 
+Contacts you receive show their names and numbers, each with **Chat** and
+**Add**. A longer list shows the first three and **Show all contacts**.
+
+## Events
+
+**Event** in the plus menu makes an event with a name, a start, and optionally
+an end, a place, a description, and a WhatsApp voice or video call link. Dates
+are typed as day/month/year and times as hour:minute, in this computer's time
+zone, and read back in words before you send. ZapFast asks WhatsApp for the call
+link only when you send the event, and sends nothing if it cannot get one.
+
+Events work in one-to-one chats and groups. Channels and broadcast lists do not
+take them, and creating one in a chat with disappearing messages is not
+supported yet.
+
+An event in a chat shows its details and how many people answered **Going**,
+**Maybe** or **Not going**. Choose an answer to send yours, or another one to
+change it, and **Show answers** to see who said what. An event you sent has
+**Cancel event**, which marks it as canceled for everyone. An event whose key
+this computer never received is shown, but is answered on the phone.
+
+## Your Pix key
+
+**Pix** in the plus menu passes on your own Pix key (Brazil's instant payment
+address). Write it down once with its kind and the holder's name: a CPF or CNPJ,
+a phone number, an email address, or a random key. ZapFast checks its format,
+shows the message before it goes, and sends it only when you choose **Send key**.
+**Edit** and **Delete** are in the same dialog.
+
+The key goes as an ordinary text message, with the key alone on its line, since
+WhatsApp does not accept its Pix card from a linked computer. ZapFast does not
+move money, request it, or contact a bank. The key is kept only in the encrypted
+archive of the account you saved it in, and is removed when you unlink.
+
+A Pix key someone sends you in WhatsApp's own format shows its kind and holder,
+with a button that copies it.
+
 ## Locations
 
-**Send location** in the plus menu beside the message field opens a dialog that
+**Location** in the plus menu beside the message field opens a dialog that
 takes a spot as text: a pair of coordinates such as `-23.5505, -46.6333`, or a
 link to a spot on Google Maps, Apple Maps, OpenStreetMap, or a `geo:` URI.
 Coordinates may be separated by a comma or a space, and written with a dot or a
@@ -614,7 +662,7 @@ speed, sends no played receipt, and does not start the next voice message.
 
 ## Polls
 
-Choose **Create poll** from the plus menu beside the message field to ask a
+Choose **Poll** from the plus menu beside the message field to ask a
 question with 2 to 12 answers; turn off **Allow multiple answers** for a
 single choice. Click an answer to vote, and click it again to take the vote
 back. Creating polls in chats with disappearing messages is not supported

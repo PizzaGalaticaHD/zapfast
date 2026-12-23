@@ -43,14 +43,17 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                     420.0_f32.min((ui.ctx().content_rect().width() - 48.0).max(1.0))
                 }
                 Dialog::NewChat => 420.0,
-                Dialog::SendContact(_) => {
+                Dialog::SendContact(_)
+                | Dialog::CreateEvent(_)
+                | Dialog::SendPix(_)
+                | Dialog::EventAnswers { .. } => {
                     420.0_f32.min((ui.ctx().content_rect().width() - 48.0).max(1.0))
                 }
                 Dialog::UnlockLockedChats | Dialog::ConfirmLockChat(_) => 380.0,
                 Dialog::ConfirmDeleteChat(_) | Dialog::JoinGroup | Dialog::ConfirmStartOver => {
                     380.0
                 }
-                Dialog::ConfirmClearChat(_) => 380.0,
+                Dialog::ConfirmClearChat(_) | Dialog::ConfirmCancelEvent { .. } => 380.0,
                 Dialog::ExportChat { .. } => {
                     380.0_f32.min((ui.ctx().content_rect().width() - 48.0).max(180.0))
                 }
@@ -107,7 +110,15 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Dialog::PairWithPhone => pair_with_phone(app, ui),
                 Dialog::NewContact => new_contact(app, ui),
                 Dialog::NewChat => new_chat(app, ui),
-                Dialog::SendContact(id) => send_contact(app, ui, &id),
+                Dialog::SendContact(id) => super::contact_share::show(app, ui, &id),
+                Dialog::CreateEvent(id) => super::events::create(app, ui, &id),
+                Dialog::SendPix(id) => super::pix::show(app, ui, &id),
+                Dialog::EventAnswers { chat, message } => {
+                    super::events::guests(app, ui, &chat, &message)
+                }
+                Dialog::ConfirmCancelEvent { chat, message } => {
+                    super::events::confirm_cancel(app, ui, &chat, &message)
+                }
                 Dialog::UnlockLockedChats => unlock_locked_chats(app, ui),
                 Dialog::ConfirmLockChat(id) => confirm_lock_chat(app, ui, &id),
                 Dialog::ConfirmDeleteChat(id) => confirm_delete_chat(app, ui, &id),
@@ -586,80 +597,6 @@ fn new_chat(app: &mut App, ui: &mut egui::Ui) {
                 });
             }
         });
-}
-
-/// Picks one of the reader's contacts to send to a chat as a contact card.
-fn send_contact(app: &mut App, ui: &mut egui::Ui, chat: &str) {
-    let palette = app.palette;
-    title(ui, app, &crate::i18n::gettext(app.locale, "Send contact"));
-    let width = ui.available_width();
-    let search_hint = crate::i18n::gettext(app.locale, "Search contacts");
-    let field = egui::Id::unique("send-contact-search");
-    let search = super::widgets::search_field(
-        ui,
-        app.locale,
-        &palette,
-        field,
-        &mut app.send_contact_search,
-        &search_hint,
-        width,
-    );
-    if ui.memory(|memory| memory.focused().is_none()) {
-        search.request_focus();
-    }
-    let needle = crate::util::search_key(app.send_contact_search.trim());
-    let contacts: Vec<_> = shareable_contacts(app, &needle)
-        .into_iter()
-        .filter(|contact| contact.id != chat)
-        .collect();
-    egui::ScrollArea::vertical()
-        .id_salt("send-contact-list")
-        .max_height((ui.ctx().content_rect().height() - 280.0).clamp(100.0, 420.0))
-        .auto_shrink([false, true])
-        .show(ui, |ui| {
-            if contacts.is_empty() {
-                theme::text(
-                    ui,
-                    crate::i18n::gettext(app.locale, "No matching contacts"),
-                    theme::regular(13.0),
-                    palette.secondary,
-                );
-            }
-            for contact in contacts {
-                let name = app.display_name(&contact.id);
-                let detail = crate::model::phone_of(&contact.id).map(crate::util::phone);
-                let clicked = ui
-                    .push_id(&contact.id, |ui| {
-                        let row = super::chats::person_row(
-                            app,
-                            ui,
-                            &contact.id,
-                            &name,
-                            detail.as_deref(),
-                            false,
-                        );
-                        // The number tells apart two people with one name.
-                        row.widget_info(|| {
-                            let label = match &detail {
-                                Some(number) => format!("{name}, {number}"),
-                                None => name.clone(),
-                            };
-                            egui::WidgetInfo::labeled(egui::Role::Button, true, label)
-                        });
-                        row.clicked()
-                    })
-                    .inner;
-                if clicked {
-                    app.actions.push(Action::SendContact {
-                        chat: chat.to_owned(),
-                        contact: contact.id.clone(),
-                        name: app.card_name(&contact.id),
-                    });
-                    app.actions.push(Action::CloseDialog);
-                }
-            }
-        });
-    cancel_row(app, ui);
 }
 
 /// The people New chat and New call offer, by name: the contacts and the

@@ -1837,7 +1837,7 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                         &crate::i18n::gettext(app.locale, "Attach"),
                     ))
                     .tab_stop(Stop::Attach);
-                    composer_tools_menu(app, chat, &tools);
+                    super::attach_menu::show(app, chat, &tools);
                     // Plus and emoji sit close together, as a pair.
                     ui.add_space(COMPOSER_PAIR_GAP - ui.spacing().item_spacing.x);
                     let smile = last_line(ui, line, |ui| theme::icon_button(
@@ -2426,64 +2426,6 @@ fn composer_pill(palette: &Palette) -> Frame {
         })
 }
 
-/// The plus menu beside the composer: send files, take a photo, send
-/// documents or a location, or create a poll.
-fn composer_tools_menu(app: &mut App, chat: &Chat, plus: &egui::Response) {
-    let id = plus.id.with("composer-tools");
-    let mut open = app.composer_tools_open;
-    let picker_open = app.picker.is_some();
-    if plus.clicked() {
-        open = !open;
-        if open && picker_open {
-            app.actions.push(Action::ClosePicker);
-        }
-    }
-    let mut draw_open = open;
-    if draw_open && !picker_open {
-        egui::Popup::menu(plus)
-            .id(id)
-            .open_bool(&mut draw_open)
-            .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
-            .width(190.0)
-            .frame(widgets::menu_frame(&app.palette))
-            .show(|ui| {
-                let send_files = crate::i18n::gettext(app.locale, "Send files");
-                if widgets::menu_item(ui, &app.palette, Some(Icon::Paperclip), &send_files) {
-                    app.actions.push(Action::Attach { documents: false });
-                }
-                // The camera opens over the window, its photo staged here.
-                let take_photo = crate::i18n::gettext(app.locale, "Take photo");
-                if widgets::menu_item(ui, &app.palette, Some(Icon::Camera), &take_photo) {
-                    app.actions.push(Action::OpenCamera);
-                }
-                // Pictures picked here keep their own bytes instead of
-                // becoming compressed photos.
-                let document = crate::i18n::gettext(app.locale, "Send as document");
-                if widgets::menu_item(ui, &app.palette, Some(Icon::FileText), &document) {
-                    app.actions.push(Action::Attach { documents: true });
-                }
-                let send_location = crate::i18n::gettext(app.locale, "Send location");
-                if widgets::menu_item(ui, &app.palette, Some(Icon::MapPin), &send_location) {
-                    app.actions
-                        .push(Action::ShowDialog(Dialog::SendLocation(chat.id.clone())));
-                }
-                let send_contact = crate::i18n::gettext(app.locale, "Send contact");
-                if widgets::menu_item(ui, &app.palette, Some(Icon::Contact), &send_contact) {
-                    app.actions
-                        .push(Action::ShowDialog(Dialog::SendContact(chat.id.clone())));
-                }
-                let create_poll = crate::i18n::gettext(app.locale, "Create poll");
-                if widgets::menu_item(ui, &app.palette, Some(Icon::ListChecks), &create_poll) {
-                    app.actions
-                        .push(Action::ShowDialog(Dialog::CreatePoll(chat.id.clone())));
-                }
-            });
-    }
-    if draw_open != app.composer_tools_open {
-        app.actions.push(Action::SetComposerTools(draw_open));
-    }
-}
-
 /// Offers a refused voice message for another try, or to discard it.
 /// From a strip above the composer (reply, edit, unsent voice) to the field
 /// it belongs to: close enough to read as one piece.
@@ -2830,6 +2772,8 @@ struct View<'a> {
     connected: bool,
     account_receipts_off: bool,
     poll_voting: &'a HashSet<(ChatId, String)>,
+    /// Events whose answer or cancellation is being sent.
+    event_busy: &'a HashSet<(ChatId, String)>,
     interactive_pending: &'a HashSet<(ChatId, String)>,
     /// Whether this chat is selecting whole messages.
     selecting: bool,
@@ -3307,6 +3251,7 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
         connected: app.link.is_connected(),
         account_receipts_off: app.account_receipts_off,
         poll_voting: &app.poll_voting,
+        event_busy: &app.share.event_busy,
         interactive_pending: &app.interactive_sending,
         selecting: app
             .selection
@@ -5622,6 +5567,7 @@ fn message_copy_row(
         Content::Contact { display_name, .. } => Some(format!("[contact: {display_name}]")),
         Content::StickerPack { name, .. } => Some(format!("[sticker pack: {name}]")),
         Content::Poll { question, .. } => Some(format!("[poll: {question}]")),
+        Content::Event { event } => Some(format!("[event: {}]", event.name)),
         Content::Interactive {
             card: Some(card), ..
         } if card.image.is_some() || card.carousel.iter().any(|card| card.image.is_some()) => {
@@ -6627,7 +6573,10 @@ fn settled_width(ui: &egui::Ui, view: &View<'_>, message: &Message, cap: f32) ->
     let card = message.quoted.is_some()
         || match &message.content {
             Content::Text { preview, .. } => preview.is_some(),
-            Content::Document { .. } | Content::Audio { .. } | Content::Poll { .. } => true,
+            Content::Document { .. }
+            | Content::Audio { .. }
+            | Content::Poll { .. }
+            | Content::Event { .. } => true,
             Content::Interactive { card, .. } => card.is_some(),
             // Videos without a poster use the file-row layout, except the
             // round ones, which always draw as a circle.
@@ -7930,6 +7879,7 @@ pub(crate) fn list_menu(
         auto_download: app.settings.auto_download,
         connected: app.link.is_connected(),
         poll_voting: &app.poll_voting,
+        event_busy: &app.share.event_busy,
         interactive_pending: &app.interactive_sending,
         // Nothing scrolls, highlights, or selects in a list row.
         anchor: None,
@@ -8341,7 +8291,7 @@ fn context_menu(
     {
         actions.push(Action::CopyText(url));
     }
-    if let Some(text) = copyable_text(&message.content)
+    if let Some(text) = copyable_text(&message.content, view.locale)
         && widgets::menu_item(
             ui,
             &palette,
@@ -8601,6 +8551,22 @@ fn inner_entries(view: &View<'_>, message: &Message) -> Vec<InnerEntry> {
             button_entries(view, &row, child, Some(index), &mut entries);
         }
     }
+    if let Content::Event { .. } = &message.content {
+        let busy = view
+            .event_busy
+            .contains(&(message.chat.clone(), message.id.clone()));
+        for (label, icon, action, enabled) in
+            super::events::entries(view.locale, message, view.connected && !busy)
+        {
+            entries.push(InnerEntry {
+                label,
+                icon,
+                action: Some(action),
+                enabled,
+                hint: None,
+            });
+        }
+    }
     if let Some(quoted) = &message.quoted {
         entries.push(InnerEntry {
             label: crate::i18n::gettext(view.locale, "Go to replied message").into_owned(),
@@ -8770,8 +8736,9 @@ pub(crate) fn revoke_refusal_said(locale: crate::i18n::Locale, blocker: RevokeBl
 }
 
 /// What the menu's "Copy text" copies, before mentions are resolved: the
-/// text or caption, a location's coordinates or a contact's card.
-fn copyable_text(content: &Content) -> Option<String> {
+/// text or caption, a location's coordinates, a contact's card or an event's
+/// details.
+fn copyable_text(content: &Content, locale: crate::i18n::Locale) -> Option<String> {
     match content {
         Content::Text { text, .. } | Content::Interactive { text, .. } => Some(text.clone()),
         Content::Image { caption, .. }
@@ -8788,6 +8755,7 @@ fn copyable_text(content: &Content) -> Option<String> {
             ..
         } => Some(format!("{latitude},{longitude}")),
         Content::Contact { vcard, .. } => Some(vcard.clone()),
+        Content::Event { event } => Some(event.text(locale)),
         _ => None,
     }
 }
@@ -8797,9 +8765,10 @@ fn copyable_text(content: &Content) -> Option<String> {
 /// debugging aid, does not count; a message with neither copies nothing.
 pub(crate) fn copy_key_action(
     message: &Message,
+    locale: crate::i18n::Locale,
     mention_names: &dyn Fn(&str) -> String,
 ) -> Option<Action> {
-    if let Some(text) = copyable_text(&message.content) {
+    if let Some(text) = copyable_text(&message.content, locale) {
         let mentions = mentions_named(message, mention_names);
         return Some(Action::CopyText(markup::plain(&text, &mentions)));
     }
@@ -9037,6 +9006,129 @@ fn shared_contact_details(vcard: &str, fallback_name: &str) -> Option<SharedCont
         account,
         first_name,
     })
+}
+
+/// Every card a shared contact message carries that has a number. Nothing
+/// says who a second card without a name is, so its number names it.
+fn shared_contacts(vcard: &str, fallback_name: &str) -> Vec<SharedContact> {
+    const END: &str = "END:VCARD";
+    let cards: Vec<&str> = vcard.split_inclusive(END).collect();
+    let several = vcard.matches(END).count() > 1;
+    cards
+        .into_iter()
+        .filter_map(|card| {
+            let mut contact =
+                shared_contact_details(card, if several { "" } else { fallback_name })?;
+            if contact.name.is_empty() {
+                contact.name = shared_contact_number(&contact);
+            }
+            Some(contact)
+        })
+        .collect()
+}
+
+/// How many shared contacts a bubble shows before it offers the rest.
+const SHARED_CONTACTS_SHOWN: usize = 3;
+
+/// Several shared contacts, the first few until the reader asks for all.
+fn shared_contact_list(
+    ui: &mut egui::Ui,
+    view: &View<'_>,
+    message: &Message,
+    contacts: &[SharedContact],
+    actions: &mut Vec<Action>,
+) {
+    let palette = view.palette;
+    let count = contacts.len();
+    let total = crate::i18n::ngettext(view.locale, "{} contact", "{} contacts", count as u32)
+        .replace("{}", &count.to_string());
+    theme::text(ui, total, theme::regular(12.5), palette.secondary);
+    let open_id = bubble_id(&message.chat, &message.id).with("all-contacts");
+    let all = ui
+        .ctx()
+        .data(|data| data.get_temp::<bool>(open_id))
+        .unwrap_or(false);
+    let shown = if all { count } else { SHARED_CONTACTS_SHOWN };
+    for (index, contact) in contacts.iter().take(shown).enumerate() {
+        ui.push_id(("shared-contact", index), |ui| {
+            shared_contact(ui, view, &contact.name, Some(contact), actions);
+        });
+    }
+    if count > SHARED_CONTACTS_SHOWN {
+        let label = if all {
+            crate::i18n::gettext(view.locale, "Show fewer")
+        } else {
+            crate::i18n::gettext(view.locale, "Show all contacts")
+        };
+        if theme::link(ui, label, theme::regular(12.5), palette.link).clicked() {
+            ui.ctx().data_mut(|data| data.insert_temp(open_id, !all));
+        }
+    }
+}
+
+/// One shared contact: its name and number, and what can be done with them.
+fn shared_contact(
+    ui: &mut egui::Ui,
+    view: &View<'_>,
+    display_name: &str,
+    details: Option<&SharedContact>,
+    actions: &mut Vec<Action>,
+) {
+    let palette = view.palette;
+    let name = details.map_or(display_name, |contact| contact.name.as_str());
+    widgets::rich_text(ui, name, theme::medium(14.0), palette.text);
+    if let Some(contact) = details {
+        theme::text(
+            ui,
+            shared_contact_number(contact),
+            theme::regular(12.5),
+            palette.secondary,
+        );
+    }
+    let Some(SharedContact {
+        account: Some(account),
+        first_name,
+        ..
+    }) = details
+    else {
+        return;
+    };
+    let id = format!("{account}@s.whatsapp.net");
+    ui.horizontal(|ui| {
+        if theme::pill_button(
+            ui,
+            &palette,
+            crate::i18n::gettext(view.locale, "Chat").as_ref(),
+            true,
+        )
+        .clicked()
+        {
+            actions.push(Action::StartChat {
+                id: id.clone(),
+                name: name.to_owned(),
+                dismiss_dialog: true,
+            });
+        }
+        if !view.contacts.contains_key(&id)
+            && theme::pill_button(
+                ui,
+                &palette,
+                crate::i18n::gettext(view.locale, "Add").as_ref(),
+                false,
+            )
+            .clicked()
+        {
+            // Split where the card's first name ends, so a first name of
+            // several words stays whole.
+            let (first, last) = crate::util::editor_names(name, first_name.as_deref());
+            actions.push(Action::NewContact {
+                phone: format!("+{account}"),
+                first,
+                last,
+                to_phone: None,
+            });
+        }
+    });
 }
 
 /// Draws a message body and returns optional footer space on its last line.
@@ -9332,68 +9424,31 @@ fn content(
             let icon = |ui: &mut egui::Ui| {
                 theme::icon(ui, Icon::Contact, 18.0, palette.accent);
             };
-            let details = shared_contact_details(vcard, display_name);
+            let contacts = shared_contacts(vcard, display_name);
             mirrored_row(ui, own, icon, |ui| {
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 5.0;
-                    let name = details
-                        .as_ref()
-                        .map_or(display_name.as_str(), |contact| contact.name.as_str());
-                    widgets::rich_text(ui, name, theme::medium(14.0), palette.text);
-                    if let Some(contact) = details.as_ref() {
-                        theme::text(
-                            ui,
-                            shared_contact_number(contact),
-                            theme::regular(12.5),
-                            palette.secondary,
-                        );
-                    }
-                    if let Some(SharedContact {
-                        account: Some(account),
-                        first_name,
-                        ..
-                    }) = details.as_ref()
-                    {
-                        let id = format!("{account}@s.whatsapp.net");
-                        ui.horizontal(|ui| {
-                            if theme::pill_button(
-                                ui,
-                                &palette,
-                                crate::i18n::gettext(view.locale, "Chat").as_ref(),
-                                true,
-                            )
-                            .clicked()
-                            {
-                                actions.push(Action::StartChat {
-                                    id: id.clone(),
-                                    name: name.to_owned(),
-                                    dismiss_dialog: true,
-                                });
-                            }
-                            if !view.contacts.contains_key(&id)
-                                && theme::pill_button(
-                                    ui,
-                                    &palette,
-                                    crate::i18n::gettext(view.locale, "Add").as_ref(),
-                                    false,
-                                )
-                                .clicked()
-                            {
-                                // Split where the card's first name ends, so a
-                                // first name of several words stays whole.
-                                let (first, last) =
-                                    crate::util::editor_names(name, first_name.as_deref());
-                                actions.push(Action::NewContact {
-                                    phone: format!("+{account}"),
-                                    first,
-                                    last,
-                                    to_phone: None,
-                                });
-                            }
-                        });
+                    if contacts.len() < 2 {
+                        shared_contact(ui, view, display_name, contacts.first(), actions);
+                    } else {
+                        shared_contact_list(ui, view, message, &contacts, actions);
                     }
                 });
             });
+            None
+        }
+        Content::Event { .. } => {
+            super::events::bubble(
+                ui,
+                &palette,
+                view.locale,
+                message,
+                width,
+                view.connected,
+                view.event_busy
+                    .contains(&(message.chat.clone(), message.id.clone())),
+                actions,
+            );
             None
         }
         Content::StickerPack {
@@ -13379,6 +13434,38 @@ END:VCARD"
     }
 
     #[test]
+    fn every_card_of_a_shared_list_is_read() {
+        let card = |name: &str, phone: &str| {
+            format!("BEGIN:VCARD\nVERSION:3.0\n{name}TEL;waid={phone}:+{phone}\nEND:VCARD")
+        };
+        let list = [
+            card("FN:Ana\n", "15550000001"),
+            card("", "15550000002"),
+            "BEGIN:VCARD\nFN:No phone\nEND:VCARD".to_owned(),
+        ]
+        .join("\n");
+        let names: Vec<_> = shared_contacts(&list, "3 contacts")
+            .into_iter()
+            .map(|contact| (contact.name, contact.account))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("Ana".to_owned(), Some("15550000001".to_owned())),
+                (
+                    crate::util::phone("15550000002"),
+                    Some("15550000002".to_owned())
+                ),
+            ]
+        );
+        // One card keeps the message's own name when it has none.
+        assert_eq!(
+            shared_contacts(&card("", "15550000002"), "Bia")[0].name,
+            "Bia"
+        );
+    }
+
+    #[test]
     fn shared_contact_details_undo_vcard_escapes_in_the_name() {
         assert_eq!(
             shared_contact_details(
@@ -14718,6 +14805,7 @@ END:VCARD"
             auto_download: app.settings.auto_download,
             connected: false,
             poll_voting: &app.poll_voting,
+            event_busy: &app.share.event_busy,
             interactive_pending: &app.interactive_sending,
             anchor: None,
             open_menu: None,

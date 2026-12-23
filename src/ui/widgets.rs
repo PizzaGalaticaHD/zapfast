@@ -799,6 +799,48 @@ pub fn menu_item_focusable(
     enabled: bool,
     focusable: bool,
 ) -> egui::Response {
+    menu_row(
+        ui,
+        palette,
+        icon.map(|icon| (icon, palette.secondary)),
+        label,
+        accessible,
+        enabled,
+        focusable,
+    )
+}
+
+/// [`menu_item_named`] with its icon in a colour of its own.
+pub fn menu_item_tinted(
+    ui: &mut Ui,
+    palette: &Palette,
+    icon: Icon,
+    tint: Color32,
+    label: &str,
+    accessible: &str,
+    enabled: bool,
+) -> egui::Response {
+    // The keyboard reaches an unavailable row too: its name says why.
+    menu_row(
+        ui,
+        palette,
+        Some((icon, tint)),
+        label,
+        accessible,
+        enabled,
+        true,
+    )
+}
+
+fn menu_row(
+    ui: &mut Ui,
+    palette: &Palette,
+    icon: Option<(Icon, Color32)>,
+    label: &str,
+    accessible: &str,
+    enabled: bool,
+    focusable: bool,
+) -> egui::Response {
     let width = ui.available_width();
     // A disabled row still takes the click, so it does not reach a widget
     // under the menu; `Sense::CLICK` is not focusable, so Tab skips it.
@@ -824,18 +866,11 @@ pub fn menu_item_focusable(
         }
         let color = if enabled { palette.text } else { palette.dim };
         let mut x = rect.left() + 10.0;
-        if let Some(icon) = icon {
+        if let Some((icon, tint)) = icon {
             let icon_rect =
                 Rect::from_center_size(pos2(x + 8.0, rect.center().y), Vec2::splat(16.0));
-            icon.image(
-                if enabled {
-                    palette.secondary
-                } else {
-                    palette.dim
-                },
-                16.0,
-            )
-            .paint_at(ui, icon_rect);
+            icon.image(if enabled { tint } else { palette.dim }, 16.0)
+                .paint_at(ui, icon_rect);
             x += 26.0;
         }
         let mut job = egui::text::LayoutJob::simple_singleline(

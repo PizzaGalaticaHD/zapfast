@@ -1821,6 +1821,95 @@ fn poll_sample(app: &mut App, voted: bool, results: bool) {
     }
 }
 
+/// The cards the plus menu sends, as they show in a chat: an event with
+/// answers, several contacts, and a Pix key in WhatsApp's own format. Every
+/// name, number and key is made up.
+fn shared_cards_sample(app: &mut App) {
+    use crate::event_card::{EventAnswer, EventCard, EventGuest, EventState};
+    interactive_sample(app, false);
+    let now = crate::util::now();
+    let chat = SAMPLES[0].id;
+    let vcard = |name: &str, phone: &str| {
+        format!("BEGIN:VCARD\nVERSION:3.0\nFN:{name}\nTEL;waid={phone}:+{phone}\nEND:VCARD")
+    };
+    let guest = |id: &str, name: &str, answer, extra| EventGuest {
+        id: id.into(),
+        name: name.into(),
+        from_me: id == ME,
+        answer,
+        extra,
+        timestamp: now - 120,
+    };
+    let start = now - now.rem_euclid(3600) + 3 * 86_400;
+    let rows = vec![
+        message(
+            chat,
+            "event-demo",
+            true,
+            now - 200,
+            Content::Event {
+                event: Box::new(EventCard {
+                    name: "Workshop on analytical engines".into(),
+                    description: Some("Bring your punched cards. Coffee is on us.".into()),
+                    place: Some("Marylebone Library".into()),
+                    link: Some("https://call.whatsapp.com/video/synthetic-demo".into()),
+                    start: Some(start),
+                    end: Some(start + 7200),
+                    state: EventState {
+                        can_answer: true,
+                        guests: vec![
+                            guest(ME, "", EventAnswer::Going, 0),
+                            guest(SAMPLES[0].id, "Ada Lovelace", EventAnswer::Going, 1),
+                            guest(SAMPLES[4].id, "Katherine Johnson", EventAnswer::Maybe, 0),
+                        ],
+                    },
+                    ..Default::default()
+                }),
+            },
+        ),
+        message(
+            chat,
+            "contacts-demo",
+            false,
+            now - 100,
+            Content::Contact {
+                display_name: "4 contacts".into(),
+                vcard: [
+                    vcard("Grace Hopper", "15550000011"),
+                    vcard("Alan Turing", "15550000012"),
+                    vcard("Mary Jackson", "15550000013"),
+                    vcard("Dorothy Vaughan", "15550000014"),
+                ]
+                .join("\n"),
+            },
+        ),
+        message(
+            chat,
+            "pix-demo",
+            false,
+            now - 50,
+            Content::Interactive {
+                text: "Pix\nAna Exemplo".into(),
+                card: Some(Box::new(crate::model::InteractiveCard {
+                    text: "Pix\nAna Exemplo".into(),
+                    buttons: vec![crate::model::InteractiveButton {
+                        label: "123e4567-e89b-12d3-a456-426614174000".into(),
+                        url: None,
+                        action: crate::model::InteractiveAction::Copy(
+                            "123e4567-e89b-12d3-a456-426614174000".into(),
+                        ),
+                    }],
+                    ..Default::default()
+                })),
+            },
+        ),
+    ];
+    let conversation = app.conversations.get_mut(chat).expect("sample chat");
+    conversation.messages.truncate(1);
+    conversation.messages.extend(rows);
+    app.scroll_to_bottom = true;
+}
+
 /// A bigger group's audience for one of our messages: some members read it,
 /// some only have it, and the rest have not received it yet.
 fn sample_recipients(now: i64) -> Vec<crate::model::Recipient> {
@@ -3530,6 +3619,58 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
             "send-contact" => {
                 app.dialog = app.open_chat.clone().map(Dialog::SendContact);
             }
+            // Two people picked, with their cards shown before they go.
+            "send-contact-preview" => {
+                app.dialog = app.open_chat.clone().map(Dialog::SendContact);
+                app.share.contacts = [4, 0]
+                    .map(|sample| crate::sharing::ContactCard {
+                        contact: SAMPLES[sample].id.into(),
+                        name: SAMPLES[sample].name.into(),
+                    })
+                    .into();
+                app.share.contacts_ready = true;
+            }
+            "event-create" => {
+                app.dialog = app.open_chat.clone().map(Dialog::CreateEvent);
+                app.share.event = crate::event_card::EventDraft {
+                    name: "Workshop on analytical engines".into(),
+                    ends: true,
+                    place: "Marylebone Library".into(),
+                    call: crate::event_card::EventCall::Video,
+                    ..crate::event_card::EventDraft::starting_after(crate::util::now() + 86_400)
+                };
+            }
+            "shared-cards" => shared_cards_sample(app),
+            "event-answers" => {
+                shared_cards_sample(app);
+                app.dialog = Some(Dialog::EventAnswers {
+                    chat: SAMPLES[0].id.into(),
+                    message: "event-demo".into(),
+                });
+            }
+            "event-cancel" => {
+                shared_cards_sample(app);
+                app.dialog = Some(Dialog::ConfirmCancelEvent {
+                    chat: SAMPLES[0].id.into(),
+                    message: "event-demo".into(),
+                });
+            }
+            // A made-up key, written down and about to be sent.
+            "pix-form" | "pix-send" => {
+                app.dialog = app.open_chat.clone().map(Dialog::SendPix);
+                let draft = crate::pix::PixDraft {
+                    kind: crate::pix::PixKind::Random,
+                    key: "123e4567-e89b-12d3-a456-426614174000".into(),
+                    name: "Ana Exemplo".into(),
+                };
+                if part == "pix-send" {
+                    app.share.pix = Some(draft.validated().ok());
+                } else {
+                    app.share.pix = Some(None);
+                    app.share.pix_draft = Some(draft);
+                }
+            }
+            "portuguese" => app.locale = crate::i18n::Locale::PortugueseBrazil,
             "shortcuts" => app.dialog = Some(Dialog::Shortcuts),
             "about" => app.dialog = Some(Dialog::About),
             "failed" => {
@@ -10935,6 +11076,16 @@ mod tests {
             "new-contact",
             "send-contact",
             "send-contact,light",
+            "send-contact-preview",
+            "event-create",
+            "event-create,light",
+            "shared-cards",
+            "shared-cards,light",
+            "event-answers",
+            "event-cancel",
+            "pix-form",
+            "pix-send",
+            "pix-send,light",
             "accounts",
             "accounts,light",
             "accounts-closed",
@@ -27055,8 +27206,18 @@ mod tests {
         );
     }
 
+    /// Opens the plus menu and gives where one of its rows is.
+    fn plus_row(ctx: &egui::Context, item: crate::ui::attach_menu::Item) -> (egui::Id, egui::Rect) {
+        ctx.data(|data| data.get_temp(crate::ui::attach_menu::row_id(item)))
+            .unwrap_or_else(|| panic!("{item:?} is drawn"))
+    }
+
     #[test]
-    fn the_plus_menu_sends_files_takes_a_photo_or_creates_a_poll_and_closes() {
+    fn every_item_of_the_plus_menu_opens_its_own_thing_and_sends_nothing() {
+        use crate::backend::Command;
+        use crate::model::Dialog;
+        use crate::sharing::{AttachFilter, ShareCommand};
+        use crate::ui::attach_menu::Item;
         let click = |app: &mut App, ctx: &egui::Context, pos: egui::Pos2| {
             let press = |pressed| egui::Event::PointerButton {
                 pos,
@@ -27068,17 +27229,7 @@ mod tests {
             frame_with(app, ctx, vec![press(false)]);
             render(app, ctx);
         };
-        let plus = |ctx: &egui::Context| {
-            let id = crate::ui::focus::stops(ctx)
-                .into_iter()
-                .find(|(stop, _)| *stop == crate::ui::focus::Stop::Attach)
-                .map(|(_, id)| id)
-                .expect("the plus button is a tab stop");
-            (id, ctx.read_response(id).unwrap().rect.center())
-        };
-        // Row 0 sends files, row 1 takes a photo, row 2 documents, row 3
-        // sends a location, row 4 a contact, row 5 creates a poll.
-        for row in [0.0, 1.0, 2.0, 3.0, 4.0, 5.0] {
+        for item in Item::ALL {
             let mut app = app();
             app.settings.show_shortcut_hints = false;
             let chat = app.open_chat.clone().unwrap();
@@ -27086,54 +27237,137 @@ mod tests {
             let ctx = egui::Context::default();
             app.attach(&ctx);
             render(&mut app, &ctx);
-            let (id, center) = plus(&ctx);
-            click(&mut app, &ctx, center);
+            let plus = crate::ui::focus::stops(&ctx)
+                .into_iter()
+                .find(|(stop, _)| *stop == crate::ui::focus::Stop::Attach)
+                .map(|(_, id)| ctx.read_response(id).unwrap().rect.center())
+                .expect("the plus button is a tab stop");
+            click(&mut app, &ctx, plus);
             assert!(app.composer_tools_open, "the plus button opens the menu");
-            let menu = ctx
-                .memory(|memory| memory.area_rect(id.with("composer-tools")))
-                .expect("the menu is shown");
-            assert!(
-                menu.bottom() <= center.y,
-                "the menu opens above the composer"
-            );
-            let item = egui::pos2(
-                menu.center().x,
-                menu.top() + menu.height() * (1.0 + 2.0 * row) / 12.0,
-            );
-            click(&mut app, &ctx, item);
-            assert!(
-                !app.composer_tools_open,
-                "choosing an entry closes the menu"
-            );
+            app.backend.take_demo_commands();
+            // In the order the menu promises, all above the button.
+            let tops: Vec<_> = Item::ALL
+                .map(|item| plus_row(&ctx, item).1)
+                .iter()
+                .map(|rect| rect.top())
+                .collect();
+            assert!(tops.is_sorted(), "{tops:?}");
+            let row = plus_row(&ctx, item).1;
+            assert!(row.bottom() <= plus.y, "the menu opens above the composer");
+            click(&mut app, &ctx, row.center());
+            assert!(!app.composer_tools_open, "{item:?} closes the menu");
             let commands = app.backend.take_demo_commands();
-            let picked = commands.iter().find_map(|command| match command {
-                crate::backend::Command::PickFiles {
-                    chat: id,
-                    documents,
-                } if *id == chat => Some(*documents),
-                _ => None,
-            });
-            if row == 0.0 {
-                assert_eq!(picked, Some(false), "Send files opens the file picker");
-                assert_eq!(app.dialog, None);
-            } else if row == 1.0 {
-                assert_eq!(picked, None);
-                assert!(app.camera.is_some(), "Take photo opens the camera");
-                assert_eq!(app.camera_chat, Some((app.account().id.clone(), chat)));
-            } else if row == 2.0 {
-                assert_eq!(picked, Some(true), "documents open the file picker");
-                assert_eq!(app.dialog, None);
-            } else if row == 3.0 {
-                assert_eq!(picked, None);
-                assert_eq!(app.dialog, Some(crate::model::Dialog::SendLocation(chat)));
-            } else if row == 4.0 {
-                assert_eq!(picked, None);
-                assert_eq!(app.dialog, Some(crate::model::Dialog::SendContact(chat)));
-            } else {
-                assert_eq!(picked, None);
-                assert_eq!(app.dialog, Some(crate::model::Dialog::CreatePoll(chat)));
-            }
+            assert!(
+                !commands.iter().any(|command| matches!(
+                    command,
+                    Command::SendText { .. }
+                        | Command::SendFiles { .. }
+                        | Command::SendLocation { .. }
+                        | Command::CreatePoll { .. }
+                ) || matches!(command, Command::Share(share)
+                        if share.destination().is_some())),
+                "{item:?} sends nothing by itself"
+            );
+            let picks = |filter| {
+                commands.iter().any(|command| {
+                    matches!(command,
+                        Command::Share(ShareCommand::PickOnly { chat: to, filter: asked })
+                            if *to == chat && *asked == filter)
+                })
+            };
+            let dialog = match item {
+                Item::Document => {
+                    assert!(commands.iter().any(|command| matches!(
+                        command,
+                        Command::PickFiles { chat: to, documents: true } if *to == chat
+                    )));
+                    None
+                }
+                Item::Media => {
+                    assert!(picks(AttachFilter::Media));
+                    None
+                }
+                Item::Audio => {
+                    assert!(picks(AttachFilter::Audio));
+                    None
+                }
+                Item::Camera => {
+                    assert!(app.camera.is_some());
+                    assert_eq!(
+                        app.camera_chat,
+                        Some((app.account().id.clone(), chat.clone()))
+                    );
+                    None
+                }
+                Item::Sticker => {
+                    assert!(
+                        commands
+                            .iter()
+                            .any(|command| matches!(command, Command::PickStickerPicture { .. }))
+                    );
+                    None
+                }
+                Item::Contact => Some(Dialog::SendContact(chat)),
+                Item::Poll => Some(Dialog::CreatePoll(chat)),
+                Item::Pix => Some(Dialog::SendPix(chat)),
+                Item::Event => Some(Dialog::CreateEvent(chat)),
+                Item::Location => Some(Dialog::SendLocation(chat)),
+            };
+            assert_eq!(app.dialog, dialog, "{item:?}");
         }
+    }
+
+    /// Opened with the keyboard the menu takes the focus, and in a window too
+    /// short for all of it the last item is still reached and seen.
+    #[test]
+    fn the_plus_menu_is_reached_by_keyboard_in_a_short_window() {
+        use crate::ui::attach_menu::Item;
+        let mut app = app();
+        app.settings.show_shortcut_hints = false;
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        let height = 340.0;
+        let draw = |app: &mut App, events: Vec<egui::Event>| {
+            frame_sized(app, &ctx, height, events);
+            for _ in 0..4 {
+                frame_sized(app, &ctx, height, Vec::new());
+            }
+        };
+        draw(&mut app, Vec::new());
+        let plus = crate::ui::focus::stops(&ctx)
+            .into_iter()
+            .find(|(stop, _)| *stop == crate::ui::focus::Stop::Attach)
+            .map(|(_, id)| id)
+            .expect("the plus button is a tab stop");
+        ctx.memory_mut(|memory| memory.request_focus(plus));
+        draw(&mut app, Vec::new());
+        let enter = |pressed| egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        draw(&mut app, vec![enter(true)]);
+        draw(&mut app, vec![enter(false)]);
+        assert!(app.composer_tools_open, "Enter opens the menu");
+        let (first, _) = plus_row(&ctx, Item::Document);
+        assert_eq!(ctx.memory(|memory| memory.focused()), Some(first));
+        let (last, _) = plus_row(&ctx, Item::Location);
+        ctx.memory_mut(|memory| memory.request_focus(last));
+        draw(&mut app, Vec::new());
+        let menu = ctx
+            .memory(|memory| memory.area_rect(plus.with("composer-tools")))
+            .expect("the menu is shown");
+        let (_, row) = plus_row(&ctx, Item::Location);
+        assert!(menu.top() >= 0.0 && menu.bottom() <= height, "{menu:?}");
+        assert!(menu.contains_rect(row), "{row:?} in {menu:?}");
+        draw(&mut app, vec![enter(true)]);
+        draw(&mut app, vec![enter(false)]);
+        assert!(matches!(
+            app.dialog,
+            Some(crate::model::Dialog::SendLocation(_))
+        ));
     }
 
     #[test]

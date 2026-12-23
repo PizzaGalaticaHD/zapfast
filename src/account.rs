@@ -103,6 +103,8 @@ pub struct Account {
     pub location_draft: String,
     pub poll_creating: bool,
     pub poll_voting: HashSet<(ChatId, String)>,
+    /// The contact, event and Pix dialogs of the plus menu.
+    pub share: crate::sharing::ShareState,
     pub contact_edit: Option<(String, String)>,
     pub new_contact_phone: String,
     pub new_contact_name: String,
@@ -297,6 +299,7 @@ impl Account {
             location_draft: String::new(),
             poll_creating: false,
             poll_voting: HashSet::new(),
+            share: Default::default(),
             contact_edit: None,
             new_contact_phone: String::new(),
             new_contact_name: String::new(),

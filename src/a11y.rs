@@ -259,6 +259,17 @@ pub fn content_description(locale: Locale, content: &Content, text: &str) -> Str
                 ("count", &options.len().to_string()),
             ],
         ),
+        Content::Event { event } => join(vec![
+            gettext(locale, "Event").into_owned(),
+            event.name.clone(),
+            if event.canceled {
+                gettext(locale, "Event canceled").into_owned()
+            } else {
+                String::new()
+            },
+            event.when(locale).unwrap_or_default(),
+            event.place.clone().unwrap_or_default(),
+        ]),
         Content::LiveLocation { .. } => gettext(locale, "Live location ended").into_owned(),
         Content::DisappearingTimer { seconds } => {
             crate::util::disappearing_line(locale, Some(*seconds))

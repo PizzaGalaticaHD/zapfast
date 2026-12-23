@@ -249,12 +249,8 @@ pub enum Command {
         longitude: f64,
         quoting: Option<crate::model::ReplyTarget>,
     },
-    /// Sends a contact card for `contact`, named `name`, to `chat`.
-    SendContact {
-        chat: ChatId,
-        contact: ChatId,
-        name: String,
-    },
+    /// Contact cards, events and the Pix key.
+    Share(crate::sharing::ShareCommand),
     ReplyInteractive {
         chat: ChatId,
         message: String,
@@ -1415,6 +1411,8 @@ pub enum Event {
         message: String,
         error: Option<String>,
     },
+    /// How sending an event or a Pix key's change ended.
+    Share(crate::sharing::ShareEvent),
     Link(LinkStatus),
     /// Linked account identity.
     Me {
