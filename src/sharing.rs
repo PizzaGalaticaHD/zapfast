@@ -27,7 +27,7 @@ impl AttachFilter {
     pub fn extensions(self) -> &'static [&'static str] {
         match self {
             Self::Media => &["jpg", "jpeg", "png", "webp", "bmp", "tif", "tiff", "mp4"],
-            Self::Audio => &["mp3", "m4a", "aac", "amr", "ogg"],
+            Self::Audio => &["mp3", "m4a", "aac", "ogg"],
         }
     }
 

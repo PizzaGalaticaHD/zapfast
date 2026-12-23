@@ -57,3 +57,11 @@ src/ui/chat_export.rs
 src/ui/communities.rs
 src/ui/voice_bar.rs
 src/ui/viewfinder.rs
+src/backend/worker/events.rs
+src/backend/worker/sharing.rs
+src/event_card.rs
+src/pix.rs
+src/ui/attach_menu.rs
+src/ui/contact_share.rs
+src/ui/events.rs
+src/ui/pix.rs

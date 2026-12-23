@@ -184,9 +184,17 @@ fn draw(app: &mut App, chat: &Chat, plus: &egui::Response, open: &mut bool, from
             ui.set_width(width);
             // A window too short for every item scrolls them; the frame's
             // margins and a gap above the menu come off the room there is.
+            let room = (room - 28.0).max(90.0);
+            let pitch = widgets::MENU_ROW_HEIGHT + ui.spacing().item_spacing.y;
+            let height = if room < pitch * Item::ALL.len() as f32 {
+                // Half a row at the foot shows that there are more below.
+                ((room / pitch - 0.5).floor() + 0.5) * pitch
+            } else {
+                room
+            };
             egui::ScrollArea::vertical()
                 .id_salt("attach-menu")
-                .max_height((room - 28.0).max(90.0))
+                .max_height(height)
                 .auto_shrink([false, true])
                 .show(ui, |ui| rows(app, ui, &palette, chat, from_keys));
         });

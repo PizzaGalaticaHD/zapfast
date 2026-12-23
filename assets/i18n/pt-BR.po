@@ -4456,6 +4456,9 @@ msgstr "Mostrar respostas"
 msgid "Open call link"
 msgstr "Abrir link da chamada"
 
+msgid "Yes, cancel event"
+msgstr "Sim, cancelar evento"
+
 msgid "Cancel event"
 msgstr "Cancelar evento"
 

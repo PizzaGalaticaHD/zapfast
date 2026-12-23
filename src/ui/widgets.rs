@@ -832,6 +832,9 @@ pub fn menu_item_tinted(
     )
 }
 
+/// How tall a menu row is.
+pub const MENU_ROW_HEIGHT: f32 = 28.0;
+
 fn menu_row(
     ui: &mut Ui,
     palette: &Palette,
@@ -845,7 +848,7 @@ fn menu_row(
     // A disabled row still takes the click, so it does not reach a widget
     // under the menu; `Sense::CLICK` is not focusable, so Tab skips it.
     let (rect, response) = ui.allocate_exact_size(
-        vec2(width, 28.0),
+        vec2(width, MENU_ROW_HEIGHT),
         if focusable {
             Sense::click()
         } else {

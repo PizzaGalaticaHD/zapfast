@@ -442,7 +442,7 @@ The **+** beside the message field lists what a chat can be sent: **Document**,
 **Photos and videos**, **Camera**, **Audio**, **Contact**, **Poll**, **Pix**,
 **Event**, **New sticker** and **Location**. The file items open the system's
 picker with that kind of file, and what you choose waits in the review area
-until you send it. **Audio** takes MP3, M4A, AAC, AMR and OGG files and sends
+until you send it. **Audio** takes MP3, M4A, AAC and OGG files and sends
 them as audio to play in the chat, not as a voice message. An item the chat does
 not take is dimmed and says why. From the keyboard, Enter on the **+** opens the
 menu on its first item.

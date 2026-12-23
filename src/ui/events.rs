@@ -61,7 +61,7 @@ pub(super) fn create(app: &mut App, ui: &mut egui::Ui, chat: &str) {
     if let Err(refusal) = &plan {
         theme::paragraph(ui, refusal.said(locale), theme::regular(12.0), palette.dim);
     }
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         if theme::soft_button(ui, &palette, None, &gettext(locale, "Cancel"), false).clicked() {
             app.actions.push(Action::CloseDialog);
         }
@@ -556,7 +556,7 @@ pub(super) fn confirm_cancel(app: &mut App, ui: &mut egui::Ui, chat: &str, id: &
                 "Everyone in the chat sees it as canceled. This cannot be undone.",
             ),
         ],
-        &gettext(locale, "Cancel event"),
+        &gettext(locale, "Yes, cancel event"),
         [Action::Share(ShareAction::CancelEvent {
             chat: chat.to_owned(),
             message: id.to_owned(),

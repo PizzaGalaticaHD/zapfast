@@ -111,7 +111,7 @@ fn form(app: &mut App, ui: &mut egui::Ui, saved: bool) {
         );
     }
     app.share.pix_draft = Some(draft);
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         if theme::soft_button(ui, &palette, None, &gettext(locale, "Cancel"), false).clicked() {
             if saved {
                 app.share.pix_draft = None;
@@ -183,7 +183,7 @@ fn preview(app: &mut App, ui: &mut egui::Ui, chat: &str, key: &crate::pix::PixKe
                 palette.dim,
             );
         });
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         if theme::soft_button(ui, &palette, None, &gettext(locale, "Cancel"), false).clicked() {
             app.actions.push(Action::CloseDialog);
         }

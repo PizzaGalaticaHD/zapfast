@@ -160,6 +160,9 @@ msgstr "Контакт"
 msgid "Poll"
 msgstr "Опрос"
 
+msgid "Event"
+msgstr "Мероприятие"
+
 #: src/model.rs:1752 src/ui/conversation.rs:7840 src/a11y.rs:267
 #: src/a11y.rs:695
 msgid "This message was deleted"

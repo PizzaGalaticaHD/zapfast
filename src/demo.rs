@@ -1860,7 +1860,7 @@ fn shared_cards_sample(app: &mut App) {
                         guests: vec![
                             guest(ME, "", EventAnswer::Going, 0),
                             guest(SAMPLES[0].id, "Ada Lovelace", EventAnswer::Going, 1),
-                            guest(SAMPLES[4].id, "Katherine Johnson", EventAnswer::Maybe, 0),
+                            guest(SAMPLES[2].id, "Grace Hopper", EventAnswer::Maybe, 0),
                         ],
                     },
                     ..Default::default()
@@ -3622,7 +3622,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
             // Two people picked, with their cards shown before they go.
             "send-contact-preview" => {
                 app.dialog = app.open_chat.clone().map(Dialog::SendContact);
-                app.share.contacts = [4, 0]
+                app.share.contacts = [2, 0]
                     .map(|sample| crate::sharing::ContactCard {
                         contact: SAMPLES[sample].id.into(),
                         name: SAMPLES[sample].name.into(),
@@ -3641,6 +3641,25 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                 };
             }
             "shared-cards" => shared_cards_sample(app),
+            // Our event whole, and one from someone else that was canceled.
+            "event" => {
+                shared_cards_sample(app);
+                let conversation = app.conversations.get_mut(SAMPLES[0].id).unwrap();
+                conversation.messages.truncate(2);
+                let ours = conversation.messages.remove(1);
+                let mut theirs = ours.clone();
+                theirs.id = "event-canceled-demo".into();
+                theirs.from_me = false;
+                theirs.sender = SAMPLES[0].id.into();
+                theirs.timestamp -= 60;
+                if let Content::Event { event } = &mut theirs.content {
+                    event.name = "Lunch by the canal".into();
+                    event.link = None;
+                    event.canceled = true;
+                    event.state = Default::default();
+                }
+                conversation.messages = vec![theirs, ours];
+            }
             "event-answers" => {
                 shared_cards_sample(app);
                 app.dialog = Some(Dialog::EventAnswers {
@@ -11081,6 +11100,8 @@ mod tests {
             "event-create,light",
             "shared-cards",
             "shared-cards,light",
+            "event",
+            "event,light",
             "event-answers",
             "event-cancel",
             "pix-form",
@@ -27303,7 +27324,7 @@ mod tests {
                     assert!(
                         commands
                             .iter()
-                            .any(|command| matches!(command, Command::PickStickerPicture { .. }))
+                            .any(|command| matches!(command, Command::PickStickerPicture))
                     );
                     None
                 }
@@ -27353,9 +27374,19 @@ mod tests {
         assert!(app.composer_tools_open, "Enter opens the menu");
         let (first, _) = plus_row(&ctx, Item::Document);
         assert_eq!(ctx.memory(|memory| memory.focused()), Some(first));
+        let tab = |pressed| egui::Event::Key {
+            key: egui::Key::Tab,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        for _ in 1..Item::ALL.len() {
+            draw(&mut app, vec![tab(true)]);
+            draw(&mut app, vec![tab(false)]);
+        }
         let (last, _) = plus_row(&ctx, Item::Location);
-        ctx.memory_mut(|memory| memory.request_focus(last));
-        draw(&mut app, Vec::new());
+        assert_eq!(ctx.memory(|memory| memory.focused()), Some(last));
         let menu = ctx
             .memory(|memory| memory.area_rect(plus.with("composer-tools")))
             .expect("the menu is shown");

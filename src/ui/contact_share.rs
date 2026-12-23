@@ -131,8 +131,8 @@ fn choose(app: &mut App, ui: &mut egui::Ui, chat: &str) {
         )
         .replace("{}", &picked.to_string())
     };
-    theme::text(ui, said, theme::regular(12.5), palette.secondary);
-    ui.horizontal(|ui| {
+    theme::paragraph(ui, said, theme::regular(12.5), palette.secondary);
+    ui.horizontal_wrapped(|ui| {
         if theme::soft_button(ui, &palette, None, &gettext(locale, "Cancel"), false).clicked() {
             app.actions.push(Action::CloseDialog);
         }
@@ -179,7 +179,7 @@ fn preview(app: &mut App, ui: &mut egui::Ui, chat: &str) {
             }
         });
     ui.add_space(4.0);
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         if theme::soft_button(ui, &palette, None, &gettext(locale, "Back"), false).clicked() {
             app.share.contacts_ready = false;
         }
