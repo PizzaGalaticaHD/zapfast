@@ -6576,6 +6576,9 @@ impl App {
         unsent: Unsent,
         reason: Refusal,
     ) {
+        if unsent == Unsent::Sticker && !self.events_hidden {
+            self.sticker_refused();
+        }
         // A private reply quotes another chat, so its recovery needs the
         // destination chat to still exist.
         if quoting.as_ref().is_some_and(|target| target.chat.is_some())

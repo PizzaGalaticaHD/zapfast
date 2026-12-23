@@ -102,6 +102,19 @@ impl App {
         }
     }
 
+    /// A sticker that could not be sent leaves its maker as it was, to be
+    /// tried again; the refusal says why.
+    pub(super) fn sticker_refused(&mut self) {
+        if let Some(draft) = &mut self.sticker_draft
+            && draft
+                .job
+                .as_ref()
+                .is_some_and(|job| job.kind == JobKind::Send)
+        {
+            draft.job = None;
+        }
+    }
+
     pub(super) fn pick_sticker_sound(&mut self) {
         let Some(draft) = &mut self.sticker_draft else {
             return;
@@ -485,6 +498,22 @@ mod tests {
             result: Ok(None),
         });
         assert_eq!(maker.app.dialog, Some(Dialog::StickerMaker));
+    }
+
+    #[test]
+    fn a_refused_sticker_can_be_sent_again() {
+        let mut maker = maker();
+        maker.draft().video.as_mut().unwrap().fit = Some(Fit::SpeedUp);
+        assert!(maker.act(Action::MakeSticker { send: true }).is_some());
+        maker.answer(Event::SendRefused {
+            chat: CHAT.into(),
+            quoting: None,
+            unsent: Unsent::Sticker,
+            reason: Refusal::Offline,
+        });
+        assert!(maker.draft().job.is_none());
+        assert_eq!(maker.app.dialog, Some(Dialog::StickerMaker));
+        assert!(maker.act(Action::MakeSticker { send: true }).is_some());
     }
 
     #[test]

@@ -8506,7 +8506,8 @@ impl Worker {
             | Command::EditText { chat, .. }
             | Command::SendStickerPack { chat, .. }
             | Command::StickerMade {
-                chat: Some(chat), ..
+                then: super::StickerUse::Send { chat, .. },
+                ..
             } if self.blocklist.contains(&self.canonical_str(chat)) => Some(chat),
             _ => None,
         };
@@ -9017,7 +9018,9 @@ impl Worker {
                 chat,
                 path,
                 quoting,
-            } => self.send_sticker(chat, path, quoting, None),
+            } => {
+                self.send_sticker(chat, path, quoting, None);
+            }
             Command::SaveSticker { path } => self.favorite_sticker(&path),
             Command::RemoveRecentSticker { path } => self.remove_recent_sticker(&path),
             Command::ForgetSticker { path } => self.unfavorite_sticker(&path),
@@ -13696,24 +13699,25 @@ impl Worker {
     }
 
     /// Dispatches a sticker with its explicit quote and returns both on refusal.
-    /// `files` holds a sticker just made until it has been read.
+    /// `files` holds a sticker just made until it has been read. Returns
+    /// whether it is on its way.
     fn send_sticker(
         &mut self,
         chat: ChatId,
         path: PathBuf,
         quoting: Option<crate::model::ReplyTarget>,
         files: Option<crate::sticker_draft::Scratch>,
-    ) {
+    ) -> bool {
         let quote = match self.quote_target(&chat, quoting.as_ref()) {
             Ok(quote) => quote,
             Err(reason) => {
                 self.refuse(chat, quoting, Unsent::Sticker, reason);
-                return;
+                return false;
             }
         };
         let Some(client) = self.connected_client() else {
             self.refuse(chat, quoting, Unsent::Sticker, Refusal::Offline);
-            return;
+            return false;
         };
         let commands = self.commands.clone();
         let dir = self.dirs.media_cache_dir();
@@ -27726,9 +27730,15 @@ mod receipt_tests {
             ),
             (
                 Command::StickerMade {
-                    result: Ok("/fixture/made-sticker.webp".into()),
-                    chat: Some(PEER.into()),
-                    quoting: quoting.clone(),
+                    result: Ok(crate::sticker_draft::Made {
+                        path: "/fixture/made-sticker.webp".into(),
+                        files: Arc::new(tempfile::tempdir().unwrap()),
+                    }),
+                    then: crate::backend::StickerUse::Send {
+                        chat: PEER.into(),
+                        quoting: quoting.clone(),
+                    },
+                    token: Default::default(),
                 },
                 Unsent::Sticker,
             ),

@@ -136,11 +136,11 @@ impl Worker {
                 ));
                 Ok(None)
             }
-            (Ok(_), StickerUse::Send { .. }) if self.connected_client().is_none() => {
-                Err(crate::i18n::gettext(self.locale, "Not connected to WhatsApp").into_owned())
-            }
             (Ok(made), StickerUse::Send { chat, quoting }) => {
-                self.send_sticker(chat, made.path, quoting, Some(made.files));
+                if !self.send_sticker(chat, made.path, quoting, Some(made.files)) {
+                    // `SendRefused` gives the reason and the maker back.
+                    return;
+                }
                 Ok(None)
             }
         };
@@ -276,10 +276,15 @@ mod tests {
             Token::default(),
         )
         .await;
-        assert!(events.try_iter().any(|event| matches!(
-            event,
-            Event::StickerMade { result: Err(reason), .. } if reason.contains("Not connected")
-        )));
+        let events: Vec<_> = events.try_iter().collect();
+        assert!(matches!(
+            events.as_slice(),
+            [Event::SendRefused {
+                unsent: Unsent::Sticker,
+                reason: Refusal::Offline,
+                ..
+            }]
+        ));
     }
 
     /// A reply and a disappearing chat's timer go on the sticker inside the

@@ -603,7 +603,7 @@ fn buttons(app: &mut App, ui: &mut egui::Ui, draft: &StickerDraft, busy: bool) {
     ui.add_space(10.0);
     ui.horizontal(|ui| {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let mut button = |ui: &mut egui::Ui, label: &str, primary: bool| {
+            let button = |ui: &mut egui::Ui, label: &str, primary: bool| {
                 ui.add_enabled_ui(ready, |ui| theme::pill_button(ui, &palette, label, primary))
                     .inner
                     .clicked()

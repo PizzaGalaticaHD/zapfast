@@ -171,7 +171,7 @@ fn open_video(path: &Path, files: &Scratch, token: &Token) -> Result<Opened, Uno
             "This video is too long. Choose one of up to 5 minutes".to_owned(),
         ));
     }
-    let [width, height] = image.size;
+    let [width, height] = image.size();
     let picture = save_frame(&image, files, Duration::ZERO)?;
     let (sound, sound_unreadable) = match crate::video::sound_samples(
         path,
@@ -257,11 +257,12 @@ fn save_frame(image: &egui::ColorImage, files: &Scratch, at: Duration) -> Result
 
 fn rgba(image: &egui::ColorImage) -> Option<image::RgbaImage> {
     let bytes = image
-        .pixels
+        .pixels()
         .iter()
         .flat_map(|pixel| pixel.to_array())
         .collect();
-    image::RgbaImage::from_raw(image.size[0] as u32, image.size[1] as u32, bytes)
+    let [width, height] = image.size();
+    image::RgbaImage::from_raw(width as u32, height as u32, bytes)
 }
 
 /// The frame of the video at `source` shown `at` seconds in.
