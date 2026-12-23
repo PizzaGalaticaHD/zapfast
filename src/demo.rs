@@ -15658,22 +15658,30 @@ mod tests {
         app.backend.record_demo_commands();
         render(&mut app, &ctx);
         assert_eq!(app.composer, "Golden hour after the launch 🌇");
-        assert_named(&mut app, &ctx, "Caption for attachment 3 of 3: dusk.jpg");
+        assert_named(
+            &mut app,
+            &ctx,
+            "Caption for attachment 3 of 3: demo-dusk.jpg",
+        );
         // Captioned tiles say so.
         let labels = accessible_labels(&mut app, &ctx);
         for (label, captioned) in [
-            ("Attachment 1: engine.jpg", true),
-            ("Attachment 2: launch.jpg", false),
-            ("Attachment 3: dusk.jpg", true),
+            ("Attachment 1: demo-engine.jpg", true),
+            ("Attachment 2: demo-launch.jpg", false),
+            ("Attachment 3: demo-dusk.jpg", true),
         ] {
             let with = format!("{label}, with caption");
             let expected = if captioned { with.as_str() } else { label };
             assert!(labels.iter().any(|known| known == expected), "{expected}");
         }
 
-        click_review_button(&mut app, &ctx, "Attachment 2: launch.jpg");
+        click_review_button(&mut app, &ctx, "Attachment 2: demo-launch.jpg");
         assert!(app.composer.is_empty());
-        assert_named(&mut app, &ctx, "Caption for attachment 2 of 3: launch.jpg");
+        assert_named(
+            &mut app,
+            &ctx,
+            "Caption for attachment 2 of 3: demo-launch.jpg",
+        );
         assert!(ctx.memory(|memory| memory.has_focus(egui::Id::unique("composer-text"))));
         frame_sized(
             &mut app,
@@ -15681,7 +15689,11 @@ mod tests {
             780.0,
             vec![egui::Event::Text("Liftoff".into())],
         );
-        click_review_button(&mut app, &ctx, "Attachment 1: engine.jpg, with caption");
+        click_review_button(
+            &mut app,
+            &ctx,
+            "Attachment 1: demo-engine.jpg, with caption",
+        );
         assert_eq!(app.composer, "Rolling out the engine");
         // Undo does not bring the other attachment's words here.
         frame_sized(
