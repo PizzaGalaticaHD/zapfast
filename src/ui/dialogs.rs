@@ -57,7 +57,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Dialog::ExportChat { .. } => {
                     380.0_f32.min((ui.ctx().content_rect().width() - 48.0).max(180.0))
                 }
-                Dialog::ConfirmBlock { .. } => 380.0,
+                Dialog::ConfirmBlock { .. } | Dialog::ConfirmReport(_) => 380.0,
                 Dialog::BlockedContacts => {
                     420.0_f32.min((ui.ctx().content_rect().width() - 48.0).max(180.0))
                 }
@@ -128,6 +128,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                     include_media,
                 } => super::chat_export::show(app, ui, &chat, include_media),
                 Dialog::BlockedContacts => super::blocking::list(app, ui),
+                Dialog::ConfirmReport(chat) => super::scam::confirm_report(app, ui, &chat),
                 Dialog::ConfirmBlock { chat, blocked, .. } => {
                     super::blocking::confirmation(app, ui, &chat, blocked)
                 }
@@ -537,6 +538,11 @@ fn new_chat(app: &mut App, ui: &mut egui::Ui) {
     let needle = crate::util::search_key(app.new_chat_search.trim());
     let contacts = contact_choices(app, &needle);
     let offer_self = app.offers_self(&needle);
+    let username = crate::usernames::typed(&app.new_chat_search);
+    if let Some(username) = &username {
+        let find = open_first && contacts.is_empty();
+        super::usernames::lookup(app, ui, username, find);
+    }
     if let Some(contact) = contacts
         .first()
         .filter(|_| open_first && !needle.is_empty())
@@ -610,9 +616,13 @@ pub(super) fn contact_choices(app: &App, needle: &str) -> Vec<crate::model::Cont
 
 /// The people Send contact offers: saved contacts, and people with an unlocked
 /// one-to-one chat. A chat lock hides the conversation, not an address-book
-/// entry, and someone only seen in a group is not offered.
+/// entry, and someone only seen in a group is not offered. Nor is someone whose
+/// number is not ours to see: the card would give it away.
 pub(crate) fn shareable_contacts(app: &App, needle: &str) -> Vec<crate::model::Contact> {
     matching_contacts(app, needle, |id| {
+        if app.number_withheld(id) {
+            return false;
+        }
         app.chat(id).is_some_and(|chat| !chat.locked)
             || app
                 .contacts
@@ -654,9 +664,10 @@ fn matching_contacts(
                         needle,
                     )
                     || number.as_deref().is_some_and(|digits| {
-                        crate::model::phone_of(&contact.id)
+                        app.visible_digits(&contact.id)
                             .is_some_and(|phone| phone.contains(digits))
-                    }))
+                    })
+                    || app.identity_matches(&contact.id, needle))
         })
         .collect();
     contacts.sort_by_key(|contact| crate::util::search_key(&app.display_name(&contact.id)));
@@ -762,7 +773,10 @@ fn forward(app: &mut App, ui: &mut egui::Ui, messages: &[String]) {
         .chats
         .iter()
         .filter(|chat| forwardable(chat) && !app.blocklist.contains(&chat.id))
-        .filter(|chat| forward_matches(&app.chat_title(chat), chat.phone(), &needle))
+        .filter(|chat| {
+            forward_matches(&app.chat_title(chat), app.visible_digits(&chat.id), &needle)
+                || app.identity_matches(&chat.id, &needle)
+        })
         .cloned()
         .collect();
     chats.sort_by_key(|chat| std::cmp::Reverse(chat.last_activity));

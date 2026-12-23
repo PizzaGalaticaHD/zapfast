@@ -25,6 +25,7 @@ pub(crate) mod sticker_import;
 mod sticker_maker;
 pub(crate) mod sticker_store;
 mod worker;
+pub(crate) use worker::sends_as_audio;
 pub use worker::{PINNED_CHATS, PLUS_PINNED_CHATS, host_owned_presence};
 
 /// What a sticker made here is for.
@@ -369,6 +370,12 @@ pub enum Command {
         chat: ChatId,
         message: String,
     },
+    /// Describes a message ZapFast cannot show, answered with
+    /// [`Event::Diagnostics`].
+    Diagnose {
+        chat: ChatId,
+        message: String,
+    },
     /// Downloads a motion photo's clip.
     DownloadMotion {
         chat: ChatId,
@@ -510,7 +517,7 @@ pub enum Command {
         chat: ChatId,
         documents: bool,
     },
-    /// Sends files with the caption on the first.
+    /// Sends files in order, each with its own caption.
     SendFiles {
         chat: ChatId,
         paths: Vec<PathBuf>,
@@ -519,8 +526,9 @@ pub enum Command {
         documents: bool,
         /// Sends the one supported photo as a WhatsApp view-once message.
         view_once: bool,
-        caption: Option<String>,
-        mentions: Vec<String>,
+        /// Each file's caption, by its place in `paths`; a file past the end
+        /// has none.
+        captions: Vec<Caption>,
         /// The message the first file replies to.
         quoting: Option<crate::model::ReplyTarget>,
     },
@@ -893,6 +901,14 @@ pub enum Command {
         message: String,
         path: PathBuf,
     },
+    /// Copies a downloaded document to the Desktop without replacing anything
+    /// there; `name` is the one "Save as…" would suggest.
+    SaveToDesktop {
+        chat: ChatId,
+        message: String,
+        source: PathBuf,
+        name: String,
+    },
     /// Asks for one folder, then saves every named attachment into it.
     SaveAttachments {
         files: Vec<(std::path::PathBuf, String)>,
@@ -1235,6 +1251,25 @@ pub enum Command {
     },
     /// Phone numbers a group's metadata named, as (privacy id, number).
     LearnNumbers(Vec<(String, String)>),
+    /// Internal: usernames and disclosed numbers a group's metadata named.
+    LearnIdentities(Vec<(String, crate::usernames::News)>),
+    /// Keeps the scam warning over a conversation away.
+    DismissScamWarning(ChatId),
+    /// Reports a stranger to WhatsApp, after the reader confirmed it.
+    ReportSender(ChatId),
+    /// Asks WhatsApp who has a username, with its key once one was asked for.
+    FindUsername {
+        request: u64,
+        username: String,
+        key: Option<crate::usernames::Key>,
+    },
+    /// Internal username-lookup result; `None` when it failed.
+    UsernameFound {
+        generation: u64,
+        request: u64,
+        username: String,
+        found: Option<Box<whatsapp_rust::UsernameLookup>>,
+    },
     /// Internal send audience. The sender waits for it to be archived.
     GroupRecipients {
         chat: ChatId,
@@ -1372,6 +1407,13 @@ pub enum Command {
 
 #[derive(Debug)]
 pub enum Event {
+    /// A document's copy on the Desktop, or why there is none.
+    SavedToDesktop {
+        chat: ChatId,
+        message: String,
+        source: PathBuf,
+        result: Result<PathBuf, crate::desktop_save::SaveError>,
+    },
     Blocklist {
         state: crate::blocking::Blocklist,
         error: Option<crate::blocking::Failure>,
@@ -1390,6 +1432,9 @@ pub enum Event {
         url: String,
         preview: Option<crate::model::ComposedPreview>,
     },
+    /// The report a click on Copy diagnostics asked for. It names no person,
+    /// chat or content.
+    Diagnostics(String),
     InteractiveReplyState {
         chat: ChatId,
         message: String,
@@ -1543,6 +1588,18 @@ pub enum Event {
         notify: bool,
     },
     Contacts(Vec<Contact>),
+    /// Usernames and hidden numbers learned; each replaces what was known.
+    Identities(Vec<(ChatId, crate::usernames::Identity)>),
+    /// Why a stranger's conversation looks like a scam; empty when it does not.
+    ScamWarning {
+        chat: ChatId,
+        reasons: Vec<crate::scam::Reason>,
+    },
+    /// The answer to `Command::FindUsername`.
+    UsernameLookup {
+        request: u64,
+        answer: crate::usernames::Answer,
+    },
     /// Message search results with their query, newest first.
     SearchHits {
         query: String,
@@ -1954,6 +2011,13 @@ pub enum Refusal {
     UnsupportedViewOnce,
 }
 
+/// One attachment's caption, in wire form, and the people it mentions.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Caption {
+    pub text: Option<String>,
+    pub mentions: Vec<String>,
+}
+
 /// The content of a refused send.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Unsent {
@@ -1969,7 +2033,8 @@ pub enum Unsent {
         paths: Vec<PathBuf>,
         documents: bool,
         view_once: bool,
-        caption: Option<String>,
+        /// Each file's caption, by its place in `paths`.
+        captions: Vec<Option<String>>,
     },
     Image {
         width: u32,

@@ -295,6 +295,36 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
             actions.extend(taken);
         }
     }
+    // Ctrl+PgUp/PgDn moves the caption field between staged attachments
+    // without leaving it.
+    if app.chat_view()
+        && app.pending.len() > 1
+        && app.editing.is_none()
+        && app.selection.is_none()
+        && app.recording.is_none()
+        && app.dialog.is_none()
+        && !app.show_update
+        && app.picker.is_none()
+        && app.reaction_target.is_none()
+        && !call_covers_chats
+        && !menu_open
+    {
+        let step: isize = ctx.input_mut(|input| {
+            if input.consume_key(Modifiers::COMMAND, Key::PageDown) {
+                1
+            } else if input.consume_key(Modifiers::COMMAND, Key::PageUp) {
+                -1
+            } else {
+                0
+            }
+        });
+        if step != 0
+            && let Some(at) = app.selected_attachment().and_then(|id| app.staged_at(id))
+        {
+            let next = (at as isize + step).rem_euclid(app.pending.len() as isize) as usize;
+            actions.push(Action::SelectAttachment(app.pending[next].id));
+        }
+    }
     // PgUp/PgDn/Home/End scroll the open chat. PgUp/PgDn also work while the
     // composer has focus, since egui's TextEdit does not handle them itself;
     // Home/End keep moving the text cursor in a non-empty field, as ↑ keeps
@@ -1243,6 +1273,10 @@ pub const SHORTCUTS: &[(&str, &str)] = &[
     ("↑", "Edit the previous message (when the input is empty)"),
     ("Enter", "Send (Shift+Enter for a new line)"),
     (
+        "Ctrl+PgUp / Ctrl+PgDn",
+        "Previous / next attachment, when sending several",
+    ),
+    (
         "Escape",
         "Dismiss the current action, close the chat, or return from search, Calls, Starred or Archived",
     ),
@@ -1327,6 +1361,9 @@ pub fn does(locale: crate::i18n::Locale, what: &'static str) -> std::borrow::Cow
             "Edit the previous message (when the input is empty)",
         ),
         "Send (Shift+Enter for a new line)" => gettext(locale, "Send (Shift+Enter for a new line)"),
+        "Previous / next attachment, when sending several" => {
+            gettext(locale, "Previous / next attachment, when sending several")
+        }
         "Dismiss the current action, close the chat, or return from search, Calls, Starred or Archived" => {
             gettext(
                 locale,

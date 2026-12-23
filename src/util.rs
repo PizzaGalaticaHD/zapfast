@@ -913,6 +913,17 @@ fn grouped(digits: &str) -> String {
     out
 }
 
+/// A number as WhatsApp masks one its owner keeps private: the country code
+/// and the last two digits (`+55∙∙∙∙∙∙12`).
+pub(crate) fn masked_phone(digits: &str) -> Option<String> {
+    let (country, national) = digits.split_at_checked(country_code_len(digits))?;
+    if national.len() < 3 {
+        return None;
+    }
+    let suffix = national.get(national.len() - 2..)?;
+    Some(format!("+{country}∙∙∙∙∙∙{suffix}"))
+}
+
 /// Length of the ITU-T E.164 country calling code `digits` starts with.
 ///
 /// The codes are prefix-free: only 1 and 7 have one digit, the two-digit

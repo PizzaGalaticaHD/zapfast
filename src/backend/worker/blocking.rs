@@ -148,9 +148,8 @@ impl Worker {
                 paths,
                 documents,
                 view_once,
-                caption,
+                captions,
                 quoting,
-                ..
             } => (
                 chat,
                 quoting,
@@ -158,7 +157,7 @@ impl Worker {
                     paths,
                     documents,
                     view_once,
-                    caption,
+                    captions: captions.into_iter().map(|caption| caption.text).collect(),
                 },
             ),
             Command::SendImage {

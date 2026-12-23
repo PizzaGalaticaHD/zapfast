@@ -182,7 +182,7 @@ fn row_name(app: &App, chat: &str) -> String {
 fn matches(app: &App, id: &str, needle: &str) -> bool {
     needle.is_empty()
         || crate::util::search_key(&row_name(app, id)).contains(needle)
-        || crate::model::phone_of(id).is_some_and(|phone| phone.contains(needle))
+        || app.identity_matches(id, needle)
 }
 
 /// The Calls tab's list pane, under the header the chat list's header
@@ -675,7 +675,7 @@ fn person(app: &mut App, ui: &mut egui::Ui, id: &str, actions: &mut Vec<Action>)
         let width = (buttons.left() - 8.0 - left).max(0.0);
         let name_line = widgets::line(ui, &name, theme::medium(14.5), palette.text, width, 1);
         name_line.paint(ui, pos2(left, rect.top() + 14.0), palette.text);
-        if let Some(phone) = crate::model::phone_of(id).map(crate::util::phone) {
+        if let Some(phone) = app.identity_detail(id, &name) {
             let phone_line = widgets::line(ui, &phone, theme::regular(13.0), palette.dim, width, 1);
             phone_line.paint(ui, pos2(left, rect.top() + 38.0), palette.dim);
         }

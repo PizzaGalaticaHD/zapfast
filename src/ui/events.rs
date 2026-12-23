@@ -521,7 +521,8 @@ pub(super) fn guests(app: &mut App, ui: &mut egui::Ui, chat: &str, id: &str) {
                         let name = if guest.from_me {
                             gettext(locale, "You").into_owned()
                         } else {
-                            guest.name.clone()
+                            // A number its owner hides gives way to the username.
+                            app.display_name_or(&guest.id, Some(&guest.name))
                         };
                         widgets::avatar(ui, &palette, &name, &guest.id, 32.0, picture.as_deref());
                         ui.vertical(|ui| {

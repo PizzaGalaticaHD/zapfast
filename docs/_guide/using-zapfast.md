@@ -332,11 +332,22 @@ a tile along the bottom to review another file, or **+** to add more. The
 normal composer stays below the preview for your caption, emoji and mentions;
 Send is at the right of the file strip. Enter still follows your send-key
 setting. To reply with an attachment, start a reply and then attach the file.
-When sending several files, the caption and reply quote belong to the first
-one. Hover a tile to remove that file. Click the review area's close button or
-press Escape to remove all staged files. If emoji or mention suggestions are
-open, Escape closes those first. Press Escape again to remove the files. Any
-text, mentions and reply quote stay in the composer.
+
+When sending several files, each one has its own caption. Click a tile, or press
+`Ctrl+PgUp` or `Ctrl+PgDn` (`Command` on macOS) without leaving the field, and
+write the caption of the file shown. A tile with a caption carries a small mark.
+Text you had typed before attaching becomes the first file's caption, and a
+reply quote goes with the first file only. A file without a caption goes without
+one. Audio sent as an audio message (MP3, M4A, AAC, AMR, and OGG) has no caption
+on WhatsApp: the field says so, and ZapFast does not send while that file holds
+text. Documents take captions.
+
+Hover a tile to remove that file, along with its caption. Click the review
+area's close button or press Escape to remove all staged files. If emoji or
+mention suggestions are open, Escape closes those first. Press Escape again to
+remove the files. The composer goes back to the text it held before you
+attached, so captions written for the files are discarded. The reply quote
+stays.
 
 With exactly one supported photo (JPEG, PNG, or WebP) staged, select
 the **View once** icon (a 1 inside a dashed circle) beside the caption. It lights
@@ -362,10 +373,11 @@ videos, so a QuickTime `.mov`, WebM, MKV, or AVI file goes as a document
 instead and arrives as the original file. Audio works the same way: MP3, M4A,
 AAC, AMR, and OGG go as audio messages, other formats as documents.
 
-Staged attachments stay with their chat, along with their caption and reply,
+Staged attachments stay with their chat, along with their captions and reply,
 when you switch chats or accounts, and come back when you return. Unlike text
-drafts, they are kept only while ZapFast runs. A refused attachment send goes
-back to the chat it was meant for.
+drafts, they are kept only while ZapFast runs; only the first file's caption is
+saved as the chat's text draft. A refused attachment send goes back to the chat
+it was meant for, with each caption on its file.
 
 Pinned chats stay first. Other chats with unsent text or attachments appear
 below the pins once you leave their conversation. Opening a draft, typing,
@@ -424,6 +436,18 @@ A document shows its name on up to two lines, so files whose long names start
 alike can be told apart. A name longer than that is cut at the end of the
 second line; point at the document to see it whole.
 
+Under every document, sent or received, **Save to Desktop** puts a copy on
+your Desktop with one click, downloading the file first when needed; the
+button shows the download's progress. The copy keeps the document's name,
+without the characters a file name cannot have, and never replaces a file
+already there: a taken name becomes `name (2).pdf`. The button then reads
+**Show in folder** and selects the copy in your file manager; it offers to save
+again once the copy is moved, renamed or deleted, or after ZapFast restarts.
+Saving never opens the file. Downloads made by automatic download stay in
+ZapFast; only the button writes to the Desktop. Tab reaches the buttons on
+screen, and Enter or Space presses one. If there is no Desktop folder, or it cannot be
+written to, ZapFast says so; **Save as…** in the message menu still works.
+
 Incoming attachments up to 64 MiB download when they enter view if automatic
 downloads are on, or on click. Visible stickers download automatically even
 when that setting is off. Larger attachments never download on their own:
@@ -457,7 +481,7 @@ The cards do not quote a message, and a reply you are writing stays as it is.
 
 The list holds your saved contacts and the people you have an unlocked
 one-to-one chat with, leaving out yourself, the open chat, and anyone whose phone
-number ZapFast does not know. A saved contact stays in the list when its chat is
+number ZapFast does not know or who hides it behind a username. A saved contact stays in the list when its chat is
 locked. History sync can record a chat's title as the saved name, so someone you
 did not save may count as saved and stay listed with their chat locked.
 
@@ -520,16 +544,25 @@ If the location cannot be sent, the dialog comes back with the spot in it; if
 you have moved to another chat or opened something else since, the coordinates
 wait in that chat's message field instead.
 
+When someone asks for your location, the message shows as **Location request**
+with a **Send location** button. The button only opens the dialog above, which
+names who gets the spot and says that it is a single point: it is sent once,
+does not follow you, and stays in the chat until it is deleted. Nothing is
+shared until you press **Send**, and Cancel leaves nothing behind. Businesses'
+location buttons work the same way. ZapFast cannot ask someone for their
+location: WhatsApp's linked devices have no supported way to send that request.
+
 A location shows in a chat as a card with the place name and address when the
 sender's phone sent them (otherwise its coordinates), and a link that opens in
 your browser's map.
 
 ## Interactive messages
 
-Business templates and button messages show their image above the formatted
-text, with options in separate rows below the timestamp. Lists open a grouped
-choice dialog, and carousels show separate image cards in a horizontal strip. You can select the message body, use **Copy text** to
-include its option labels, and find these messages through search.
+Business templates and button messages show their image or document above the
+formatted text, with options in separate rows below the timestamp. Lists open a
+grouped choice dialog, and carousels show separate image cards in a horizontal
+strip. You can select the message body, use **Copy text** to include its option
+labels, and find these messages through search.
 
 - **Web links** have an external-link icon. Click one to open it in your browser,
   or focus it with the keyboard and press Enter.
@@ -555,8 +588,10 @@ attempt.
 **Replies from your other devices** appear as ordinary replies, with a quote
 when the original message is included.
 
-Images follow the same automatic-download setting, size limit, and retry
-behavior as other photos. Click a downloaded image to open it.
+Images and documents follow the same automatic-download setting, size limit,
+and retry behavior as other photos and files. Click a downloaded image or
+document to open it. Documents, including PDFs, show their filename; supported
+files open in your default app, and other files can be shown in their folder.
 
 | Dark theme | Light theme |
 | --- | --- |
@@ -569,13 +604,36 @@ All screenshots use offline demo content.
 Previously unsupported messages are recovered automatically from the local
 archive when their original data is available and they have not been edited.
 Existing cards gain their supported actions too. You do not need to link again.
-Edited messages keep their current text, and downloaded images stay available.
-AI assistant rich replies — including unified markdown text, code blocks, tables,
-and streamed response updates shown without an edited badge — are displayed
-directly, and previously unsupported Meta AI replies in the archive recover
-in the same way.
+Edited messages keep their current text, and downloaded images and documents
+stay available.
 
-Embedded videos, documents, and templates containing only
+### Replies from AI assistants
+
+A reply from Meta AI or Muse shows its parts in the order they were sent: text,
+numbered lists, code, tables with lined-up columns, pictures, files, links, the
+numbered sources and the suggested questions. An answer that arrives in pieces
+appears once it is complete.
+
+- A picture WhatsApp stores downloads as any other photo does. One that is only
+  an address on the web opens in your browser when you click it. When WhatsApp
+  sends neither, the part says so.
+- Clicking a suggested question writes it in an empty message box. Nothing is
+  sent until you send it.
+- A part of a kind ZapFast does not know shows the text inside it. **This part
+  can only be seen on your phone** appears only where there is none.
+- An edited reply changes in place and is marked **edited**.
+
+ZapFast keeps the data each reply came with in the encrypted archive (up to
+1 MB each), so a later version can read more of it. Deleting the message, by
+hand, by a disappearing timer or with the whole chat, deletes that data too.
+Older replies that showed as unsupported are recovered at the first start. One
+edited before ZapFast kept edits may be an earlier version, and says so.
+
+Under a message ZapFast cannot show, **Copy diagnostics** copies the message
+and block types, the ZapFast version and the time, for a bug report. It holds
+no text, name, number or chat.
+
+Embedded videos, carousel documents, and templates containing only
 a reference to server-side text still need another client. A **More content in
 WhatsApp Web or on your phone** note marks content ZapFast cannot display.
 Interactive messages cannot yet be forwarded from ZapFast.
@@ -933,6 +991,19 @@ Someone without a saved contact or profile name shows as their phone number. In
 a group that hides numbers, WhatsApp sends only a masked one such as
 `+233∙∙∙∙∙∙42`, and ZapFast shows that until WhatsApp reveals the whole number.
 
+People with a WhatsApp username show as `@username` where their number would
+be: in the chat list, the chat's header, groups, contact details, calls and
+notifications. If they hide their number, ZapFast does not show it anywhere,
+offer to copy it, or find them by it. A name you saved still comes first, and
+someone you saved or already had a chat with by number keeps showing it.
+ZapFast learns usernames from your phone's history and from group details, so
+one that changed appears with the next of those.
+
+To start a chat by username, open **New chat**, type `@` and the username, and
+choose **Find**. ZapFast asks WhatsApp only then. If the person protected their
+username with a key, a field for it appears; the key is used for that one
+question and never saved.
+
 To find a contact in **New chat**, type part of their name or number. Each
 word you type matches the start of a word in the name, in order: `will shak`
 finds William Shakespeare, and `j d` finds John Doe. A plain part of the name
@@ -1159,6 +1230,22 @@ A group's description shows formatted as a message does: `*bold*`, `_italic_`,
 same applies to the description on an invite link and a community's. The
 editor shows the text as typed. You can select and copy the text in the panel,
 and a long description shows its first six lines and **Read more** for the rest.
+
+### Scam warnings
+
+When someone you have not saved and never answered writes something that looks
+like a scam, a warning above the conversation says why: a request for a
+verification code, a new number together with a request for money, a link that
+imitates another site, or a file that can install a program. Signs that honest
+messages have too, such as a shortened link, a prize, easy work, a threat to
+block an account, or a request for money, only count when two appear together.
+
+**Block contact** and **Report** ask before they do anything, and **Dismiss**
+keeps the warning away from that chat. A report tells WhatsApp who sent the
+last message, its id and its time, never what your messages say, and does not
+block the contact. ZapFast never blocks or reports on its own. It checks the
+messages on this computer with a fixed list of signs and sends nothing out, so
+it misses some scams: no warning does not mean a message is safe.
 
 ## Links
 

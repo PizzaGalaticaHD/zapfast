@@ -225,7 +225,7 @@ mod tests {
                 .connection
                 .execute_batch(
                     "DROP TRIGGER delete_events; DROP TABLE events; DROP TABLE event_answers;
-                     DROP TABLE pix_key;",
+                     DROP TABLE pix_key; DROP TABLE identities; DROP TABLE scam_dismissed;",
                 )
                 .unwrap();
         }
@@ -234,5 +234,14 @@ mod tests {
         archive.save_event("chat", "m1", "guest", &[7; 32]).unwrap();
         assert!(archive.event_key("chat", "m1").unwrap().is_some());
         assert_eq!(archive.pix_key().unwrap(), None);
+        for table in ["identities", "scam_dismissed"] {
+            let rows: i64 = archive
+                .connection
+                .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            assert_eq!(rows, 0, "{table}");
+        }
     }
 }

@@ -125,6 +125,11 @@ overview, `communities-list` for the list alone, `communities-chat` for one of
 its groups open beside the list, and `community-chat` for a linked group with
 its chat-list community badge, header switcher, and info panel community card.
 
+Use `--demo-page usernames`, `username-info`, `username-find` or `username-key`
+for people with usernames, `scam-warning` or `scam-report` for a stranger's
+suspicious chat, and `location-request` or `location-share` for someone asking
+where you are.
+
 Use `--demo-page preview` for a photo viewer with three pictures, text between
 the second and third picture. Hover over the photo to show the previous/next
 arrows on it, or use Left/Right arrow keys. Use `--demo-hover 590,450` to
@@ -133,6 +138,10 @@ include the arrows in a screenshot.
 Use `--demo-page shared-contact` for an offline shared-contact card with synthetic
 vCard data, or `--demo-page interactive` for text and button messages, or
 `--demo-page interactive-media` for messages with an image, and
+`--demo-page interactive-document` for PDF and ZIP attachments,
+`--demo-page assistant-reply` and `assistant-reply-end` for the two halves of an
+AI assistant's reply with every kind of part, `--demo-page unsupported` for messages
+with diagnostics to copy,
 `--demo-page interactive-list` for a list message,
 `--demo-page interactive-list-dialog` for its grouped choice dialog, `--demo-page carousel`
 for a scrolling strip or `--demo-page carousel-pair` for two cards, and `--demo-page poll-empty`, `poll-voted`, or `poll-results`

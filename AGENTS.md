@@ -139,6 +139,19 @@ protocol. These notes are for coding agents and new contributors.
   `catch_up_bench::catch_up_bench` (ignored) measures a catch-up.
 - `src/model.rs` holds the app's own types. Views never touch a protobuf;
   the worker translates in `classify()` and `parse_conversation()`.
+- In the attachment review the composer holds the caption of the selected
+  staged file (`App::captioned`); the others keep theirs in `Staged`'s
+  `caption` and `mentions`. Selecting, staging, removing, saving a draft and
+  sending go through `stash_caption` and `load_caption` (nothing is stashed
+  while editing a sent message, whose text the composer holds), and a new
+  owner clears the composer's undo history. Removing a file drops its caption;
+  removing them all puts back what the composer held before attaching
+  (`before_attaching`). The chat's text draft on disk is the first file's
+  caption; the rest stays in memory (`AttachmentDraft`). `Command::SendFiles`
+  carries one `backend::Caption` per path, and a refused send puts each back on
+  its file. Audio that goes as an audio message (`sends_as_audio`) takes none:
+  the field says so and nothing is sent while it holds text. The reply quote
+  goes with the first file.
 - A motion photo is a photo plus a short clip sent as a second message in an
   `associatedChildMessage` wrapper. The clip is never a message: its bare
   video message goes to the archive's `motion_clips`, keyed by chat, photo id,
@@ -171,6 +184,22 @@ protocol. These notes are for coding agents and new contributors.
   replayed mutations means a phone without favorites. A blind write would
   replace the phone's list. Channels are never favorites. The Favorites chip
   follows the list order; pins stay global and first in every chip.
+- Assistant replies (`rich_response_message`) are read in
+  `backend/worker/bot_replies.rs` into `model::ReplyBlock`s: from the list of
+  parts or from the JSON `unified_response`, whichever holds more. That JSON has
+  no published schema: known kinds are read by `__typename`, any other by the
+  text inside it. Only text and code stay `Content::Text`; anything else is
+  `Content::Interactive` with `card.reply`, drawn by
+  `ui/conversation/reply_blocks.rs`, and its downloadable pictures (those with
+  keys in the bot metadata) are the card's `carousel`, so ask
+  `InteractiveCard::is_carousel`, never whether that list is empty. A suggestion
+  only fills the composer. The payload stays in `messages.raw`, an edit's in
+  `messages.edited_raw` (`raw` keeps the original's secret), both capped at
+  `PAYLOAD_LIMIT` and dropped when the message is deleted. Raise
+  `DECODER_VERSION` when archived replies would read better: the backfill
+  decodes them again, never replacing readable text of an edited row whose
+  edit's payload was not kept. `Command::Diagnose` reports field numbers and
+  type names only; never add content or ids to it.
 - Interactive messages are parsed in `backend/worker/interactive.rs`. Views receive
   labels and local capabilities, never protocol option ids. `ReplyInteractive`
   carries only the archived message id and visible button/choice indices;
@@ -387,6 +416,29 @@ protocol. These notes are for coding agents and new contributors.
   a privacy id with no known number refuses the post. The viewer marks a
   post seen (`Action::MarkStatusViewed`) only while the person sees it, and
   its receipt follows the account's read-receipt setting and privacy.
+- Usernames and hidden numbers are `src/usernames.rs` (the rules and `App`'s
+  accessors), `archive/usernames.rs` (the `identities` table) and
+  `backend/worker/usernames.rs`. A number is withheld (`App::number_withheld`)
+  when its owner hid it, or has a username and nothing showed the number to us,
+  unless we saved the contact. Views never format a number from a chat id
+  themselves: they take `visible_phone`, `identity_detail` or
+  `person_name_of`. Identities come from history sync's `accounts` and group
+  metadata only. `Command::FindUsername` asks the library, whose username
+  lookup is experimental, only on the reader's click; the key
+  (`usernames::Key`) is redacted from `Debug` and never stored or logged.
+- The scam warning (`src/scam.rs`: word lists, no network, no log) covers only
+  one-to-one chats with someone unsaved, never answered (`Archive::has_answered`)
+  and not dismissed (`scam_dismissed`). `Worker::review_sender` runs it over the
+  newest messages when a chat loads, a message arrives, or a privacy id gets its
+  number. A strong sign warns alone, weak ones need two; a new phrase needs a
+  false-positive case in the tests. Blocking keeps `ConfirmBlock`, reporting
+  goes through `ConfirmReport`, and the report carries no message content.
+- A location request (`requestLocationMessage`, or a business's native-flow
+  `send_location` button) is an interactive card with
+  `InteractiveAction::ShareLocation`, whose click only opens the
+  `SendLocation` dialog (`Account::location_request` is the message it answers).
+  The library has no way to send a request or a live location, so neither is
+  offered.
 - Poll creation, voting, and decryption use whatsapp-rust's `Client::polls()`.
   `backend/worker/polls.rs` retains the original creator identity and key in the
   encrypted archive; `archive/polls.rs` keeps each voter's latest timestamp and
@@ -598,6 +650,22 @@ protocol. These notes are for coding agents and new contributors.
   "... · click to retry". Copied text is refined by
   `transcript::refine`: emoji placeholders map back through each row's
   `placements`.
+- **Save to Desktop**, the button under every document card
+  (`ui/desktop_save.rs`), goes through `Action::SaveToDesktop` and
+  `Command::SaveToDesktop` (`app/desktop_save.rs`, `desktop_save.rs`). A file
+  not here yet downloads as a click would (`manual: true`), and the request
+  waits in `Saves` for `Event::Media`; only the button asks, so automatic
+  downloads never reach the Desktop. The copy takes the name "Save as…"
+  suggests, cleaned by `desktop_save::desktop_name`, goes to a temporary file
+  in the Desktop first and is renamed with `persist_noclobber`: nothing is
+  replaced ("name (2)"), no partial file is left, and it is never opened. The
+  Desktop comes from `directories` and is never created; tests write only to
+  temporary folders. What was saved is remembered per account while ZapFast
+  runs only: the copy is the person's to move or delete, so a stored record
+  would need a migration and could still be wrong. Its button is a Tab stop
+  (`focus::document_button`) only while it shows whole, so Tab never scrolls
+  the conversation. Only documents have the
+  button (view-once and unavailable messages are never documents).
 - History sync can bring a chat with a name and no messages at all; a
   history request for such a chat is anchored at the present with an
   empty message id (`worker::fetch_older`), and the app asks the phone

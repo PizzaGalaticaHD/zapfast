@@ -190,6 +190,7 @@ fn synthetic_history(chats: usize, messages: usize, per_chunk: usize) -> Vec<Par
             chats: parsed.by_ref().take(per_chunk).collect(),
             push_names: Vec::new(),
             lids: Vec::new(),
+            identities: Vec::new(),
             stickers: Vec::new(),
         });
     }
