@@ -63,6 +63,7 @@ mod new_group;
 mod poll_history;
 mod polls;
 mod prefetch;
+mod scam;
 mod star_recovery;
 mod statuses;
 mod sticker_pace;
@@ -2496,6 +2497,7 @@ impl Worker {
                     | Event::Incoming { .. }
                     | Event::Contacts(_)
                     | Event::Identities(_)
+                    | Event::ScamWarning { .. }
                     | Event::SearchHits { .. }
                     | Event::Labels(_)
                     | Event::Communities(_)
@@ -4355,6 +4357,7 @@ impl Worker {
             // Separate events could expose either the old or the new id
             // without its lock for one frame. Apply both snapshots together.
             self.emit_chats_mapped(Some((lid_chat.clone(), chat.clone())));
+            self.review_sender(&chat);
         }
         if statuses_moved {
             self.emit_statuses();
@@ -7265,6 +7268,9 @@ impl Worker {
             self.prefetch.touch();
         }
         self.emit_chat(&chat);
+        if incoming.is_some() {
+            self.review_sender(&chat);
+        }
         if let Some(message) = incoming {
             self.emit(Event::Incoming {
                 chat,
@@ -10588,6 +10594,8 @@ impl Worker {
                 attempt,
             } => self.avatar_failed(id, full, force, attempt),
             Command::LearnIdentities(news) => self.learn_identities(news),
+            Command::DismissScamWarning(chat) => self.dismiss_scam_warning(&chat),
+            Command::ReportSender(chat) => self.report_sender(&chat),
             Command::FindUsername {
                 request,
                 username,
@@ -11919,6 +11927,7 @@ impl Worker {
         }
         if before.is_none() {
             self.emit_pins(&chat);
+            self.review_sender(&chat);
         }
         if before.is_none() && ChatKind::from_id(&chat) == ChatKind::Group {
             // Force group metadata when opening a group.
@@ -14766,6 +14775,9 @@ fn context_of(base: &wa::Message) -> Option<&wa::ContextInfo> {
     if let Some(poll) = polls::definition(base) {
         return poll.context_info.as_option();
     }
+    if let Some(request) = base.request_location_message.as_option() {
+        return request.context_info.as_option();
+    }
     interactive::context(base)
 }
 
@@ -15222,6 +15234,9 @@ fn classify_base(base: &wa::Message) -> Option<Content> {
     }
     if let Some(pack) = base.sticker_pack_message.as_option() {
         return Some(stickers::sticker_pack_content(pack));
+    }
+    if base.request_location_message.is_set() {
+        return Some(interactive::location_request());
     }
     if let Some(content) = interactive::classify(base) {
         return Some(content);

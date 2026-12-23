@@ -51,7 +51,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Dialog::ExportChat { .. } => {
                     380.0_f32.min((ui.ctx().content_rect().width() - 48.0).max(180.0))
                 }
-                Dialog::ConfirmBlock { .. } => 380.0,
+                Dialog::ConfirmBlock { .. } | Dialog::ConfirmReport(_) => 380.0,
                 Dialog::BlockedContacts => {
                     420.0_f32.min((ui.ctx().content_rect().width() - 48.0).max(180.0))
                 }
@@ -111,6 +111,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                     include_media,
                 } => super::chat_export::show(app, ui, &chat, include_media),
                 Dialog::BlockedContacts => super::blocking::list(app, ui),
+                Dialog::ConfirmReport(chat) => super::scam::confirm_report(app, ui, &chat),
                 Dialog::ConfirmBlock { chat, blocked, .. } => {
                     super::blocking::confirmation(app, ui, &chat, blocked)
                 }

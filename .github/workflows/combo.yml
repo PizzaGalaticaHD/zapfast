@@ -67,7 +67,9 @@ jobs:
           cargo build --locked --features demo
           mkdir -p shots
           for page in call call-card-video call-bar call-bar-devices call-window settings \
-                      emoji-keyboard gifs-keyboard sticker-keyboard group-description invite communities; do
+                      emoji-keyboard gifs-keyboard sticker-keyboard group-description invite communities \
+                      usernames username-info username-find username-key scam-warning scam-report \
+                      location-request location-share; do
             for theme in dark light; do
               suffix=''; [ "$theme" = light ] && suffix=',light'
               LIBGL_ALWAYS_SOFTWARE=1 timeout 60 xvfb-run -a -s '-screen 0 1400x1000x24' \

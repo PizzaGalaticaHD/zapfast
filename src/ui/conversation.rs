@@ -80,6 +80,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 header(app, ui, &chat);
                 super::banner(app, ui);
                 super::voice_bar::show(app, ui);
+                super::scam::banner(app, ui, &chat.id);
                 let bar = ui.min_rect();
                 // Strongest at the top, both ease off from within the bar to
                 // a little below it, so where they start never shows.
@@ -108,6 +109,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     super::banner(app, ui);
     super::voice_bar::show(app, ui);
     pin_banner(app, ui, &chat);
+    super::scam::banner(app, ui, &chat.id);
     let review = attachment_review(app, ui, &chat);
     composer(app, ui, &chat, review);
     if review.is_some() {
@@ -8597,6 +8599,7 @@ fn button_entries(
                 InteractiveAction::Reply => Icon::Reply,
                 InteractiveAction::Select(_) => Icon::ListChecks,
                 InteractiveAction::Copy(_) => Icon::Copy,
+                InteractiveAction::ShareLocation => Icon::MapPin,
                 InteractiveAction::Unavailable => Icon::Smartphone,
             }
         };
@@ -8605,10 +8608,10 @@ fn button_entries(
                 &crate::i18n::gettext(view.locale, "Card {number}: {button}"),
                 &[
                     ("number", &(number + 1).to_string()),
-                    ("button", &button.label),
+                    ("button", &button.shown(view.locale)),
                 ],
             ),
-            None => button.label.clone(),
+            None => button.shown(view.locale).into_owned(),
         };
         entries.push(InnerEntry {
             label,
@@ -9109,7 +9112,11 @@ fn content(
                     return None;
                 }
             }
-            let fallback = crate::i18n::gettext(view.locale, "Interactive message");
+            let fallback = if card.asks_location() {
+                crate::i18n::gettext(view.locale, "Location request")
+            } else {
+                crate::i18n::gettext(view.locale, "Interactive message")
+            };
             let body = if card.body.is_empty() {
                 fallback.as_ref()
             } else {
@@ -10306,6 +10313,9 @@ fn interactive_enabled(
     button.url.is_some()
         || match &button.action {
             InteractiveAction::Copy(_) => true,
+            InteractiveAction::ShareLocation => {
+                view.connected && view.chat.can_send() && !message.from_me
+            }
             InteractiveAction::Reply | InteractiveAction::Select(_) => {
                 view.connected
                     && view.chat.can_send()
@@ -10328,7 +10338,7 @@ fn interactive_reason(
     use crate::model::InteractiveAction;
     let sends = matches!(
         button.action,
-        InteractiveAction::Reply | InteractiveAction::Select(_)
+        InteractiveAction::Reply | InteractiveAction::Select(_) | InteractiveAction::ShareLocation
     );
     if sends
         && view
@@ -10422,6 +10432,10 @@ fn interactive_action(
                 button: index,
             }))
         }
+        InteractiveAction::ShareLocation => Some(Action::ShareRequestedLocation {
+            chat: message.chat.clone(),
+            message: message.id.clone(),
+        }),
         InteractiveAction::Unavailable => None,
     }
 }
@@ -10442,6 +10456,7 @@ fn interactive_buttons(
     ui.spacing_mut().item_spacing.y = 0.0;
     for (index, button) in card.buttons.iter().enumerate() {
         let enabled = interactive_enabled(view, message, button);
+        let label = button.shown(view.locale);
         // Muted/link colours target incoming surfaces; outgoing tinted bubbles
         // need the main foreground to keep small labels readable in both themes.
         let color = if message.from_me {
@@ -10458,12 +10473,13 @@ fn interactive_buttons(
                 InteractiveAction::Reply => None,
                 InteractiveAction::Select(_) => Some(Icon::ListChecks),
                 InteractiveAction::Copy(_) => Some(Icon::Copy),
+                InteractiveAction::ShareLocation => Some(Icon::MapPin),
                 InteractiveAction::Unavailable => Some(Icon::Smartphone),
             }
         };
         let line = widgets::line(
             ui,
-            &button.label,
+            &label,
             theme::medium(14.0),
             color,
             (width - 48.0).max(1.0),
@@ -10495,8 +10511,7 @@ fn interactive_buttons(
             bubble_id(&message.chat, &message.id).with(("interactive-action", index)),
             sense,
         );
-        response
-            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, &button.label));
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, &label));
         theme::reveal_focus(&response);
         ui.ctx().data_mut(|data| {
             data.insert_temp(
@@ -10554,11 +10569,11 @@ fn interactive_buttons(
         }
         if !enabled {
             let reason = interactive_reason(view, message, button).said(view.locale);
-            response.on_hover_text(format!("{}\n{reason}", button.label));
+            response.on_hover_text(format!("{}\n{reason}", label));
         } else if let Some(url) = &button.url {
             if response
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_hover_text(format!("{}\n{url}", button.label))
+                .on_hover_text(format!("{}\n{url}", label))
                 .clicked()
                 && let Some(action) = interactive_action(message, index, button)
             {
@@ -10569,12 +10584,14 @@ fn interactive_buttons(
             let response = match &button.action {
                 InteractiveAction::Reply => response.on_hover_text(
                     crate::i18n::gettext(view.locale, "Send reply: {label}")
-                        .replace("{label}", &button.label),
+                        .replace("{label}", &label),
                 ),
                 InteractiveAction::Copy(_) => {
                     response.on_hover_text(crate::i18n::gettext(view.locale, "Copy code"))
                 }
-                InteractiveAction::Select(_) | InteractiveAction::Unavailable => response,
+                InteractiveAction::Select(_)
+                | InteractiveAction::ShareLocation
+                | InteractiveAction::Unavailable => response,
             };
             if response.clicked()
                 && let Some(action) = interactive_action(message, index, button)

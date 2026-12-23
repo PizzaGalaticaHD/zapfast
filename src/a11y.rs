@@ -195,6 +195,7 @@ pub fn content_description(locale: Locale, content: &Content, text: &str) -> Str
     };
     let seconds = |seconds: &Option<u32>| seconds.map(crate::util::duration).unwrap_or_default();
     match content {
+        Content::Interactive { .. } if content.labelled() => content.summary_in(locale),
         Content::Text { .. } | Content::Interactive { .. } => text.to_owned(),
         Content::Image { .. } => join(vec![gettext(locale, "Photo").into_owned(), text.to_owned()]),
         Content::Video {

@@ -1217,6 +1217,10 @@ pub enum Command {
     LearnNumbers(Vec<(String, String)>),
     /// Internal: usernames and disclosed numbers a group's metadata named.
     LearnIdentities(Vec<(String, crate::usernames::News)>),
+    /// Keeps the scam warning over a conversation away.
+    DismissScamWarning(ChatId),
+    /// Reports a stranger to WhatsApp, after the reader confirmed it.
+    ReportSender(ChatId),
     /// Asks WhatsApp who has a username, with its key once one was asked for.
     FindUsername {
         request: u64,
@@ -1538,6 +1542,11 @@ pub enum Event {
     Contacts(Vec<Contact>),
     /// Usernames and hidden numbers learned; each replaces what was known.
     Identities(Vec<(ChatId, crate::usernames::Identity)>),
+    /// Why a stranger's conversation looks like a scam; empty when it does not.
+    ScamWarning {
+        chat: ChatId,
+        reasons: Vec<crate::scam::Reason>,
+    },
     /// The answer to `Command::FindUsername`.
     UsernameLookup {
         request: u64,

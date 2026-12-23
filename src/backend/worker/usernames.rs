@@ -219,12 +219,11 @@ mod tests {
     const LID: &str = "770000000000077@lid";
 
     fn account(username: Option<&str>, state: Option<wa::account::PnLearnState>) -> wa::Account {
-        wa::Account {
-            lid: Some(LID.into()),
-            username: username.map(str::to_owned),
-            pn_learn_state: state,
-            ..Default::default()
-        }
+        let mut account = wa::Account::default();
+        account.lid = Some(LID.into());
+        account.username = username.map(str::to_owned);
+        account.pn_learn_state = state;
+        account
     }
 
     fn known(events: &std::sync::mpsc::Receiver<Event>) -> Vec<(String, Identity)> {
@@ -280,10 +279,8 @@ mod tests {
         worker.learn_identities(account_news(&[account(None, Some(PnLearnState::SHARED))]));
         assert_eq!(worker.identities[PHONE].username.as_deref(), Some("ana"));
         assert!(!worker.identities[PHONE].withholds_number());
-        let removed = wa::Account {
-            is_username_deleted: Some(true),
-            ..account(None, None)
-        };
+        let mut removed = account(None, None);
+        removed.is_username_deleted = Some(true);
         worker.learn_identities(account_news(&[removed]));
         assert_eq!(worker.identities[PHONE].username, None);
     }

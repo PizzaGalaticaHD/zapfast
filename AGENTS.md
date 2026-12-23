@@ -387,6 +387,29 @@ protocol. These notes are for coding agents and new contributors.
   a privacy id with no known number refuses the post. The viewer marks a
   post seen (`Action::MarkStatusViewed`) only while the person sees it, and
   its receipt follows the account's read-receipt setting and privacy.
+- Usernames and hidden numbers are `src/usernames.rs` (the rules and `App`'s
+  accessors), `archive/usernames.rs` (the `identities` table) and
+  `backend/worker/usernames.rs`. A number is withheld (`App::number_withheld`)
+  when its owner hid it, or has a username and nothing showed the number to us,
+  unless we saved the contact. Views never format a number from a chat id
+  themselves: they take `visible_phone`, `identity_detail` or
+  `person_name_of`. Identities come from history sync's `accounts` and group
+  metadata only. `Command::FindUsername` asks the library, whose username
+  lookup is experimental, only on the reader's click; the key
+  (`usernames::Key`) is redacted from `Debug` and never stored or logged.
+- The scam warning (`src/scam.rs`: word lists, no network, no log) covers only
+  one-to-one chats with someone unsaved, never answered (`Archive::has_answered`)
+  and not dismissed (`scam_dismissed`). `Worker::review_sender` runs it over the
+  newest messages when a chat loads, a message arrives, or a privacy id gets its
+  number. A strong sign warns alone, weak ones need two; a new phrase needs a
+  false-positive case in the tests. Blocking keeps `ConfirmBlock`, reporting
+  goes through `ConfirmReport`, and the report carries no message content.
+- A location request (`requestLocationMessage`, or a business's native-flow
+  `send_location` button) is an interactive card with
+  `InteractiveAction::ShareLocation`, whose click only opens the
+  `SendLocation` dialog (`Account::location_request` is the message it answers).
+  The library has no way to send a request or a live location, so neither is
+  offered.
 - Poll creation, voting, and decryption use whatsapp-rust's `Client::polls()`.
   `backend/worker/polls.rs` retains the original creator identity and key in the
   encrypted archive; `archive/polls.rs` keeps each voter's latest timestamp and

@@ -57,7 +57,7 @@ pub(super) fn lookup(app: &mut App, ui: &mut egui::Ui, username: &str, enter: bo
         }
         Some(State::Searching) => {
             ui.horizontal(|ui| {
-                ui.add(egui::Spinner::new().size(14.0).color(palette.secondary));
+                theme::spinner(ui, 14.0, palette.accent);
                 theme::text(
                     ui,
                     gettext(locale, "Looking up @{username}…").replace("{username}", username),

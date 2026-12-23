@@ -3197,6 +3197,7 @@ impl App {
                     | Dialog::SendLocation(chat)
                     | Dialog::ConfirmDeleteChat(chat)
                     | Dialog::ConfirmClearChat(chat)
+                    | Dialog::ConfirmReport(chat)
             ) if chat == id
         ) || matches!(
             &self.dialog,
@@ -5073,6 +5074,13 @@ impl App {
                     self.info_members = None;
                 }
                 self.identities.extend(changed);
+            }
+            Event::ScamWarning { chat, reasons } => {
+                if reasons.is_empty() {
+                    self.scam_warnings.remove(&chat);
+                } else {
+                    self.scam_warnings.insert(chat, reasons);
+                }
             }
             Event::UsernameLookup { request, answer } => {
                 self.username_answered(request, answer, live);
@@ -8870,8 +8878,13 @@ impl App {
             } => {
                 self.send_location(chat, latitude, longitude, quoting);
                 self.reply_to = None;
+                self.location_request = None;
                 self.location_draft.clear();
                 self.dialog = None;
+            }
+            Action::ShareRequestedLocation { chat, message } => {
+                self.apply(Action::ShowDialog(Dialog::SendLocation(chat)), ctx);
+                self.location_request = Some(message);
             }
             Action::RefreshPoll { chat, message } => {
                 if let Some(row) = self
@@ -10445,6 +10458,7 @@ impl App {
                 }
                 if matches!(&dialog, Dialog::SendLocation(_)) {
                     self.location_draft.clear();
+                    self.location_request = None;
                 }
                 if let Dialog::Forward { chat, messages } = &dialog {
                     self.forward_search.clear();
@@ -10519,6 +10533,15 @@ impl App {
                     first_name,
                     to_phone: self.account().settings.save_contacts_to_phone,
                 });
+            }
+            Action::DismissScamWarning(chat) => {
+                self.scam_warnings.remove(&chat);
+                self.backend.send(Command::DismissScamWarning(chat));
+            }
+            Action::ReportSender(chat) => {
+                if self.is_connected() {
+                    self.backend.send(Command::ReportSender(chat));
+                }
             }
             Action::FindUsername { username, key } => self.find_username(username, key),
             Action::NewContact {

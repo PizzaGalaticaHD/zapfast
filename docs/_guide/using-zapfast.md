@@ -437,6 +437,14 @@ If the location cannot be sent, the dialog comes back with the spot in it; if
 you have moved to another chat or opened something else since, the coordinates
 wait in that chat's message field instead.
 
+When someone asks for your location, the message shows as **Location request**
+with a **Send location** button. The button only opens the dialog above, which
+names who gets the spot and says that it is a single point: it is sent once,
+does not follow you, and stays in the chat until it is deleted. Nothing is
+shared until you press **Send**, and Cancel leaves nothing behind. Businesses'
+location buttons work the same way. ZapFast cannot ask someone for their
+location: WhatsApp's linked devices have no supported way to send that request.
+
 A location shows in a chat as a card with the place name and address when the
 sender's phone sent them (otherwise its coordinates), and a link that opens in
 your browser's map.
@@ -850,6 +858,19 @@ Someone without a saved contact or profile name shows as their phone number. In
 a group that hides numbers, WhatsApp sends only a masked one such as
 `+233∙∙∙∙∙∙42`, and ZapFast shows that until WhatsApp reveals the whole number.
 
+People with a WhatsApp username show as `@username` where their number would
+be: in the chat list, the chat's header, groups, contact details, calls and
+notifications. If they hide their number, ZapFast does not show it anywhere,
+offer to copy it, or find them by it. A name you saved still comes first, and
+someone you saved or already had a chat with by number keeps showing it.
+ZapFast learns usernames from your phone's history and from group details, so
+one that changed appears with the next of those.
+
+To start a chat by username, open **New chat**, type `@` and the username, and
+choose **Find**. ZapFast asks WhatsApp only then. If the person protected their
+username with a key, a field for it appears; the key is used for that one
+question and never saved.
+
 To find a contact in **New chat**, type part of their name or number. Each
 word you type matches the start of a word in the name, in order: `will shak`
 finds William Shakespeare, and `j d` finds John Doe. A plain part of the name
@@ -1076,6 +1097,22 @@ A group's description shows formatted as a message does: `*bold*`, `_italic_`,
 same applies to the description on an invite link and a community's. The
 editor shows the text as typed. You can select and copy the text in the panel,
 and a long description shows its first six lines and **Read more** for the rest.
+
+### Scam warnings
+
+When someone you have not saved and never answered writes something that looks
+like a scam, a warning above the conversation says why: a request for a
+verification code, a new number together with a request for money, a link that
+imitates another site, or a file that can install a program. Signs that honest
+messages have too, such as a shortened link, a prize, easy work, a threat to
+block an account, or a request for money, only count when two appear together.
+
+**Block contact** and **Report** ask before they do anything, and **Dismiss**
+keeps the warning away from that chat. A report tells WhatsApp who sent the
+last message, its id and its time, never what your messages say, and does not
+block the contact. ZapFast never blocks or reports on its own. It checks the
+messages on this computer with a fixed list of signs and sends nothing out, so
+it misses some scams: no warning does not mean a message is safe.
 
 ## Links
 

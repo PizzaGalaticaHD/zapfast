@@ -101,6 +101,8 @@ pub struct Account {
     pub poll_draft: PollDraft,
     /// What the location dialog has to read, cleared when it opens.
     pub location_draft: String,
+    /// The message asking for our location that the open dialog answers.
+    pub location_request: Option<String>,
     pub poll_creating: bool,
     pub poll_voting: HashSet<(ChatId, String)>,
     pub contact_edit: Option<(String, String)>,
@@ -142,6 +144,8 @@ pub struct Account {
     pub blocklist: crate::blocking::Blocklist,
     /// Usernames, and whose number is ours to see.
     pub identities: crate::usernames::Identities,
+    /// Strangers' conversations that look like a scam, and why.
+    pub scam_warnings: HashMap<ChatId, Vec<crate::scam::Reason>>,
     /// The username being looked up in the New chat dialog.
     pub username_lookup: Option<crate::usernames::Lookup>,
     pub(crate) username_sequence: u64,
@@ -300,6 +304,7 @@ impl Account {
             sticker_link: String::new(),
             poll_draft: Default::default(),
             location_draft: String::new(),
+            location_request: None,
             poll_creating: false,
             poll_voting: HashSet::new(),
             contact_edit: None,
@@ -327,6 +332,7 @@ impl Account {
             account_privacy: crate::privacy::Snapshot::default(),
             blocklist: Default::default(),
             identities: Default::default(),
+            scam_warnings: HashMap::new(),
             username_lookup: None,
             username_sequence: 0,
             interactive_sending: HashSet::new(),
