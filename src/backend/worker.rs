@@ -15664,6 +15664,35 @@ fn whatsapp_video_mime(mime: &str) -> bool {
     mime == "video/mp4"
 }
 
+struct PreparedPicture {
+    jpeg: Vec<u8>,
+    width: u32,
+    height: u32,
+    thumbnail: Option<Vec<u8>>,
+}
+
+/// Prepares an outgoing picture for upload: applies EXIF orientation to its
+/// dimensions and thumbnail, and bakes a rotation into the JPEG pixels so
+/// every WhatsApp client shows it upright. An unrotated JPEG keeps its own
+/// bytes.
+fn prepare_picture_bytes(bytes: Vec<u8>, mime: &str) -> Result<PreparedPicture, String> {
+    let (decoded, orientation) = crate::bounded_image::decode_oriented(&bytes)?;
+    let (width, height) = (decoded.width(), decoded.height());
+    let thumbnail = thumbnail_jpeg(&decoded);
+    let unrotated = orientation == image::metadata::Orientation::NoTransforms;
+    let jpeg = if mime == "image/jpeg" && unrotated {
+        bytes
+    } else {
+        encode_jpeg(&decoded, 88)?
+    };
+    Ok(PreparedPicture {
+        jpeg,
+        width,
+        height,
+        thumbnail,
+    })
+}
+
 /// Uploads a file and builds its message. Images are encoded as JPEG.
 async fn prepare_media(
     client: &Client,
@@ -15678,19 +15707,15 @@ async fn prepare_media(
         "image/jpeg" | "image/png" | "image/webp" | "image/bmp" | "image/tiff"
     );
     if is_picture {
-        let decoded = tokio::task::spawn_blocking({
-            let bytes = bytes.clone();
-            move || image::load_from_memory(&bytes).map_err(|error| error.to_string())
-        })
-        .await
-        .map_err(|error| error.to_string())??;
-        let (width, height) = (decoded.width(), decoded.height());
-        let jpeg = if mime == "image/jpeg" {
-            bytes
-        } else {
-            encode_jpeg(&decoded, 88)?
-        };
-        let thumbnail = thumbnail_jpeg(&decoded);
+        let mime_owned = mime.to_owned();
+        let PreparedPicture {
+            jpeg,
+            width,
+            height,
+            thumbnail,
+        } = tokio::task::spawn_blocking(move || prepare_picture_bytes(bytes, &mime_owned))
+            .await
+            .map_err(|error| error.to_string())??;
         let upload = upload_media(client, jpeg.clone(), MediaType::Image, uploading).await?;
         let mut message = image_message(upload, {
             let mut options = ImageOptions::default().with_mimetype("image/jpeg");
@@ -17557,6 +17582,50 @@ mod tests {
             context
         });
         assert_eq!(classify(&wrapped), None);
+    }
+
+    #[test]
+    fn prepare_picture_applies_exif_orientation() {
+        use image::ImageEncoder as _;
+
+        // 32x16 wide image: left half red, right half blue.
+        let raw_img = image::RgbImage::from_fn(32, 16, |x, _| {
+            if x < 16 {
+                image::Rgb([240, 20, 20])
+            } else {
+                image::Rgb([20, 20, 240])
+            }
+        });
+        let make_exif_jpeg = |tag: u8| {
+            let mut jpeg = Vec::new();
+            let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 95);
+            encoder
+                .set_exif_metadata(vec![
+                    0x49, 0x49, 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 1, 3, 0, 1, 0, 0, 0, tag, 0, 0, 0,
+                    0, 0, 0, 0,
+                ])
+                .expect("sets EXIF orientation");
+            encoder.encode_image(&raw_img).expect("encodes JPEG");
+            jpeg
+        };
+
+        // Orientation 1 (identity): original JPEG bytes pass through untouched.
+        let upright = make_exif_jpeg(1);
+        let prepared =
+            prepare_picture_bytes(upright.clone(), "image/jpeg").expect("prepares orient 1");
+        assert_eq!(prepared.jpeg, upright);
+        assert_eq!((prepared.width, prepared.height), (32, 16));
+
+        // Orientation 6 (90° CW): 32x16 -> 16x32, baked into the pixels.
+        let turned =
+            prepare_picture_bytes(make_exif_jpeg(6), "image/jpeg").expect("prepares orient 6");
+        assert_eq!((turned.width, turned.height), (16, 32));
+        let decoded = image::load_from_memory(&turned.jpeg)
+            .expect("decodes baked orient 6")
+            .to_rgb8();
+        assert_eq!(decoded.dimensions(), (16, 32));
+        assert!(decoded.get_pixel(8, 4)[0] > 180 && decoded.get_pixel(8, 4)[2] < 80);
+        assert!(decoded.get_pixel(8, 28)[2] > 180 && decoded.get_pixel(8, 28)[0] < 80);
     }
 
     #[test]

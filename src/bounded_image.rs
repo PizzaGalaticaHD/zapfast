@@ -472,6 +472,31 @@ fn decode_bounded(
     decode_into(bytes, bound, cover, texture_side, &mut Vec::new())
 }
 
+/// Decodes a picture about to leave the computer, within the photo bounds,
+/// with its EXIF orientation applied, so its size, thumbnail and pixels read
+/// upright. The orientation comes back so an unrotated JPEG can go as it is.
+pub(crate) fn decode_oriented(
+    bytes: &[u8],
+) -> Result<(image::DynamicImage, image::metadata::Orientation), String> {
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|error| error.to_string())?;
+    reader.limits(limits(PHOTO));
+    let mut decoder = reader.into_decoder().map_err(|error| error.to_string())?;
+    let orientation = decoder.orientation().map_err(|error| error.to_string())?;
+    let mut allowance = limits(PHOTO);
+    allowance
+        .reserve(decoder.total_bytes())
+        .map_err(|error| error.to_string())?;
+    decoder
+        .set_limits(allowance)
+        .map_err(|error| error.to_string())?;
+    let mut image =
+        image::DynamicImage::from_decoder(decoder).map_err(|error| error.to_string())?;
+    image.apply_orientation(orientation);
+    Ok((image, orientation))
+}
+
 /// Decodes a still raster image, rejecting one that would allocate past the
 /// bound before reserving the buffer, and scaling down one with a side past
 /// `texture_side`, as the GPU takes no texture larger than that. Mirrors
