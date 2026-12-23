@@ -1742,6 +1742,27 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
             }
             emoji_suggestions(app, ui, id);
             mention_picker(app, ui, chat, id);
+            let caption_field = review_send
+                .is_some()
+                .then(|| super::attachment_preview::caption_field(app));
+            if let Some(notice) = caption_field
+                .as_ref()
+                .and_then(|field| field.notice.as_deref())
+            {
+                ui.horizontal_wrapped(|ui| {
+                    ui.add_space(16.0);
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(notice)
+                                .font(theme::regular(12.5))
+                                .color(palette.secondary),
+                        )
+                        .selectable(false)
+                        .wrap(),
+                    );
+                });
+                ui.add_space(4.0);
+            }
             // `consume_key(NONE, Enter)` also matches Shift+Enter. Check the
             // event modifiers directly. An active suggestion list consumes
             // plain Enter first when it has a selection.
@@ -1947,7 +1968,9 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                                     .id(id)
                                     .frame(Frame::NONE.inner_margin(margin))
                                     .hint_text(
-                                        egui::RichText::new(if app.pending.is_empty() {
+                                        egui::RichText::new(if let Some(field) = &caption_field {
+                                            field.hint.clone()
+                                        } else if app.pending.is_empty() {
                                             crate::i18n::gettext(app.locale, "Type a message")
                                                 .into_owned()
                                         } else {
@@ -2055,9 +2078,14 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                                     ui.ctx().request_discard("composer height changed");
                                 }
                                 let response = output.response.response.clone().tab_stop(Stop::Composer);
-                                let label = crate::i18n::gettext(app.locale, "Message");
+                                let label = caption_field
+                                    .as_ref()
+                                    .and_then(|field| field.label.clone())
+                                    .unwrap_or_else(|| {
+                                        crate::i18n::gettext(app.locale, "Message").into_owned()
+                                    });
                 ui.ctx()
-                    .accesskit_node_builder(response.id, |node| node.set_label(label.as_ref()));
+                    .accesskit_node_builder(response.id, |node| node.set_label(label.as_str()));
                                 let keyboard_menu = response.has_focus()
                                     && ui.input_mut(|input| super::keys::take_exact(input, Modifiers::SHIFT, Key::F10));
                                 let menu_id = egui::Popup::default_response_id(&response);
@@ -2258,7 +2286,8 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                 && (!app.composer.trim().is_empty() || !app.pending.is_empty())
             {
                 let text = std::mem::take(&mut app.composer);
-                if app.pending.is_empty() {
+                // Saving an edit sends no staged files.
+                if app.pending.is_empty() || app.editing.is_some() {
                     app.actions.push(Action::SendText {
                         chat: chat.id.clone(),
                         text,

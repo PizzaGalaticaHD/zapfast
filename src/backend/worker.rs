@@ -73,8 +73,8 @@ mod wasa_recovery;
 mod write_batching;
 
 use super::{
-    Command, Event, GroupEdit, LinkStatus, MessageRemovalOutcome, Refusal, SendTurn, Unsent, Waker,
-    read_sync::ReadSync,
+    Caption, Command, Event, GroupEdit, LinkStatus, MessageRemovalOutcome, Refusal, SendTurn,
+    Unsent, Waker, read_sync::ReadSync,
 };
 use crate::app::PAGE;
 use crate::archive::Archive;
@@ -8980,8 +8980,7 @@ impl Worker {
                 paths,
                 documents,
                 view_once,
-                caption,
-                mentions,
+                captions,
                 quoting,
             } => {
                 self.send_files(
@@ -8991,8 +8990,7 @@ impl Worker {
                         documents,
                         view_once,
                     },
-                    caption,
-                    mentions,
+                    captions,
                     quoting,
                 );
             }
@@ -13327,25 +13325,25 @@ impl Worker {
         (self.send_turns.insert(chat.clone(), next), turn)
     }
 
-    /// Dispatches selected files with the first attachment carrying the caption and quote.
+    /// Dispatches selected files, each with its own caption; the first also
+    /// carries the quote.
     fn send_files(
         &mut self,
         chat: ChatId,
         paths: Vec<PathBuf>,
         options: FileSendOptions,
-        caption: Option<String>,
-        mentions: Vec<String>,
+        mut captions: Vec<Caption>,
         quoting: Option<crate::model::ReplyTarget>,
     ) {
         let FileSendOptions {
             documents,
             view_once,
         } = options;
-        let unsent = |paths, caption| Unsent::Files {
+        let unsent = |paths, captions: Vec<Caption>| Unsent::Files {
             paths,
             documents,
             view_once,
-            caption,
+            captions: captions.into_iter().map(|caption| caption.text).collect(),
         };
         if view_once
             && (documents
@@ -13357,7 +13355,7 @@ impl Worker {
             self.refuse(
                 chat,
                 quoting,
-                unsent(paths, caption),
+                unsent(paths, captions),
                 Refusal::UnsupportedViewOnce,
             );
             return;
@@ -13365,36 +13363,36 @@ impl Worker {
         let mut quote = match self.quote_target(&chat, quoting.as_ref()) {
             Ok(quote) => quote,
             Err(reason) => {
-                self.refuse(chat, quoting, unsent(paths, caption), reason);
+                self.refuse(chat, quoting, unsent(paths, captions), reason);
                 return;
             }
         };
         let Some(client) = self.connected_client() else {
-            self.refuse(chat, quoting, unsent(paths, caption), Refusal::Offline);
+            self.refuse(chat, quoting, unsent(paths, captions), Refusal::Offline);
             return;
         };
-        let mut mentions = mentions;
-        if caption
-            .as_deref()
-            .is_some_and(|text| self.wants_mention_all(&chat, text))
-        {
-            crate::mentions::push_everyone_id(&mut mentions);
+        for caption in &mut captions {
+            if caption
+                .text
+                .as_deref()
+                .is_some_and(|text| self.wants_mention_all(&chat, text))
+            {
+                crate::mentions::push_everyone_id(&mut caption.mentions);
+            }
         }
-        for (index, path) in paths.into_iter().enumerate() {
+        let mut captions = captions.into_iter();
+        for path in paths {
             let client = client.clone();
-            // Like the caption, the reply belongs to the first file.
+            // The reply belongs to the first file.
             let quote = quote.take();
             let commands = self.commands.clone();
             let chat = chat.clone();
             let dir = self.dirs.media_cache_dir();
             let me = self.me();
-            // Attach the caption to the first file.
-            let caption = if index == 0 { caption.clone() } else { None };
-            let mentions = if index == 0 {
-                mentions.clone()
-            } else {
-                Vec::new()
-            };
+            let Caption {
+                text: caption,
+                mentions,
+            } = captions.next().unwrap_or_default();
             let (previous, turn) = self.send_turn(&chat);
             let name = path
                 .file_name()
@@ -15665,6 +15663,17 @@ fn whatsapp_audio_mime(mime: &str) -> Option<&'static str> {
         "audio/ogg" => Some("audio/ogg"),
         _ => None,
     }
+}
+
+/// Whether an attached file goes as an audio message, which carries no
+/// caption.
+pub(crate) fn sends_as_audio(path: &Path) -> bool {
+    whatsapp_audio_mime(
+        &mime_guess2::from_path(path)
+            .first_or_octet_stream()
+            .to_string(),
+    )
+    .is_some()
 }
 
 /// Whether an attached video goes as a video message. Phones play only MP4
@@ -27600,8 +27609,10 @@ mod receipt_tests {
                     paths: paths.clone(),
                     documents,
                     view_once: true,
-                    caption: caption.clone(),
-                    mentions: vec![],
+                    captions: vec![Caption {
+                        text: caption.clone(),
+                        mentions: vec![],
+                    }],
                     quoting: None,
                 })
                 .await;
@@ -27613,7 +27624,7 @@ mod receipt_tests {
                 paths,
                 documents,
                 view_once: true,
-                caption,
+                captions: vec![caption],
             };
             assert!(matches!(refused.as_slice(),
                 [Event::SendRefused { unsent, reason: actual, .. }]
@@ -27674,15 +27685,17 @@ mod receipt_tests {
                     paths: vec!["/fixture/a.pdf".into(), "/fixture/b.png".into()],
                     documents: false,
                     view_once: false,
-                    caption: Some("Caption fixture".into()),
-                    mentions: Vec::new(),
+                    captions: vec![Caption {
+                        text: Some("Caption fixture".into()),
+                        mentions: Vec::new(),
+                    }],
                     quoting: quoting.clone(),
                 },
                 Unsent::Files {
                     paths: vec!["/fixture/a.pdf".into(), "/fixture/b.png".into()],
                     documents: false,
                     view_once: false,
-                    caption: Some("Caption fixture".into()),
+                    captions: vec![Some("Caption fixture".into())],
                 },
             ),
             (
@@ -27691,15 +27704,14 @@ mod receipt_tests {
                     paths: vec!["/fixture/c.png".into()],
                     documents: true,
                     view_once: false,
-                    caption: None,
-                    mentions: Vec::new(),
+                    captions: Vec::new(),
                     quoting: quoting.clone(),
                 },
                 Unsent::Files {
                     paths: vec!["/fixture/c.png".into()],
                     documents: true,
                     view_once: false,
-                    caption: None,
+                    captions: Vec::new(),
                 },
             ),
             (

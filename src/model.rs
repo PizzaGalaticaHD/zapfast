@@ -3819,6 +3819,8 @@ pub enum Action {
     SetPendingViewOnce(bool),
     /// Opens the cropper on a staged picture.
     EditPicture(crate::app::AttachmentId),
+    /// Moves the caption field to another staged attachment.
+    SelectAttachment(crate::app::AttachmentId),
     /// Keeps the crop and the turn, replacing the staged picture.
     ApplyPictureEdit,
     /// Closes the cropper, leaving the staged picture as it was.

@@ -4590,6 +4590,31 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                 });
                 app.composer = "Large synthetic pasted photo".into();
             }
+            // Several photos, each with a caption of its own, the third one
+            // being written; the second goes without one.
+            "captions" => {
+                let dir = app.dirs.media_cache_dir();
+                for photo in [stock::ENGINE, stock::LAUNCH, stock::DUSK] {
+                    app.stage(crate::app::Pending::File(stock::save_photo(&dir, photo)));
+                }
+                app.composer = "Rolling out the engine".into();
+                app.pending[2].caption = "Golden hour after the launch 🌇".into();
+                app.actions
+                    .push(crate::model::Action::SelectAttachment(app.pending[2].id));
+            }
+            // Audio is sent without a caption, and says so.
+            "captions-audio" => {
+                let dir = app.dirs.media_cache_dir();
+                app.stage(crate::app::Pending::File(stock::save_photo(
+                    &dir,
+                    stock::VENUE,
+                )));
+                app.stage(crate::app::Pending::File("/tmp/interview.mp3".into()));
+                app.composer = "Where we met".into();
+                app.pending[1].caption = "The interview".into();
+                app.actions
+                    .push(crate::model::Action::SelectAttachment(app.pending[1].id));
+            }
             "staged" => {
                 let (photo, _) = sample_files(app);
                 let side = 48usize;
@@ -11010,6 +11035,9 @@ mod tests {
             "search",
             "forward-portuguese",
             "staged",
+            "captions",
+            "captions,light",
+            "captions-audio",
             "view-once-off",
             "view-once",
             "view-once,light",
@@ -15422,7 +15450,7 @@ mod tests {
         assert_eq!(app.composer, "Look at these");
         click_review_button(&mut app, &ctx, "Discard attachments");
         assert!(app.pending.is_empty());
-        assert_eq!(app.composer, "Look at these", "Close keeps the draft");
+        assert_eq!(app.composer, "", "nothing was written before attaching");
         render(&mut app, &ctx);
         assert!(
             !app.copy_rows.lock().unwrap().is_empty(),
@@ -15454,7 +15482,6 @@ mod tests {
             ctx.enable_accesskit();
             app.attach(&ctx);
             app.open_chat = Some(SAMPLES[1].id.into());
-            apply_flags(&mut app, Some("staged"));
             app.composer = "@Jo".into();
             app.actions.push(crate::model::Action::InsertMention {
                 id: app.current_chat().unwrap().participants[0].clone(),
@@ -15464,6 +15491,9 @@ mod tests {
             });
             let quote: crate::model::ReplyTarget = "group-photo".into();
             app.reply_to = Some(quote.clone());
+            render(&mut app, &ctx);
+            app.stage(crate::app::Pending::File("/tmp/notes.pdf".into()));
+            app.stage(crate::app::Pending::File("/tmp/more.pdf".into()));
             render(&mut app, &ctx);
 
             let mentions = app.composer_mentions();
@@ -15591,6 +15621,166 @@ mod tests {
         );
         render(&mut app, &ctx);
         assert!(app.pending.is_empty(), "Enter sent the files");
+        let captions = app
+            .backend
+            .take_demo_commands()
+            .into_iter()
+            .find_map(|command| match command {
+                crate::backend::Command::SendFiles { captions, .. } => Some(captions),
+                _ => None,
+            })
+            .expect("the files went");
+        assert_eq!(captions.len(), 4);
+        assert_eq!(captions[0].text.as_deref(), Some("Look at these"));
+        assert!(captions[1..].iter().all(|caption| caption.text.is_none()));
+    }
+
+    /// The field's accessible name, as a screen reader hears it.
+    fn field_named(app: &mut App, ctx: &egui::Context, label: &str) -> bool {
+        accessible_labels(app, ctx)
+            .iter()
+            .any(|known| known == label)
+    }
+
+    /// The field shows, names and keeps the caption of the tile picked, and
+    /// Enter sends every file with its own.
+    #[test]
+    fn each_tile_has_its_own_caption_field() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        app.attach(&ctx);
+        apply_flags(&mut app, Some("captions"));
+        app.backend.record_demo_commands();
+        render(&mut app, &ctx);
+        assert_eq!(app.composer, "Golden hour after the launch 🌇");
+        assert!(field_named(
+            &mut app,
+            &ctx,
+            "Caption for attachment 3 of 3: dusk.jpg"
+        ));
+        // Captioned tiles say so.
+        let labels = accessible_labels(&mut app, &ctx);
+        for (label, captioned) in [
+            ("Attachment 1: engine.jpg", true),
+            ("Attachment 2: launch.jpg", false),
+            ("Attachment 3: dusk.jpg", true),
+        ] {
+            let with = format!("{label}, with caption");
+            let expected = if captioned { with.as_str() } else { label };
+            assert!(labels.iter().any(|known| known == expected), "{expected}");
+        }
+
+        click_review_button(&mut app, &ctx, "Attachment 2: launch.jpg");
+        assert!(app.composer.is_empty());
+        assert!(field_named(
+            &mut app,
+            &ctx,
+            "Caption for attachment 2 of 3: launch.jpg"
+        ));
+        assert!(ctx.memory(|memory| memory.has_focus(egui::Id::unique("composer-text"))));
+        frame_sized(
+            &mut app,
+            &ctx,
+            780.0,
+            vec![egui::Event::Text("Liftoff".into())],
+        );
+        click_review_button(&mut app, &ctx, "Attachment 1: engine.jpg, with caption");
+        assert_eq!(app.composer, "Rolling out the engine");
+        // Undo does not bring the other attachment's words here.
+        frame_sized(
+            &mut app,
+            &ctx,
+            780.0,
+            vec![key(egui::Key::Z, egui::Modifiers::COMMAND)],
+        );
+        assert_eq!(app.composer, "Rolling out the engine");
+
+        // Ctrl+PgDn and PgUp move between them without leaving the field.
+        let mut press = |app: &mut App, pressed: egui::Key| {
+            frame_sized(
+                app,
+                &ctx,
+                780.0,
+                vec![key(pressed, egui::Modifiers::COMMAND)],
+            );
+            render(app, &ctx);
+            assert!(ctx.memory(|memory| memory.has_focus(egui::Id::unique("composer-text"))));
+            app.composer.clone()
+        };
+        assert_eq!(press(&mut app, egui::Key::PageDown), "Liftoff");
+        assert_eq!(
+            press(&mut app, egui::Key::PageDown),
+            "Golden hour after the launch 🌇"
+        );
+        assert_eq!(
+            press(&mut app, egui::Key::PageDown),
+            "Rolling out the engine",
+            "the last one leads back to the first"
+        );
+        assert_eq!(
+            press(&mut app, egui::Key::PageUp),
+            "Golden hour after the launch 🌇"
+        );
+
+        app.backend.take_demo_commands();
+        frame_sized(
+            &mut app,
+            &ctx,
+            780.0,
+            vec![key(egui::Key::Enter, egui::Modifiers::NONE)],
+        );
+        render(&mut app, &ctx);
+        assert!(app.pending.is_empty());
+        let captions: Vec<_> = app
+            .backend
+            .take_demo_commands()
+            .into_iter()
+            .filter_map(|command| match command {
+                crate::backend::Command::SendFiles { captions, .. } => Some(captions),
+                _ => None,
+            })
+            .flatten()
+            .map(|caption| caption.text)
+            .collect();
+        assert_eq!(
+            captions,
+            [
+                Some("Rolling out the engine".to_owned()),
+                Some("Liftoff".to_owned()),
+                Some("Golden hour after the launch 🌇".to_owned()),
+            ]
+        );
+    }
+
+    /// An audio file says it goes without a caption, and keeps the text typed
+    /// for it instead of dropping it.
+    #[test]
+    fn audio_under_review_says_it_takes_no_caption() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        app.attach(&ctx);
+        apply_flags(&mut app, Some("captions-audio"));
+        app.backend.record_demo_commands();
+        render(&mut app, &ctx);
+        assert_eq!(app.composer, "The interview");
+        assert!(field_named(
+            &mut app,
+            &ctx,
+            "Audio is sent without a caption. Erase this text to send."
+        ));
+        app.backend.take_demo_commands();
+        ctx.memory_mut(|memory| memory.request_focus(egui::Id::unique("composer-text")));
+        frame_sized(
+            &mut app,
+            &ctx,
+            780.0,
+            vec![key(egui::Key::Enter, egui::Modifiers::NONE)],
+        );
+        render(&mut app, &ctx);
+        assert_eq!(app.pending.len(), 2, "nothing was sent");
+        assert_eq!(app.composer, "The interview");
     }
 
     /// Tab reaches review controls and Space activates the focused close button.
@@ -15770,8 +15960,8 @@ mod tests {
                 .take_demo_commands()
                 .iter()
                 .any(|command| matches!(command,
-            crate::backend::Command::SendFiles { view_once: true, caption: Some(caption), .. }
-                if caption == "One moment, just for you."))
+            crate::backend::Command::SendFiles { view_once: true, captions, .. }
+                if captions[0].text.as_deref() == Some("One moment, just for you.")))
         );
         assert!(app.pending.is_empty());
         assert!(!app.pending_view_once);

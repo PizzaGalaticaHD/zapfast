@@ -332,11 +332,22 @@ a tile along the bottom to review another file, or **+** to add more. The
 normal composer stays below the preview for your caption, emoji and mentions;
 Send is at the right of the file strip. Enter still follows your send-key
 setting. To reply with an attachment, start a reply and then attach the file.
-When sending several files, the caption and reply quote belong to the first
-one. Hover a tile to remove that file. Click the review area's close button or
-press Escape to remove all staged files. If emoji or mention suggestions are
-open, Escape closes those first. Press Escape again to remove the files. Any
-text, mentions and reply quote stay in the composer.
+
+When sending several files, each one has its own caption. Click a tile, or press
+`Ctrl+PgUp` or `Ctrl+PgDn` (`Command` on macOS) without leaving the field, and
+write the caption of the file shown. A tile with a caption carries a small mark.
+Text you had typed before attaching becomes the first file's caption, and a
+reply quote goes with the first file only. A file without a caption goes without
+one. Audio sent as an audio message (MP3, M4A, AAC, AMR, and OGG) has no caption
+on WhatsApp: the field says so, and ZapFast does not send while that file holds
+text. Documents take captions.
+
+Hover a tile to remove that file, along with its caption. Click the review
+area's close button or press Escape to remove all staged files. If emoji or
+mention suggestions are open, Escape closes those first. Press Escape again to
+remove the files. The composer goes back to the text it held before you
+attached, so captions written for the files are discarded. The reply quote
+stays.
 
 With exactly one supported photo (JPEG, PNG, or WebP) staged, select
 the **View once** icon (a 1 inside a dashed circle) beside the caption. It lights
@@ -362,10 +373,11 @@ videos, so a QuickTime `.mov`, WebM, MKV, or AVI file goes as a document
 instead and arrives as the original file. Audio works the same way: MP3, M4A,
 AAC, AMR, and OGG go as audio messages, other formats as documents.
 
-Staged attachments stay with their chat, along with their caption and reply,
+Staged attachments stay with their chat, along with their captions and reply,
 when you switch chats or accounts, and come back when you return. Unlike text
-drafts, they are kept only while ZapFast runs. A refused attachment send goes
-back to the chat it was meant for.
+drafts, they are kept only while ZapFast runs; only the first file's caption is
+saved as the chat's text draft. A refused attachment send goes back to the chat
+it was meant for, with each caption on its file.
 
 Pinned chats stay first. Other chats with unsent text or attachments appear
 below the pins once you leave their conversation. Opening a draft, typing,

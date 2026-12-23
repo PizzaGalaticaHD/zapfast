@@ -139,6 +139,19 @@ protocol. These notes are for coding agents and new contributors.
   `catch_up_bench::catch_up_bench` (ignored) measures a catch-up.
 - `src/model.rs` holds the app's own types. Views never touch a protobuf;
   the worker translates in `classify()` and `parse_conversation()`.
+- In the attachment review the composer holds the caption of the selected
+  staged file (`App::captioned`); the others keep theirs in `Staged`'s
+  `caption` and `mentions`. Selecting, staging, removing, saving a draft and
+  sending go through `stash_caption` and `load_caption` (nothing is stashed
+  while editing a sent message, whose text the composer holds), and a new
+  owner clears the composer's undo history. Removing a file drops its caption;
+  removing them all puts back what the composer held before attaching
+  (`before_attaching`). The chat's text draft on disk is the first file's
+  caption; the rest stays in memory (`AttachmentDraft`). `Command::SendFiles`
+  carries one `backend::Caption` per path, and a refused send puts each back on
+  its file. Audio that goes as an audio message (`sends_as_audio`) takes none:
+  the field says so and nothing is sent while it holds text. The reply quote
+  goes with the first file.
 - A motion photo is a photo plus a short clip sent as a second message in an
   `associatedChildMessage` wrapper. The clip is never a message: its bare
   video message goes to the archive's `motion_clips`, keyed by chat, photo id,

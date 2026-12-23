@@ -25,6 +25,7 @@ pub(crate) mod sticker_import;
 mod sticker_maker;
 pub(crate) mod sticker_store;
 mod worker;
+pub(crate) use worker::sends_as_audio;
 pub use worker::{PINNED_CHATS, PLUS_PINNED_CHATS, host_owned_presence};
 
 /// What a sticker made here is for.
@@ -508,7 +509,7 @@ pub enum Command {
         chat: ChatId,
         documents: bool,
     },
-    /// Sends files with the caption on the first.
+    /// Sends files in order, each with its own caption.
     SendFiles {
         chat: ChatId,
         paths: Vec<PathBuf>,
@@ -517,8 +518,9 @@ pub enum Command {
         documents: bool,
         /// Sends the one supported photo as a WhatsApp view-once message.
         view_once: bool,
-        caption: Option<String>,
-        mentions: Vec<String>,
+        /// Each file's caption, by its place in `paths`; a file past the end
+        /// has none.
+        captions: Vec<Caption>,
         /// The message the first file replies to.
         quoting: Option<crate::model::ReplyTarget>,
     },
@@ -1950,6 +1952,13 @@ pub enum Refusal {
     UnsupportedViewOnce,
 }
 
+/// One attachment's caption, in wire form, and the people it mentions.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Caption {
+    pub text: Option<String>,
+    pub mentions: Vec<String>,
+}
+
 /// The content of a refused send.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Unsent {
@@ -1965,7 +1974,8 @@ pub enum Unsent {
         paths: Vec<PathBuf>,
         documents: bool,
         view_once: bool,
-        caption: Option<String>,
+        /// Each file's caption, by its place in `paths`.
+        captions: Vec<Option<String>>,
     },
     Image {
         width: u32,

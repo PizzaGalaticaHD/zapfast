@@ -4307,6 +4307,37 @@ msgstr "Não foi possível ler esta imagem"
 msgid "A shared pack carries only pictures: its stickers go without their sounds"
 msgstr "Um pacote compartilhado leva só as imagens: as figurinhas vão sem os sons"
 
+#: src/ui/attachment_preview.rs
+#, rust-format
+msgid "Caption for attachment {number} of {total}"
+msgstr "Legenda do anexo {number} de {total}"
+
+#: src/ui/attachment_preview.rs
+msgid "Audio is sent without a caption"
+msgstr "O áudio é enviado sem legenda"
+
+#: src/ui/attachment_preview.rs
+#, rust-format
+msgid "Add a caption to attachment {number} of {total}"
+msgstr "Adicione uma legenda ao anexo {number} de {total}"
+
+#: src/ui/attachment_preview.rs
+msgid "Audio is sent without a caption. Erase this text to send."
+msgstr "O áudio é enviado sem legenda. Apague este texto para enviar."
+
+#: src/ui/attachment_preview.rs
+#, rust-format
+msgid "{}, with caption"
+msgstr "{}, com legenda"
+
+#: src/app.rs
+msgid "Not sent: audio goes without a caption. Erase the audio’s text and send again."
+msgstr "Não enviado: áudio vai sem legenda. Apague o texto do áudio e envie de novo."
+
+#: src/ui/keys.rs
+msgid "Previous / next attachment, when sending several"
+msgstr "Anexo anterior / próximo, ao enviar vários"
+
 #~ msgid "Back to the chats"
 #~ msgstr "Voltar para as conversas"
 
