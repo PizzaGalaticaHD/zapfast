@@ -567,7 +567,10 @@ mod tests {
         let _clock = at(NOW, "<-03>3");
         for preset in Preset::ALL {
             let at = preset.at(NOW).unwrap();
-            assert!(at >= NOW + MIN_AHEAD && at <= NOW + MAX_AHEAD, "{preset:?}");
+            assert!(
+                (NOW + MIN_AHEAD..=NOW + MAX_AHEAD).contains(&at),
+                "{preset:?}"
+            );
         }
         assert_eq!(
             crate::util::clock(Preset::Evening.at(NOW).unwrap()),
