@@ -1068,8 +1068,10 @@ fn desktop_save_sample(app: &mut App) {
     for (index, name) in DESKTOP_DOCUMENTS.iter().enumerate() {
         let mut row = last.clone();
         row.id = format!("ada-desktop-{index}");
-        row.from_me = false;
-        row.sender = id.into();
+        // The saved one is ours, so both bubbles show the button.
+        row.from_me = index == 0;
+        row.sender = if row.from_me { ME.into() } else { id.into() };
+        row.status = Delivery::Read;
         row.quoted = None;
         row.reactions.clear();
         row.mentions.clear();
