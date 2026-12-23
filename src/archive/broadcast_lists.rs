@@ -241,8 +241,8 @@ impl Archive {
             // A person's messages in the chat with them are filed under that
             // chat's id, as they arrive.
             transaction.execute(
-                "INSERT INTO messages (chat, id, sender, sender_name, from_me, timestamp, content, status, quoted, reactions, edited, raw, thumbnail, mentions, forwarded, delivered_at, read_at, history_order, broadcast_list)
-                 SELECT ?2, id, ?2, sender_name, from_me, timestamp, content, status, quoted, reactions, edited, raw, thumbnail, mentions, forwarded, delivered_at, read_at, history_order, ?1
+                "INSERT INTO messages (chat, id, sender, sender_name, from_me, timestamp, content, status, quoted, reactions, edited, raw, edited_raw, thumbnail, mentions, forwarded, delivered_at, read_at, history_order, broadcast_list)
+                 SELECT ?2, id, ?2, sender_name, from_me, timestamp, content, status, quoted, reactions, edited, raw, edited_raw, thumbnail, mentions, forwarded, delivered_at, read_at, history_order, ?1
                  FROM messages WHERE chat = ?1 AND id IN (SELECT value FROM json_each(?3))
                  ON CONFLICT(chat, id) DO UPDATE SET
                     content = CASE WHEN excluded.edited > messages.edited THEN excluded.content ELSE messages.content END,
@@ -252,6 +252,8 @@ impl Archive {
                     reactions = CASE WHEN messages.reactions = '[]' THEN excluded.reactions ELSE messages.reactions END,
                     edited = MAX(messages.edited, excluded.edited),
                     raw = COALESCE(messages.raw, excluded.raw),
+                    edited_raw = CASE WHEN excluded.edited > messages.edited THEN excluded.edited_raw
+                        ELSE messages.edited_raw END,
                     thumbnail = COALESCE(messages.thumbnail, excluded.thumbnail),
                     mentions = CASE WHEN excluded.edited > messages.edited OR messages.mentions = '[]'
                         THEN excluded.mentions ELSE messages.mentions END,

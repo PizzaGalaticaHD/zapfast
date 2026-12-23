@@ -4307,6 +4307,46 @@ msgstr "Não foi possível ler esta imagem"
 msgid "A shared pack carries only pictures: its stickers go without their sounds"
 msgstr "Um pacote compartilhado leva só as imagens: as figurinhas vão sem os sons"
 
+#: src/ui/conversation.rs
+msgid "Copy diagnostics"
+msgstr "Copiar diagnóstico"
+
+#: src/ui/conversation.rs
+msgid "Copies the message type, the ZapFast version and the time. No text, names or numbers."
+msgstr "Copia o tipo da mensagem, a versão do ZapFast e o horário. Sem texto, nomes nem números."
+
+#: src/model.rs
+msgid "Meta AI reply"
+msgstr "resposta da Meta AI"
+
+#: src/ui/conversation/reply_blocks.rs
+msgid "Opens in your browser"
+msgstr "Abre no navegador"
+
+#: src/ui/conversation/reply_blocks.rs
+msgid "WhatsApp sent no way to download it here. Open it on your phone."
+msgstr "O WhatsApp não enviou como baixar aqui. Abra no celular."
+
+#: src/ui/conversation/reply_blocks.rs
+msgid "Write this in the message box"
+msgstr "Escrever isto na caixa de mensagem"
+
+#: src/ui/conversation/reply_blocks.rs
+msgid "Sources"
+msgstr "Fontes"
+
+#: src/ui/conversation/reply_blocks.rs
+msgid "Suggestions"
+msgstr "Sugestões"
+
+#: src/ui/conversation/reply_blocks.rs
+msgid "This part can only be seen on your phone."
+msgstr "Esta parte só pode ser vista no seu celular."
+
+#: src/ui/conversation/reply_blocks.rs
+msgid "This reply was edited, and this may be an earlier version of it."
+msgstr "Esta resposta foi editada, e esta pode ser uma versão anterior."
+
 #~ msgid "Back to the chats"
 #~ msgstr "Voltar para as conversas"
 

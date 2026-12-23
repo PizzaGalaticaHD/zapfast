@@ -23,6 +23,8 @@ use crate::wallpaper;
 use super::focus::{self, Stop, TabStop};
 use super::widgets;
 
+mod reply_blocks;
+
 /// Group-message avatar size.
 const SENDER_AVATAR: f32 = 28.0;
 const BODY_SIZE: f32 = widgets::MESSAGE_TEXT_SIZE;
@@ -3008,7 +3010,12 @@ fn estimated_height(message: &Message, width: f32, new_day: bool, notices: usize
         Content::Text { text, preview } => {
             text_rows(text) * 19.0 + if preview.is_some() { 60.0 } else { 0.0 }
         }
-        Content::Interactive { text, .. } => text_rows(text) * 19.0 + 60.0,
+        Content::Interactive { text, card } => {
+            let blocks = card
+                .as_ref()
+                .map_or(0, |card| card.reply.len() + 8 * card.carousel.len());
+            text_rows(text) * 19.0 + 60.0 + 24.0 * blocks as f32
+        }
         Content::Image { caption, .. } | Content::Video { caption, .. } => {
             200.0 + caption_rows(caption)
         }
@@ -5295,7 +5302,7 @@ fn bubble(
         ..*view
     };
     let with_avatar = !own && shows_sender_pictures(view.chat);
-    let carousel = matches!(&message.content, Content::Interactive { card: Some(card), .. } if !card.carousel.is_empty());
+    let carousel = matches!(&message.content, Content::Interactive { card: Some(card), .. } if card.is_carousel());
     let share = if carousel {
         0.95
     } else if view.palette.bubbles == theme::BubbleStyle::Messages {
@@ -5622,6 +5629,10 @@ fn message_copy_row(
         } if card.image.is_some() || card.carousel.iter().any(|card| card.image.is_some()) => {
             Some("[photo]".to_owned())
         }
+        Content::Interactive { .. } => message
+            .content
+            .document_name()
+            .map(|name| format!("[document: {name}]")),
         _ => None,
     };
     let reactions = if message.reactions.is_empty() {
@@ -5944,7 +5955,7 @@ fn bubbleless(palette: &Palette, message: &Message) -> bool {
     matches!(
         &message.content,
         Content::Sticker { .. } | Content::Video { note: true, .. }
-    ) || matches!(&message.content, Content::Interactive { card: Some(card), .. } if !card.carousel.is_empty())
+    ) || matches!(&message.content, Content::Interactive { card: Some(card), .. } if card.is_carousel())
         || bare_picture(palette, message)
 }
 
@@ -6005,6 +6016,9 @@ fn opens_with_box(message: &Message) -> bool {
         || match &message.content {
             Content::Text { preview, .. } => preview.is_some(),
             Content::Document { .. } => true,
+            Content::Interactive {
+                card: Some(card), ..
+            } => card.document.is_some(),
             Content::Video { note, .. } => !note && message.thumbnail.is_none(),
             _ => false,
         }
@@ -6603,7 +6617,7 @@ fn settled_width(ui: &egui::Ui, view: &View<'_>, message: &Message, cap: f32) ->
     if let Content::Interactive {
         card: Some(card), ..
     } = &message.content
-        && !card.carousel.is_empty()
+        && card.is_carousel()
     {
         // Keep short carousels, their heading and their timestamp together.
         // Wider strips still occupy the cap and scroll horizontally.
@@ -8588,6 +8602,7 @@ fn inner_entries(view: &View<'_>, message: &Message) -> Vec<InnerEntry> {
         card: Some(card), ..
     } = &message.content
     {
+        reply_blocks::entries(view, card, &mut entries);
         button_entries(view, message, card, None, &mut entries);
         // One group per carousel card, each acting on its own card row as the
         // card's buttons do.
@@ -8595,6 +8610,15 @@ fn inner_entries(view: &View<'_>, message: &Message) -> Vec<InnerEntry> {
             let row = carousel_row(message, index, child);
             button_entries(view, &row, child, Some(index), &mut entries);
         }
+    }
+    if diagnosable(&message.content) {
+        entries.push(InnerEntry {
+            label: crate::i18n::gettext(view.locale, "Copy diagnostics").into_owned(),
+            icon: Icon::Copy,
+            action: Some(copy_diagnostics(message)),
+            enabled: true,
+            hint: None,
+        });
     }
     if let Some(quoted) = &message.quoted {
         entries.push(InnerEntry {
@@ -8619,6 +8643,69 @@ fn inner_entries(view: &View<'_>, message: &Message) -> Vec<InnerEntry> {
         });
     }
     entries
+}
+
+/// Whether a bug report about `content` needs what only the worker knows: it
+/// shows as unsupported, or a part of it does.
+fn diagnosable(content: &Content) -> bool {
+    match content {
+        Content::Unsupported { .. } => true,
+        Content::PhoneOnly {
+            view_once,
+            live_location,
+            once,
+        } => !view_once && !live_location && once.is_none(),
+        Content::Interactive {
+            card: Some(card), ..
+        } => card.reply.contains(&crate::model::ReplyBlock::Unavailable),
+        _ => false,
+    }
+}
+
+fn copy_diagnostics(message: &Message) -> Action {
+    Action::CopyDiagnostics {
+        chat: message.chat.clone(),
+        message: message.id.clone(),
+    }
+}
+
+/// The link under a message ZapFast cannot show.
+fn diagnostics_link(
+    ui: &mut egui::Ui,
+    view: &View<'_>,
+    message: &Message,
+    actions: &mut Vec<Action>,
+) {
+    if !diagnosable(&message.content) {
+        return;
+    }
+    let label = crate::i18n::gettext(view.locale, "Copy diagnostics");
+    let galley = ui.painter().layout_no_wrap(
+        label.clone().into_owned(),
+        theme::regular(12.5),
+        view.palette.link,
+    );
+    let (_, rect) = ui.allocate_space(galley.size() + vec2(0.0, 4.0));
+    let id = bubble_id(&message.chat, &message.id).with("copy-diagnostics");
+    let response = ui.interact(rect, id, Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.as_ref()));
+    theme::reveal_focus(&response);
+    ui.ctx().data_mut(|data| data.insert_temp(id, rect));
+    if ui.is_rect_visible(rect) {
+        ui.painter()
+            .galley(rect.min + vec2(0.0, 2.0), galley, view.palette.link);
+        theme::focus_outline(ui, id, rect, 3.0);
+    }
+    if response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(crate::i18n::gettext(
+            view.locale,
+            "Copies the message type, the ZapFast version and the time. No text, names or numbers.",
+        ))
+        .clicked()
+    {
+        actions.push(copy_diagnostics(message));
+    }
 }
 
 /// Where a message menu's popup records whether the keys opened it.
@@ -9031,9 +9118,11 @@ fn content(
     // Add non-text messages to cross-message transcript copies.
     let has_body = match &message.content {
         Content::Text { .. } => true,
-        // Image-only cards and carousels without a body draw no text.
+        // Attachment-only cards and carousels without a body draw no text.
         Content::Interactive { card, .. } => card.as_ref().is_none_or(|card| {
-            !card.body.is_empty() || (card.image.is_none() && card.carousel.is_empty())
+            !card.body.is_empty()
+                || card.is_reply()
+                || (card.image.is_none() && card.document.is_none() && card.carousel.is_empty())
         }),
         Content::Image { caption, .. }
         | Content::Video { caption, .. }
@@ -9052,6 +9141,10 @@ fn content(
                 let span = message.quoted.is_some().then_some(width);
                 return rich_body(ui, view, message, text, width, Some(reserve), span, actions);
             };
+            if card.is_reply() {
+                reply_blocks::draw(ui, view, message, card, width, actions);
+                return None;
+            }
             if !card.carousel.is_empty() {
                 carousel(ui, view, message, card, width, actions);
                 return None;
@@ -9062,6 +9155,24 @@ fn content(
                 if card.body.is_empty() {
                     return None;
                 }
+            }
+            if let Some(document) = &card.document
+                && card.image.is_none()
+            {
+                document_row(
+                    ui,
+                    view,
+                    message,
+                    &document.media,
+                    &document.file_name,
+                    document.pages,
+                    width,
+                    actions,
+                );
+                if card.body.is_empty() {
+                    return None;
+                }
+                ui.add_space(4.0);
             }
             let fallback = crate::i18n::gettext(view.locale, "Interactive message");
             let body = if card.body.is_empty() {
@@ -9178,20 +9289,7 @@ fn content(
             caption,
             pages,
         } => {
-            let mut detail = Vec::new();
-            detail.extend(page_count(view.locale, *pages));
-            detail.push(crate::util::bytes(media.size));
-            attachment(
-                ui,
-                view,
-                message,
-                media,
-                Icon::FileText,
-                file_name,
-                &detail.join(" · "),
-                width,
-                actions,
-            );
+            document_row(ui, view, message, media, file_name, *pages, width, actions);
             caption.as_ref().and_then(|caption| {
                 rich_body(
                     ui,
@@ -9538,6 +9636,7 @@ fn content(
                     theme::text(ui, text, theme::regular(13.5), palette.secondary);
                 },
             );
+            diagnostics_link(ui, view, message, actions);
             None
         }
         Content::Unsupported { what } => {
@@ -9557,6 +9656,7 @@ fn content(
                     );
                 },
             );
+            diagnostics_link(ui, view, message, actions);
             None
         }
         Content::DisappearingTimer { .. } => {
@@ -10820,6 +10920,33 @@ pub(super) fn page_count(locale: crate::i18n::Locale, pages: Option<u32>) -> Opt
         crate::i18n::ngettext(locale, "{} page", "{} pages", pages)
             .replace("{}", &pages.to_string())
     })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn document_row(
+    ui: &mut egui::Ui,
+    view: &View<'_>,
+    message: &Message,
+    media: &Media,
+    file_name: &str,
+    pages: Option<u32>,
+    width: f32,
+    actions: &mut Vec<Action>,
+) {
+    let mut detail = Vec::new();
+    detail.extend(page_count(view.locale, pages));
+    detail.push(crate::util::bytes(media.size));
+    attachment(
+        ui,
+        view,
+        message,
+        media,
+        Icon::FileText,
+        file_name,
+        &detail.join(" · "),
+        width,
+        actions,
+    );
 }
 
 /// Link preview with image, title, and description.
@@ -12946,9 +13073,12 @@ fn selection_bar(app: &mut App, ui: &mut egui::Ui, chat: &str, selected: &[Strin
 /// a crafted name cannot point the dialog somewhere else, and invisible
 /// controls so it cannot disguise its extension.
 fn attachment_name(content: &Content, path: &Path) -> String {
-    let name = match content {
-        Content::Document { file_name, .. } if !file_name.trim().is_empty() => file_name.clone(),
-        _ => path
+    let name = match content
+        .document_name()
+        .filter(|name| !name.trim().is_empty())
+    {
+        Some(file_name) => file_name.to_owned(),
+        None => path
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_else(|| "attachment".to_owned()),
@@ -13386,6 +13516,292 @@ END:VCARD"
             "invoice_fdp.scr"
         );
         assert_eq!(attachment_name(&document("  "), cached), "abc123.pdf");
+    }
+
+    /// Draws one bubble with the pointer pressed and released at `click`.
+    fn drawn_bubble(
+        ctx: &egui::Context,
+        row: &Message,
+        click: Option<egui::Pos2>,
+    ) -> (Vec<Action>, Vec<String>) {
+        fn texts(shape: &egui::Shape, out: &mut Vec<String>) {
+            match shape {
+                egui::Shape::Text(label) => out.push(label.galley.text().to_owned()),
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| texts(shape, out)),
+                _ => {}
+            }
+        }
+        let press = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let frames = match click {
+            Some(pos) => vec![
+                vec![egui::Event::PointerMoved(pos), press(pos, true)],
+                vec![press(pos, false)],
+            ],
+            None => vec![Vec::new(), Vec::new()],
+        };
+        let mut actions = Vec::new();
+        let mut drawn = Vec::new();
+        for events in frames {
+            drawn.clear();
+            with_still_view(|view| {
+                let mut output = ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            vec2(700.0, 900.0),
+                        )),
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| {
+                        bubble(
+                            ui,
+                            view,
+                            row,
+                            None,
+                            RunPlace {
+                                show_sender: false,
+                                show_avatar: false,
+                                tailed: false,
+                            },
+                            &mut actions,
+                        );
+                    },
+                );
+                output.textures_delta.clear();
+                for shape in &output.shapes {
+                    texts(&shape.shape, &mut drawn);
+                }
+            });
+        }
+        // Pointing at a message says so, whatever is clicked on it.
+        actions.retain(|action| !matches!(action, Action::PointMessage(_)));
+        (actions, drawn)
+    }
+
+    #[test]
+    fn a_reply_draws_its_parts_and_acts_only_on_a_click() {
+        use crate::model::{ReplyBlock, ReplyLink};
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        let mut row = message(Content::Interactive {
+            text: "Answer".into(),
+            card: Some(Box::new(crate::model::InteractiveCard {
+                reply: vec![
+                    ReplyBlock::Outdated,
+                    ReplyBlock::Text {
+                        text: "Answer".into(),
+                    },
+                    ReplyBlock::Table {
+                        title: Some("Prices".into()),
+                        header: true,
+                        rows: vec![vec!["Item".into(), "Cost".into()], vec!["Rope".into()]],
+                    },
+                    ReplyBlock::File {
+                        name: "notes.docx".into(),
+                        url: None,
+                    },
+                    ReplyBlock::Links {
+                        sources: true,
+                        links: vec![ReplyLink {
+                            title: "Fixture".into(),
+                            url: "https://example.com/a".into(),
+                        }],
+                    },
+                    ReplyBlock::Options {
+                        options: vec!["And then?".into()],
+                    },
+                    ReplyBlock::Unavailable,
+                ],
+                ..Default::default()
+            })),
+        });
+        row.chat = "1@s.whatsapp.net".into();
+        let (actions, drawn) = drawn_bubble(&ctx, &row, None);
+        for text in [
+            "This reply was edited, and this may be an earlier version of it.",
+            "Answer",
+            "Prices",
+            "Item",
+            "Rope",
+            "notes.docx",
+            "WhatsApp sent no way to download it here. Open it on your phone.",
+            "[1] Fixture",
+            "And then?",
+            "This part can only be seen on your phone.",
+        ] {
+            assert!(drawn.iter().any(|found| found == text), "{text}: {drawn:?}");
+        }
+        assert!(actions.is_empty(), "{actions:?}");
+        let click = |block: usize| {
+            let id = bubble_id(&row.chat, &row.id).with(("reply-block", block, 0usize));
+            let rect = ctx.data(|data| data.get_temp::<Rect>(id)).unwrap();
+            drawn_bubble(&ctx, &row, Some(rect.center())).0
+        };
+        // A click with nothing to download only returns to the message box, as
+        // one anywhere else on the bubble does.
+        let on_file = click(3);
+        assert!(
+            on_file
+                .iter()
+                .all(|action| matches!(action, Action::FocusComposer)),
+            "{on_file:?}"
+        );
+        assert!(matches!(&click(4)[..], [Action::OpenUrl(url)] if url == "https://example.com/a"));
+        // A suggestion is written in the message box, never sent.
+        assert!(matches!(
+            &click(5)[..],
+            [Action::PrefillComposer { chat, text }] if chat == &row.chat && text == "And then?"
+        ));
+        with_still_view(|view| {
+            let labels: Vec<String> = inner_entries(view, &row)
+                .into_iter()
+                .map(|entry| entry.label)
+                .collect();
+            for label in ["[1] Fixture", "And then?", "Copy diagnostics"] {
+                assert!(labels.iter().any(|found| found == label), "{labels:?}");
+            }
+        });
+    }
+
+    #[test]
+    fn an_unsupported_message_copies_diagnostics_on_one_click() {
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        let mut row = message(Content::Unsupported {
+            what: "Meta AI reply".into(),
+        });
+        row.chat = "1@s.whatsapp.net".into();
+        let (actions, drawn) = drawn_bubble(&ctx, &row, None);
+        assert!(actions.is_empty());
+        assert!(drawn.iter().any(|text| text == "Copy diagnostics"));
+        let id = bubble_id(&row.chat, &row.id).with("copy-diagnostics");
+        let rect = ctx.data(|data| data.get_temp::<Rect>(id)).unwrap();
+        let (actions, _) = drawn_bubble(&ctx, &row, Some(rect.center()));
+        assert!(
+            matches!(&actions[..], [Action::CopyDiagnostics { chat, message }]
+                if chat == &row.chat && message == &row.id),
+            "{actions:?}"
+        );
+        // Final placeholders have nothing to report.
+        assert!(!diagnosable(&Content::PhoneOnly {
+            view_once: true,
+            live_location: false,
+            once: None,
+        }));
+    }
+
+    #[test]
+    fn interactive_document_draws_the_filename_and_uses_download_and_open_actions() {
+        fn drawn(shape: &egui::Shape, text: &str) -> bool {
+            match shape {
+                egui::Shape::Text(label) => label.galley.text() == text,
+                egui::Shape::Vec(shapes) => shapes.iter().any(|shape| drawn(shape, text)),
+                _ => false,
+            }
+        }
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        let mut row = message(Content::Interactive {
+            text: "Body\n\n• Reply".into(),
+            card: Some(Box::new(crate::model::InteractiveCard {
+                body: "Body".into(),
+                buttons: vec![crate::model::InteractiveButton {
+                    label: "Reply".into(),
+                    url: None,
+                    action: crate::model::InteractiveAction::Reply,
+                }],
+                document: Some(crate::model::InteractiveDocument {
+                    media: Media {
+                        mime: "application/pdf".into(),
+                        ..media(None, None)
+                    },
+                    file_name: "Invoice.pdf".into(),
+                    pages: Some(3),
+                }),
+                ..Default::default()
+            })),
+        });
+        row.chat = "1@s.whatsapp.net".into();
+        let run = |row: &Message, events: Vec<egui::Event>| {
+            let mut actions = Vec::new();
+            let mut shapes = Vec::new();
+            with_still_view(|view| {
+                let view = View {
+                    auto_download: false,
+                    ..*view
+                };
+                let mut output = ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            vec2(600.0, 500.0),
+                        )),
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| {
+                        bubble(
+                            ui,
+                            &view,
+                            row,
+                            None,
+                            RunPlace {
+                                show_sender: false,
+                                show_avatar: false,
+                                tailed: false,
+                            },
+                            &mut actions,
+                        );
+                    },
+                );
+                output.textures_delta.clear();
+                shapes = output.shapes;
+            });
+            (actions, shapes)
+        };
+        let (_, shapes) = run(&row, Vec::new());
+        for text in ["Invoice.pdf", "3 pages · 1 B", "Body", "Reply"] {
+            assert!(
+                shapes.iter().any(|shape| drawn(&shape.shape, text)),
+                "{text}"
+            );
+        }
+        run(&row, Vec::new());
+        let id = bubble_id(&row.chat, &row.id);
+        let rect = ctx
+            .data(|data| data.get_temp::<Rect>(id.with("card")))
+            .unwrap();
+        assert!(
+            ctx.data(|data| data.get_temp::<Rect>(id.with(("interactive-button", 0usize))))
+                .is_some()
+        );
+        let press = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let pos = rect.center();
+        run(&row, vec![egui::Event::PointerMoved(pos), press(pos, true)]);
+        let actions = run(&row, vec![press(pos, false)]).0;
+        assert!(actions.iter().any(|action| matches!(action, Action::Download { manual: true, card: None, chat, message } if chat == &row.chat && message == &row.id)), "{actions:?}");
+        let path = PathBuf::from("/synthetic/invoice.pdf");
+        row.content.media_mut().unwrap().path = Some(path.clone());
+        run(&row, vec![egui::Event::PointerMoved(pos), press(pos, true)]);
+        let actions = run(&row, vec![press(pos, false)]).0;
+        assert!(
+            actions
+                .iter()
+                .any(|action| matches!(action, Action::OpenFile(opened) if opened == &path)),
+            "{actions:?}"
+        );
+        assert_eq!(attachment_name(&row.content, &path), "Invoice.pdf");
     }
 
     /// Builds synthetic attachment metadata for media-state and album regression tests.
@@ -14553,25 +14969,31 @@ END:VCARD"
                     body: String::new(),
                     buttons: Vec::new(),
                     image: None,
+                    document: None,
                     needs_phone: false,
                     carousel: vec![
                         crate::model::InteractiveCard {
                             body: card_text.into(),
                             buttons: Vec::new(),
                             image: None,
+                            document: None,
                             needs_phone: false,
                             carousel: Vec::new(),
                             thumbnail: None,
+                            reply: Vec::new(),
                         },
                         crate::model::InteractiveCard {
                             body: clipped_text.into(),
                             buttons: Vec::new(),
                             image: None,
+                            document: None,
                             needs_phone: false,
                             carousel: Vec::new(),
                             thumbnail: None,
+                            reply: Vec::new(),
                         },
                     ],
+                    reply: Vec::new(),
                     thumbnail: None,
                 })),
             })

@@ -364,6 +364,9 @@ const MIGRATIONS: &[(&str, &str, &str)] = &[
     ("statuses", "download_failed", "INTEGER NOT NULL DEFAULT 0"),
     // The broadcast list a received message came through, for its receipts.
     ("messages", "broadcast_list", "TEXT"),
+    // The payload an edit replaced an assistant reply with; `raw` stays the
+    // original message.
+    ("messages", "edited_raw", "BLOB"),
     // WhatsApp Community hierarchy metadata on group chats.
     ("chats", "parent_group_jid", "TEXT"),
     ("chats", "is_parent_group", "INTEGER NOT NULL DEFAULT 0"),
@@ -502,6 +505,7 @@ const SEARCHED_TEXT: &str = "search_key(
     coalesce(json_extract(content, '$.text'), '') || char(10) ||
     coalesce(json_extract(content, '$.caption'), '') || char(10) ||
     coalesce(json_extract(content, '$.file_name'), '') || char(10) ||
+    coalesce(json_extract(content, '$.card.document.file_name'), '') || char(10) ||
     coalesce(json_extract(content, '$.question'), '') || char(10) ||
     coalesce(json_extract(content, '$.display_name'), '') || char(10) ||
     coalesce(json_extract(content, '$.name'), '')
@@ -510,6 +514,15 @@ const SEARCHED_TEXT: &str = "search_key(
 /// The SQL function that folds text as [`crate::util::search_key`] does, so
 /// "voce" finds "Você" in the archive as it does in the chat list.
 const SEARCH_KEY: &str = "search_key";
+
+/// An assistant reply's stored payload, from [`Archive::bot_reply_payloads`].
+pub struct ReplyPayload {
+    pub chat: String,
+    pub id: String,
+    pub raw: Vec<u8>,
+    /// Edited while only its first version was kept.
+    pub uncertain: bool,
+}
 
 /// Lets the archive's SQL call [`SEARCH_KEY`].
 fn register_search_key(connection: &Connection) -> Result<()> {
@@ -1569,7 +1582,8 @@ impl Archive {
     pub fn media_paths(&self) -> Result<Vec<(String, String, std::path::PathBuf)>> {
         let mut statement = self.connection.prepare(
             "SELECT chat, id, coalesce(json_extract(content, '$.media.path'),
-                 json_extract(content, '$.card.image.path')) AS path
+                 json_extract(content, '$.card.image.path'),
+                 json_extract(content, '$.card.document.media.path')) AS path
              FROM messages WHERE path IS NOT NULL",
         )?;
         let rows = statement.query_map([], |row| {
@@ -1705,8 +1719,8 @@ impl Archive {
         )?;
         let copies = self.duplicate_copies(&lid_chat, &phone_chat)?;
         transaction.execute(
-            "INSERT INTO messages (chat, id, sender, sender_name, from_me, timestamp, content, status, quoted, reactions, edited, raw, thumbnail, mentions, forwarded, delivered_at, read_at, history_order, broadcast_list)
-             SELECT ?2, id, sender, sender_name, from_me, timestamp, content, status, quoted, reactions, edited, raw, thumbnail, mentions, forwarded, delivered_at, read_at, history_order, broadcast_list
+            "INSERT INTO messages (chat, id, sender, sender_name, from_me, timestamp, content, status, quoted, reactions, edited, raw, edited_raw, thumbnail, mentions, forwarded, delivered_at, read_at, history_order, broadcast_list)
+             SELECT ?2, id, sender, sender_name, from_me, timestamp, content, status, quoted, reactions, edited, raw, edited_raw, thumbnail, mentions, forwarded, delivered_at, read_at, history_order, broadcast_list
              FROM messages WHERE chat = ?1 AND timestamp > COALESCE(
                 (SELECT through FROM chat_removals WHERE chat = ?2), -1)
              ON CONFLICT(chat, id) DO UPDATE SET
@@ -1717,6 +1731,8 @@ impl Archive {
                 reactions = CASE WHEN messages.reactions = '[]' THEN excluded.reactions ELSE messages.reactions END,
                 edited = MAX(messages.edited, excluded.edited),
                 raw = COALESCE(messages.raw, excluded.raw),
+                edited_raw = CASE WHEN excluded.edited > messages.edited THEN excluded.edited_raw
+                    ELSE messages.edited_raw END,
                 thumbnail = COALESCE(messages.thumbnail, excluded.thumbnail),
                 mentions = CASE WHEN excluded.edited > messages.edited OR messages.mentions = '[]'
                     THEN excluded.mentions ELSE messages.mentions END,
@@ -1948,7 +1964,8 @@ impl Archive {
         if let Some(real) = real {
             self.connection.execute(
                 "UPDATE messages SET raw = COALESCE(
-                    (SELECT raw FROM messages WHERE chat = ?3 AND id = ?2), raw)
+                    (SELECT raw FROM messages WHERE chat = ?3 AND id = ?2), raw),
+                    edited_raw = (SELECT edited_raw FROM messages WHERE chat = ?3 AND id = ?2)
                  WHERE chat = ?1 AND id = ?2",
                 params![chat, id, real.chat],
             )?;
@@ -2063,6 +2080,8 @@ impl Archive {
                 END,
                 edited = excluded.edited,
                 raw = COALESCE(excluded.raw, raw),
+                -- A new message replaces what an edit had put there.
+                edited_raw = CASE WHEN excluded.raw IS NULL THEN edited_raw ELSE NULL END,
                 thumbnail = COALESCE(excluded.thumbnail, thumbnail),
                 mentions = excluded.mentions,
                 forwarded = excluded.forwarded,
@@ -2471,16 +2490,56 @@ impl Archive {
         rows.collect()
     }
 
-    /// Unedited Meta AI / `@bot` replies filed as unsupported that still carry
-    /// their original protobuf bytes for recovery.
-    pub fn bot_reply_placeholders(&self) -> Result<Vec<(String, String, Vec<u8>)>> {
+    /// Assistant replies whose stored payload may be decoded again. An edited
+    /// row is read from the payload its edit kept, or, where it shows only a
+    /// placeholder, from the one version there is, which is then `uncertain`.
+    ///
+    /// The filter looks for the wire tag of `richResponseMessage` (field 97),
+    /// so callers must still decode a row to know what it is.
+    pub fn bot_reply_payloads(&self) -> Result<Vec<ReplyPayload>> {
         let mut statement = self.connection.prepare(
-            "SELECT chat, id, raw FROM messages WHERE raw IS NOT NULL AND edited = 0 AND json_valid(content)
-             AND json_extract(content, '$.kind') = 'unsupported'
-             AND json_extract(content, '$.what') = 'Meta AI reply'",
+            "SELECT chat, id, COALESCE(edited_raw, raw), edited = 1 AND edited_raw IS NULL
+             FROM messages
+             WHERE instr(COALESCE(edited_raw, raw), x'8A06') > 0 AND json_valid(content)
+               AND ((edited = 0 OR edited_raw IS NOT NULL)
+                    AND json_extract(content, '$.kind') IN ('text', 'interactive', 'unsupported')
+                 OR json_extract(content, '$.kind') = 'unsupported'
+                    AND json_extract(content, '$.what') = 'Meta AI reply')",
         )?;
-        let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+        let rows = statement.query_map([], |row| {
+            Ok(ReplyPayload {
+                chat: row.get(0)?,
+                id: row.get(1)?,
+                raw: row.get(2)?,
+                uncertain: row.get(3)?,
+            })
+        })?;
         rows.collect()
+    }
+
+    /// Keeps the payload of an edited assistant reply beside the original
+    /// message, whose secret and keys other features still need. `None`
+    /// forgets one kept for an earlier edit.
+    pub fn set_edited_raw(&self, chat: &str, id: &str, raw: Option<&[u8]>) -> Result<()> {
+        self.connection.execute(
+            "UPDATE messages SET edited_raw = ?3 WHERE chat = ?1 AND id = ?2
+               AND (edited_raw IS NOT NULL OR ?3 IS NOT NULL)",
+            params![chat, id, raw],
+        )?;
+        Ok(())
+    }
+
+    /// The protobuf a message's current content was read from: an edited
+    /// assistant reply's own, or the message as it first came.
+    pub fn current_raw(&self, chat: &str, id: &str) -> Result<Option<Vec<u8>>> {
+        self.connection
+            .query_row(
+                "SELECT COALESCE(edited_raw, raw) FROM messages WHERE chat = ?1 AND id = ?2",
+                params![chat, id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map(Option::flatten)
     }
 
     /// Replaces protobuf-derived fields. Callers must retain local media paths.
@@ -2917,8 +2976,8 @@ impl Archive {
     }
 
     /// Whether a message other than `id` in the JSON list `chats` points at
-    /// `file`, as an attachment, a card or carousel picture, a motion clip or
-    /// a sticker's sound.
+    /// `file`, as an attachment, a card picture or document, a carousel
+    /// picture, a motion clip or a sticker's sound.
     fn file_used_outside(&self, chats: &str, id: &str, file: &Path) -> Result<bool> {
         self.connection
             .prepare_cached(
@@ -2926,6 +2985,7 @@ impl Archive {
                      WHERE NOT (id = ?2 AND chat IN (SELECT value FROM json_each(?1)))
                        AND (json_extract(content, '$.media.path') = ?3
                             OR json_extract(content, '$.card.image.path') = ?3
+                            OR json_extract(content, '$.card.document.media.path') = ?3
                             OR json_extract(content, '$.motion.path') = ?3
                             OR json_extract(content, '$.audio.path') = ?3
                             OR EXISTS (SELECT 1 FROM json_each(content, '$.card.carousel') c
@@ -2935,13 +2995,15 @@ impl Archive {
     }
 
     /// Attachment paths of the messages matching `filter` (over `messages m`),
-    /// including an interactive card's image and each carousel card's image.
+    /// including an interactive card's image or document and each carousel card's image.
     fn cached_media(&self, filter: &str, params: impl rusqlite::Params) -> Result<Vec<PathBuf>> {
         let mut statement = self.connection.prepare(&format!(
             "SELECT file FROM (
                  SELECT json_extract(m.content, '$.media.path') AS file FROM messages m WHERE {filter}
                  UNION ALL
                  SELECT json_extract(m.content, '$.card.image.path') FROM messages m WHERE {filter}
+                 UNION ALL
+                 SELECT json_extract(m.content, '$.card.document.media.path') FROM messages m WHERE {filter}
                  UNION ALL
                  SELECT json_extract(m.content, '$.motion.path') FROM messages m WHERE {filter}
                  UNION ALL
@@ -3280,7 +3342,7 @@ impl Archive {
     pub fn forget_revoked(&self, chat: &str, id: &str) -> Result<bool> {
         let batch = Batch::begin(&self.connection)?;
         let changed = batch.execute(
-            "UPDATE messages SET raw = NULL, thumbnail = NULL
+            "UPDATE messages SET raw = NULL, edited_raw = NULL, thumbnail = NULL
              WHERE chat = ?1 AND id = ?2 AND json_valid(content)
                AND json_extract(content, '$.kind') = 'revoked'",
             params![chat, id],
@@ -4802,6 +4864,39 @@ pub(crate) mod tests {
                 .map(|m| m.id),
             Some("m1".into())
         );
+    }
+
+    #[test]
+    fn an_edited_payload_migrates_in_and_goes_with_its_message() {
+        const CHAT: &str = "1@bot";
+        let archive = Archive::in_memory().expect("opens");
+        archive.ensure_chat(CHAT, "A").unwrap();
+        archive
+            .insert_message(&message(CHAT, "m1", 1, false), Some(b"first"))
+            .unwrap();
+        // As a build before the column left it.
+        archive
+            .connection
+            .execute_batch("ALTER TABLE messages DROP COLUMN edited_raw")
+            .unwrap();
+        let archive = Archive::prepare(archive.connection).expect("migrates");
+        assert_eq!(archive.raw(CHAT, "m1").unwrap().unwrap(), b"first");
+        assert_eq!(archive.current_raw(CHAT, "m1").unwrap().unwrap(), b"first");
+        archive.set_edited_raw(CHAT, "m1", Some(b"second")).unwrap();
+        assert_eq!(archive.raw(CHAT, "m1").unwrap().unwrap(), b"first");
+        assert_eq!(archive.current_raw(CHAT, "m1").unwrap().unwrap(), b"second");
+        // A row filed again without its message keeps it; a new one ends it.
+        archive
+            .insert_message(&message(CHAT, "m1", 1, false), None)
+            .unwrap();
+        assert_eq!(archive.current_raw(CHAT, "m1").unwrap().unwrap(), b"second");
+        archive
+            .insert_message(&message(CHAT, "m1", 1, false), Some(b"third"))
+            .unwrap();
+        assert_eq!(archive.current_raw(CHAT, "m1").unwrap().unwrap(), b"third");
+        archive.set_edited_raw(CHAT, "m1", Some(b"fourth")).unwrap();
+        archive.delete_message(CHAT, "m1").unwrap();
+        assert_eq!(archive.current_raw(CHAT, "m1").unwrap(), None);
     }
 
     #[test]

@@ -2698,6 +2698,7 @@ impl Worker {
         );
         if revoked {
             self.drop_cached_media(&files);
+            bot_replies::forget_revoked(&self.archive, chat, id);
         }
         revoked
     }
@@ -3887,59 +3888,6 @@ impl Worker {
     /// messages before they were recognised. Their standard copies stay.
     fn backfill_hd_copies(&mut self) {
         self.remove_archived_unsupported("hd_copies", hd_copy, "HD copies");
-    }
-
-    /// Recovers previously stored unedited `"Unsupported: Meta AI reply"` rows
-    /// whose protobuf payload is now decodable (#948).
-    pub(super) fn backfill_bot_replies(&mut self) {
-        const KEY: &str = "bot_replies_text";
-        if self.archive.meta(KEY).ok().flatten().as_deref() == Some("1") {
-            return;
-        }
-        let rows = match self.archive.bot_reply_placeholders() {
-            Ok(rows) => rows,
-            Err(error) => {
-                log::warn!("could not read archived bot replies: {error}");
-                return;
-            }
-        };
-        let mut updated = 0;
-        let mut failed = false;
-        for (chat, id, raw) in rows {
-            let Ok(message) = wa::Message::decode_from_slice(&raw) else {
-                continue;
-            };
-            let base = message.base_message();
-            let Some(mut content) = classify(base) else {
-                continue;
-            };
-            if matches!(content, Content::Unsupported { .. }) {
-                continue;
-            }
-            if let Ok(Some(old)) = self.archive.message(&chat, &id) {
-                content.keep_local_paths(&old.content);
-            }
-            if let Err(error) = self.archive.set_derived(
-                &chat,
-                &id,
-                &content,
-                &self.mentions_of(&recorded_mention_ids(base)),
-                thumbnail_of(base).as_deref(),
-                forwarded_of(base),
-            ) {
-                log::warn!("could not recover an archived bot reply: {error}");
-                failed = true;
-                continue;
-            }
-            updated += 1;
-        }
-        if !failed {
-            let _ = self.archive.set_meta(KEY, "1");
-        }
-        if updated > 0 {
-            log::info!("recovered text for {updated} archived bot replies");
-            self.emit_chats();
-        }
     }
 
     /// Removes the notices that someone mentioned a group in their status,
@@ -6361,6 +6309,13 @@ impl Worker {
                                 .archive
                                 .set_edited_content(&chat, &target, &content, &mentions)
                             {
+                                let payload = bot_replies::edited_payload(edited);
+                                if let Err(error) =
+                                    self.archive
+                                        .set_edited_raw(&chat, &target, payload.as_deref())
+                                {
+                                    log::warn!("could not keep an edited reply: {error}");
+                                }
                                 self.emit_message(&chat, &target);
                                 self.emit_chat(&chat);
                                 self.media_changed(
@@ -7182,6 +7137,7 @@ impl Worker {
             message.content.keep_local_paths(&existing.content);
             keep_live_location_notice(&mut message.content, existing);
         }
+        let raw = raw.map(bot_replies::capped);
         if let Err(error) = self.archive.insert_message(&message, raw.as_deref()) {
             log::warn!("could not store a message: {error}");
             return;
@@ -7810,8 +7766,10 @@ impl Worker {
                     thumbnail: message.thumbnail,
                 };
                 let mut poll_history_received = false;
-                let raw =
-                    ensure_message_secret(message.raw, secrets.get(&row.id).map(Vec::as_slice));
+                let raw = bot_replies::capped(ensure_message_secret(
+                    message.raw,
+                    secrets.get(&row.id).map(Vec::as_slice),
+                ));
                 if matches!(row.content, Content::Poll { .. }) {
                     if let Ok(raw) = wa::Message::decode_from_slice(&raw) {
                         self.remember_poll(
@@ -7858,9 +7816,16 @@ impl Worker {
                     // nor an older chunk a streamed bot reply's final one,
                     // which is not marked edited. A placeholder for a reply
                     // this device could not open may still be replaced.
-                    let bot_reply = !existing.from_me
-                        && (crate::model::is_bot(&id) || crate::model::is_bot(&existing.sender))
-                        && !existing.content.is_placeholder();
+                    let from_bot = !existing.from_me
+                        && (crate::model::is_bot(&id) || crate::model::is_bot(&existing.sender));
+                    let bot_reply = from_bot && !existing.content.is_placeholder();
+                    // An edited reply nothing here could read takes the
+                    // phone's copy, and stays edited.
+                    let unreadable_edit = from_bot
+                        && existing.edited
+                        && existing.content.is_placeholder()
+                        && !row.content.is_placeholder();
+                    row.edited |= unreadable_edit;
                     if (existing.edited && !row.edited)
                         || (bot_reply && !row.edited)
                         || matches!(existing.content, Content::Revoked)
@@ -10498,6 +10463,7 @@ impl Worker {
                 result,
             } => self.downloaded(chat, id, card, result),
             Command::DownloadMotion { chat, message } => self.download_motion(chat, message),
+            Command::Diagnose { chat, message } => self.diagnose(&chat, &message),
             Command::MotionDownloaded { chat, id, result } => {
                 let result = result
                     .and_then(|path| {
@@ -11615,9 +11581,10 @@ impl Worker {
                 | Content::Unsupported { .. }
                 | Content::PhoneOnly { .. }
                 | Content::Poll { .. }
-                | Content::Interactive { .. }
                 | Content::DisappearingTimer { .. }
-        ) {
+        ) || matches!(&source.content, Content::Interactive { card, .. }
+            if !card.as_ref().is_some_and(|card| card.is_reply()))
+        {
             self.emit(Event::Error(
                 crate::i18n::gettext(self.locale, "This message cannot be forwarded").into_owned(),
             ));
@@ -11640,6 +11607,8 @@ impl Worker {
             ));
             return None;
         };
+        let mut source = source;
+        let original = bot_replies::forwardable(&original, &mut source.content).unwrap_or(original);
         // whatsapp-rust owns the forwarding rules: unwrap transient wrappers,
         // strip quote chains and secrets, and retain reusable media metadata.
         // Our own words are not marked forwarded, as on the phone, unless
@@ -11652,7 +11621,6 @@ impl Worker {
         // both would show a bare number or privacy id (#1048).
         let names = self.forward_mention_names(original.base_message());
         spell_out_body(&mut message, &names);
-        let mut source = source;
         spell_out_content(&mut source.content, &names);
         let client = self.client.clone()?;
         let id = client.generate_message_id().into_string();
@@ -11884,7 +11852,7 @@ impl Worker {
             );
             return;
         };
-        let raw = self.archive.raw(&chat, &id).ok().flatten();
+        let raw = self.archive.current_raw(&chat, &id).ok().flatten();
         let Some(message) = raw.and_then(|raw| wa::Message::decode_from_slice(&raw).ok()) else {
             self.downloaded(
                 chat,
@@ -11898,25 +11866,17 @@ impl Worker {
             return;
         };
         let original = message.base_message();
-        let base = match interactive::image_at(original, card) {
-            Some(image) => {
-                let mut proto = wa::Message::default();
-                proto.image_message = MessageField::some(image.clone());
-                proto
-            }
-            None if card.is_none() => original.clone(),
-            None => {
-                self.downloaded(
-                    chat,
-                    id,
-                    card,
-                    Err(
-                        crate::i18n::gettext(self.locale, "This card has no downloadable image")
-                            .into_owned(),
-                    ),
-                );
-                return;
-            }
+        let Some(base) = interactive::download_base(original, card) else {
+            self.downloaded(
+                chat,
+                id,
+                card,
+                Err(
+                    crate::i18n::gettext(self.locale, "This card has no downloadable image")
+                        .into_owned(),
+                ),
+            );
+            return;
         };
         let (downloadable, mime, file_name): (Box<dyn Downloadable>, String, Option<String>) =
             if let Some(image) = base.image_message.as_option() {
@@ -14564,6 +14524,22 @@ fn media(
     }
 }
 
+fn document_attachment(
+    document: &wa::message::DocumentMessage,
+) -> crate::model::InteractiveDocument {
+    crate::model::InteractiveDocument {
+        media: media(document.mimetype.as_ref(), document.file_length, None, None),
+        file_name: non_empty(&document.file_name)
+            .or_else(|| non_empty(&document.title))
+            .map_or_else(
+                || "Document".to_owned(),
+                |name| crate::safety::plain_file_name(&name),
+            ),
+        // Archives and other files without pages arrive with a count of 0.
+        pages: document.page_count.filter(|&pages| pages > 0),
+    }
+}
+
 fn non_empty(text: &Option<String>) -> Option<String> {
     text.clone().filter(|text| !text.trim().is_empty())
 }
@@ -14772,7 +14748,11 @@ fn thumbnail_of(base: &wa::Message) -> Option<Vec<u8>> {
     } else if let Some(text) = base.extended_text_message.as_option() {
         text.jpeg_thumbnail.clone()
     } else {
-        interactive::image(base).and_then(|image| image.jpeg_thumbnail.clone())
+        interactive::image(base)
+            .and_then(|image| image.jpeg_thumbnail.clone())
+            .or_else(|| {
+                interactive::document(base).and_then(|document| document.jpeg_thumbnail.clone())
+            })
     };
     bytes.filter(|bytes| !bytes.is_empty())
 }
@@ -15061,18 +15041,13 @@ fn classify_base(base: &wa::Message) -> Option<Content> {
         });
     }
     if let Some(document) = base.document_message.as_option() {
-        let file_name = non_empty(&document.file_name)
-            .or_else(|| non_empty(&document.title))
-            .map_or_else(
-                || "Document".to_owned(),
-                |name| crate::safety::plain_file_name(&name),
-            );
+        let caption = non_empty(&document.caption);
+        let document = document_attachment(document);
         return Some(Content::Document {
-            media: media(document.mimetype.as_ref(), document.file_length, None, None),
-            file_name,
-            caption: non_empty(&document.caption),
-            // Archives and other files without pages arrive with a count of 0.
-            pages: document.page_count.filter(|&pages| pages > 0),
+            media: document.media,
+            file_name: document.file_name,
+            caption,
+            pages: document.pages,
         });
     }
     if let Some(sticker) = sticker_of(base) {
@@ -15152,7 +15127,7 @@ fn classify_base(base: &wa::Message) -> Option<Content> {
         });
     }
     if let Some(reply) = base.rich_response_message.as_option() {
-        return Some(bot_replies::content(reply));
+        return Some(bot_replies::content(base, reply));
     }
     let unsupported = |what: &str| {
         Some(Content::Unsupported {
@@ -31436,7 +31411,7 @@ mod bot_stream_tests {
     }
 
     #[test]
-    fn backfill_bot_replies_upgrades_unedited_rows_and_skips_edited_ones() {
+    fn backfill_bot_replies_recovers_placeholders_and_says_which_may_be_older() {
         let (mut worker, _events, _inbox, _wa) = worker();
         worker.ensure_chat(BOT, Some("Muse"));
 
@@ -31489,13 +31464,166 @@ mod bot_stream_tests {
             .unwrap();
         assert_eq!(upgraded.content, Content::text("Recovered answer"));
 
-        let skipped = worker.archive.message(BOT, "BOT-EDITED").unwrap().unwrap();
+        let recovered = worker.archive.message(BOT, "BOT-EDITED").unwrap().unwrap();
+        assert!(recovered.edited);
         assert_eq!(
-            skipped.content,
-            Content::Unsupported {
-                what: "Meta AI reply".into()
-            }
+            reply_blocks(&recovered),
+            [
+                crate::model::ReplyBlock::Outdated,
+                crate::model::ReplyBlock::Text {
+                    text: "Stale original before edit".into(),
+                },
+            ]
         );
+    }
+
+    fn reply_blocks(message: &Message) -> Vec<crate::model::ReplyBlock> {
+        match &message.content {
+            Content::Interactive {
+                card: Some(card), ..
+            } => card.reply.clone(),
+            other => panic!("not a reply with parts: {other:?}"),
+        }
+    }
+
+    /// An archive from a build before edits kept their payload: a readable
+    /// edited row is never replaced by the older version its message holds.
+    #[test]
+    fn backfill_bot_replies_never_undoes_a_readable_edit() {
+        let (mut worker, _events, _inbox, _wa) = worker();
+        worker.archive.ensure_chat(BOT, "Muse").unwrap();
+        worker.ingest(
+            &Arc::new(unified_bot_message("First")),
+            &bot_info_stanza("answer", 100, None, None),
+        );
+        worker
+            .archive
+            .set_edited_content(BOT, "answer", &Content::text("Second"), &[])
+            .unwrap();
+        worker.backfill_bot_replies();
+        let stored = worker.archive.message(BOT, "answer").unwrap().unwrap();
+        assert_eq!(stored.content, Content::text("Second"));
+        assert!(stored.edited);
+    }
+
+    fn rich_edit(target: &str, edited: wa::Message) -> Arc<wa::Message> {
+        let mut message = (*edit_protocol_message(Some(target), "")).clone();
+        message
+            .protocol_message
+            .as_option_mut()
+            .unwrap()
+            .edited_message = MessageField::some(edited);
+        Arc::new(message)
+    }
+
+    #[test]
+    fn an_edited_reply_changes_in_place_and_keeps_its_new_payload_until_deleted() {
+        let (mut worker, _events, _inbox, _wa) = worker();
+        worker.archive.ensure_chat(BOT, "Muse").unwrap();
+        worker.ingest(
+            &Arc::new(unified_bot_message("First")),
+            &bot_info_stanza("answer", 100, None, None),
+        );
+        let original = worker.archive.raw(BOT, "answer").unwrap().unwrap();
+        worker.ingest(
+            &rich_edit("answer", unified_bot_message("| A |\n|---|\n| 1 |")),
+            &bot_info_stanza("edit-1", 200, None, None),
+        );
+        let rows = worker.archive.messages(BOT, None, 10).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!((rows[0].id.as_str(), rows[0].edited), ("answer", true));
+        assert_eq!(rows[0].timestamp, 100);
+        let edited = rows[0].content.clone();
+        assert!(matches!(
+            reply_blocks(&rows[0])[..],
+            [crate::model::ReplyBlock::Table { .. }]
+        ));
+        // The original stays as it came, and the edit is what is read again.
+        assert_eq!(
+            worker.archive.raw(BOT, "answer").unwrap().unwrap(),
+            original
+        );
+        worker
+            .archive
+            .set_content(
+                BOT,
+                "answer",
+                &Content::Unsupported {
+                    what: "Meta AI reply".into(),
+                },
+                true,
+            )
+            .unwrap();
+        worker.backfill_bot_replies();
+        let stored = worker.archive.message(BOT, "answer").unwrap().unwrap();
+        assert_eq!(stored.content, edited);
+        assert!(stored.edited);
+        // Plain text edits leave no payload of an earlier edit behind.
+        worker.ingest(
+            &edit_protocol_message(Some("answer"), "Third"),
+            &bot_info_stanza("edit-2", 300, None, None),
+        );
+        assert_eq!(
+            worker.archive.current_raw(BOT, "answer").unwrap().unwrap(),
+            original
+        );
+        // A deletion takes every copy of the payload with it.
+        worker.ingest(
+            &rich_edit("answer", unified_bot_message("Fourth")),
+            &bot_info_stanza("edit-3", 400, None, None),
+        );
+        worker.ingest(
+            &revoke_protocol_message("answer"),
+            &bot_info_stanza("revoke-1", 500, None, None),
+        );
+        let stored = worker.archive.message(BOT, "answer").unwrap().unwrap();
+        assert_eq!(stored.content, Content::Revoked);
+        assert_eq!(worker.archive.current_raw(BOT, "answer").unwrap(), None);
+    }
+
+    #[test]
+    fn phone_history_fills_an_edited_reply_nothing_here_could_read() {
+        let (mut worker, _events, _inbox, _wa) = worker();
+        worker.archive.ensure_chat(BOT, "Muse").unwrap();
+        worker.ingest(
+            &Arc::new(unified_bot_message("")),
+            &bot_info_stanza("answer", 100, None, None),
+        );
+        worker
+            .archive
+            .set_edited_content(
+                BOT,
+                "answer",
+                &Content::Unsupported {
+                    what: "Meta AI reply".into(),
+                },
+                &[],
+            )
+            .unwrap();
+        phone_history(&mut worker, "answer", "The final answer");
+        let stored = worker.archive.message(BOT, "answer").unwrap().unwrap();
+        assert_eq!(stored.content, Content::text("The final answer"));
+        assert!(stored.edited);
+    }
+
+    #[test]
+    fn diagnosing_a_message_answers_with_its_kind_alone() {
+        let (mut worker, events, _inbox, _wa) = worker();
+        worker.archive.ensure_chat(BOT, "Muse").unwrap();
+        worker.ingest(
+            &Arc::new(unified_bot_message("")),
+            &bot_info_stanza("answer", 100, None, None),
+        );
+        while events.try_recv().is_ok() {}
+        worker.diagnose(BOT, "answer");
+        let Ok(Event::Diagnostics(report)) = events.try_recv() else {
+            panic!("no report");
+        };
+        assert!(report.contains("type: Meta AI reply"), "{report}");
+        assert!(report.contains("GenAIMarkdownTextUXPrimitive"), "{report}");
+        for private in ["Muse", "1807", "answer", "@"] {
+            assert!(!report.contains(private), "{private}: {report}");
+        }
     }
 
     #[test]

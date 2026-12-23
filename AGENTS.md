@@ -171,6 +171,22 @@ protocol. These notes are for coding agents and new contributors.
   replayed mutations means a phone without favorites. A blind write would
   replace the phone's list. Channels are never favorites. The Favorites chip
   follows the list order; pins stay global and first in every chip.
+- Assistant replies (`rich_response_message`) are read in
+  `backend/worker/bot_replies.rs` into `model::ReplyBlock`s: from the list of
+  parts or from the JSON `unified_response`, whichever holds more. That JSON has
+  no published schema: known kinds are read by `__typename`, any other by the
+  text inside it. Only text and code stay `Content::Text`; anything else is
+  `Content::Interactive` with `card.reply`, drawn by
+  `ui/conversation/reply_blocks.rs`, and its downloadable pictures (those with
+  keys in the bot metadata) are the card's `carousel`, so ask
+  `InteractiveCard::is_carousel`, never whether that list is empty. A suggestion
+  only fills the composer. The payload stays in `messages.raw`, an edit's in
+  `messages.edited_raw` (`raw` keeps the original's secret), both capped at
+  `PAYLOAD_LIMIT` and dropped when the message is deleted. Raise
+  `DECODER_VERSION` when archived replies would read better: the backfill
+  decodes them again, never replacing readable text of an edited row whose
+  edit's payload was not kept. `Command::Diagnose` reports field numbers and
+  type names only; never add content or ids to it.
 - Interactive messages are parsed in `backend/worker/interactive.rs`. Views receive
   labels and local capabilities, never protocol option ids. `ReplyInteractive`
   carries only the archived message id and visible button/choice indices;

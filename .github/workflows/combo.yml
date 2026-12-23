@@ -66,10 +66,11 @@ jobs:
         run: |
           cargo build --locked --features demo
           mkdir -p shots
-          for page in call call-card-video call-bar call-bar-devices call-window settings \
-                      emoji-keyboard gifs-keyboard sticker-keyboard group-description invite communities \
-                      stickers sticker-maker sticker-maker-video sticker-maker-trim sticker-maker-sound \
-                      sticker-maker-recording sticker-maker-preview; do
+          for page in call call-card-video call-bar call-bar-devices call-window \
+                      settings emoji-keyboard gifs-keyboard sticker-keyboard group-description \
+                      invite communities stickers sticker-maker sticker-maker-video \
+                      sticker-maker-trim sticker-maker-sound sticker-maker-recording sticker-maker-preview assistant-reply \
+                      assistant-reply-end unsupported interactive-document; do
             for theme in dark light; do
               suffix=''; [ "$theme" = light ] && suffix=',light'
               LIBGL_ALWAYS_SOFTWARE=1 timeout 60 xvfb-run -a -s '-screen 0 1400x1000x24' \

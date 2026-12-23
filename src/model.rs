@@ -1079,6 +1079,9 @@ pub struct InteractiveCard {
     pub body: String,
     pub buttons: Vec<InteractiveButton>,
     pub image: Option<Media>,
+    /// The message's own document; carousel cards remain image-only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub document: Option<InteractiveDocument>,
     /// Unrenderable attachments, forms, or missing message text.
     pub needs_phone: bool,
     /// Independent carousel cards, in wire order. No protocol ids or keys.
@@ -1086,6 +1089,71 @@ pub struct InteractiveCard {
     pub carousel: Vec<InteractiveCard>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thumbnail: Option<Vec<u8>>,
+    /// An assistant's reply, part by part. Its downloadable pictures are the
+    /// `carousel`, which is not drawn as one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reply: Vec<ReplyBlock>,
+}
+
+impl InteractiveCard {
+    /// Whether this is an assistant's reply rather than a business message.
+    pub fn is_reply(&self) -> bool {
+        !self.reply.is_empty()
+    }
+
+    /// Whether its cards draw side by side.
+    pub fn is_carousel(&self) -> bool {
+        !self.carousel.is_empty() && !self.is_reply()
+    }
+}
+
+/// One part of an assistant's reply, in the order it was sent.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "block", rename_all = "snake_case")]
+pub enum ReplyBlock {
+    /// Text in WhatsApp's markup, code included.
+    Text { text: String },
+    Table {
+        title: Option<String>,
+        /// Whether the first row is a heading.
+        header: bool,
+        rows: Vec<Vec<String>>,
+    },
+    /// A picture: one WhatsApp stores, by its place in the card's `carousel`,
+    /// or one that is only an address on the web, or neither.
+    Image {
+        caption: Option<String>,
+        url: Option<String>,
+        card: Option<usize>,
+    },
+    /// A file, which replies only ever give an address for.
+    File { name: String, url: Option<String> },
+    Links {
+        /// The reply's numbered sources, rather than links within it.
+        sources: bool,
+        links: Vec<ReplyLink>,
+    },
+    /// Suggested questions. Picking one only writes it in the message box.
+    Options { options: Vec<String> },
+    /// A part with nothing in it to show here.
+    Unavailable,
+    /// The reply was edited, and this may be an earlier version of it.
+    Outdated,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ReplyLink {
+    pub title: String,
+    /// Always an HTTP(S) address.
+    pub url: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct InteractiveDocument {
+    pub media: Media,
+    pub file_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pages: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1403,7 +1471,10 @@ impl Content {
     /// a preview is built from the same set.
     fn searchable_fields(&self) -> Vec<&str> {
         match self {
-            Self::Text { text, .. } | Self::Interactive { text, .. } => vec![text],
+            Self::Text { text, .. } => vec![text],
+            Self::Interactive { text, .. } => std::iter::once(text.as_str())
+                .chain(self.document_name())
+                .collect(),
             Self::Image { caption, .. } | Self::Video { caption, .. } => {
                 caption.as_deref().into_iter().collect()
             }
@@ -1419,6 +1490,20 @@ impl Content {
             Self::Contact { display_name, .. } => vec![display_name],
             Self::Location { name, .. } => name.as_deref().into_iter().collect(),
             _ => Vec::new(),
+        }
+    }
+
+    /// The sender's name for a standalone or interactive document.
+    pub fn document_name(&self) -> Option<&str> {
+        match self {
+            Self::Document { file_name, .. } => Some(file_name),
+            Self::Interactive {
+                card: Some(card), ..
+            } => card
+                .document
+                .as_ref()
+                .map(|document| document.file_name.as_str()),
+            _ => None,
         }
     }
 
@@ -1481,7 +1566,13 @@ impl Content {
     /// Whether [`Self::summary`] starts with a content label such as "Photo"
     /// rather than the message's own text.
     pub fn labelled(&self) -> bool {
-        !matches!(self, Self::Text { .. } | Self::Interactive { .. })
+        match self {
+            Self::Interactive {
+                card: Some(card), ..
+            } => card.document.is_some() && card.body.is_empty() && card.buttons.is_empty(),
+            Self::Text { .. } | Self::Interactive { .. } => false,
+            _ => true,
+        }
     }
 
     /// [`Self::summary`] with its content label in `locale`.
@@ -1621,7 +1712,10 @@ impl Content {
             | Self::Sticker { media, .. } => Some(media),
             Self::Interactive {
                 card: Some(card), ..
-            } => card.image.as_ref(),
+            } => card
+                .image
+                .as_ref()
+                .or_else(|| card.document.as_ref().map(|document| &document.media)),
             _ => None,
         }
     }
@@ -1812,7 +1906,10 @@ impl Content {
             | Self::Sticker { media, .. } => Some(media),
             Self::Interactive {
                 card: Some(card), ..
-            } => card.image.as_mut(),
+            } => card
+                .image
+                .as_mut()
+                .or_else(|| card.document.as_mut().map(|document| &mut document.media)),
             _ => None,
         }
     }
@@ -1943,6 +2040,7 @@ pub fn unsupported_kind(locale: crate::i18n::Locale, what: &str) -> std::borrow:
             "Waiting for this message. Open WhatsApp on your phone",
         ),
         "edited message" => crate::i18n::gettext(locale, "edited message"),
+        "Meta AI reply" => crate::i18n::gettext(locale, "Meta AI reply"),
         other => std::borrow::Cow::Borrowed(other),
     }
 }
@@ -3161,6 +3259,11 @@ pub enum Action {
         chat: ChatId,
         message: String,
         path: PathBuf,
+    },
+    /// Copies what a bug report needs about a message ZapFast cannot show.
+    CopyDiagnostics {
+        chat: ChatId,
+        message: String,
     },
     /// Downloads a motion photo's clip.
     DownloadMotion {
