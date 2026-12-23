@@ -3054,7 +3054,7 @@ mod tests {
         let ctx = egui::Context::default();
         let same_size = vec2(420.0, 360.0);
         let mut state = CallViewportState {
-            mode_applied: Some(false),
+            mode_applied: Some((CallLayout::Full, Vec2::ZERO)),
             ..Default::default()
         };
         let mut input = egui::RawInput {
@@ -3070,7 +3070,8 @@ mod tests {
                 ui.ctx(),
                 &mut state,
                 CallViewportTarget {
-                    compact: true,
+                    layout: CallLayout::Mini,
+                    work_area: None,
                     live_non_incoming: true,
                     call_fullscreen: false,
                     custom_bar: false,
@@ -3099,7 +3100,8 @@ mod tests {
                 ui.ctx(),
                 &mut state,
                 CallViewportTarget {
-                    compact: true,
+                    layout: CallLayout::Mini,
+                    work_area: None,
                     live_non_incoming: true,
                     call_fullscreen: false,
                     custom_bar: false,

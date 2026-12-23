@@ -1013,7 +1013,7 @@ pub struct App {
     /// The incoming call (by generation) whose Accept was clicked. Answering
     /// takes seconds, and the call keeps ringing on screen until it is up, so
     /// Accept stays disabled meanwhile and a second click is not sent.
-    call_answering: Option<u64>,
+    pub(crate) call_answering: Option<u64>,
     /// The ringback and ringtone, played on the default output in the real
     /// app and only tracked in tests and demos.
     call_tones: crate::call_tones::Tones,
