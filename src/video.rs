@@ -1830,11 +1830,15 @@ mod tests {
             );
             player.saw("clip");
             player.poll(&ctx);
-            let position = player.status("clip").expect("still there").position;
-            if furthest >= Duration::from_secs(2) && position < Duration::from_secs(1) {
+            let status = player.status("clip").expect("still there");
+            // Back at the start and running again, past the reload.
+            if furthest >= Duration::from_secs(2)
+                && status.position < Duration::from_secs(1)
+                && status.state == State::Playing
+            {
                 break;
             }
-            furthest = furthest.max(position);
+            furthest = furthest.max(status.position);
             std::thread::sleep(Duration::from_millis(20));
         }
         player

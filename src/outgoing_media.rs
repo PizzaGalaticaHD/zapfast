@@ -230,16 +230,47 @@ pub fn motion_clip(bytes: &[u8]) -> Option<Range<usize>> {
     None
 }
 
-/// Whether the clip is H.264, which every WhatsApp plays and this computer
-/// can check. HEVC motion photos go as their picture alone.
-pub fn clip_is_h264(clip: &[u8]) -> bool {
-    let Ok(mp4) = mp4::Mp4Reader::read_header(std::io::Cursor::new(clip), clip.len() as u64) else {
-        return false;
-    };
-    mp4.tracks().values().any(|track| {
-        track.track_type().ok() == Some(mp4::TrackType::Video)
-            && track.media_type().ok() == Some(mp4::MediaType::H264)
+/// The boxes one after another in `bytes`, as their kind and body. Each step
+/// moves past at least a header, so a damaged file ends the walk.
+fn boxes(mut bytes: &[u8]) -> impl Iterator<Item = (&[u8], &[u8])> {
+    std::iter::from_fn(move || {
+        let kind = bytes.get(4..8)?;
+        let (header, size) = match be32(bytes, 0)? {
+            0 => (8, bytes.len()),
+            1 => {
+                let size = u64::from_be_bytes(bytes.get(8..16)?.try_into().ok()?);
+                (16, usize::try_from(size).ok()?)
+            }
+            size => (8, usize::try_from(size).ok()?),
+        };
+        let body = bytes.get(header..size)?;
+        bytes = &bytes[size..];
+        Some((kind, body))
     })
+}
+
+/// The bodies of the boxes of one kind directly inside `bytes`.
+fn inside<'a>(bytes: &'a [u8], kind: &'static [u8; 4]) -> impl Iterator<Item = &'a [u8]> {
+    boxes(bytes)
+        .filter(move |(found, _)| *found == kind.as_slice())
+        .map(|(_, body)| body)
+}
+
+/// Whether the clip is H.264, which every WhatsApp plays. HEVC motion photos
+/// go as their picture alone. This reads only the sample descriptions: the
+/// `mp4` reader never returns from some damaged files, and this one is a
+/// file from the computer.
+pub fn clip_is_h264(clip: &[u8]) -> bool {
+    inside(clip, b"moov")
+        .flat_map(|movie| inside(movie, b"trak"))
+        .flat_map(|track| inside(track, b"mdia"))
+        .flat_map(|media| inside(media, b"minf"))
+        .flat_map(|information| inside(information, b"stbl"))
+        .flat_map(|table| inside(table, b"stsd"))
+        // The descriptions follow a version word and their count.
+        .filter_map(|descriptions| descriptions.get(8..))
+        .flat_map(boxes)
+        .any(|(kind, _)| kind == b"avc1" || kind == b"avc3")
 }
 
 /// What a staged file becomes on the other side.
