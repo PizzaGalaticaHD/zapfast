@@ -13566,6 +13566,8 @@ END:VCARD"
                 }
             });
         }
+        // Pointing at a message says so, whatever is clicked on it.
+        actions.retain(|action| !matches!(action, Action::PointMessage(_)));
         (actions, drawn)
     }
 
