@@ -762,12 +762,17 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                             .inner_margin(Margin::symmetric(14, 12))
                             .show(ui, |ui| {
                                 ui.set_width(ui.available_width());
-                                theme::paragraph(
+                                let (url, _) = super::info::linked_text(
                                     ui,
+                                    &palette,
                                     description,
-                                    theme::regular(13.5),
+                                    13.5,
                                     palette.secondary,
+                                    None,
                                 );
+                                if let Some(url) = url {
+                                    app.actions.push(Action::OpenUrl(url));
+                                }
                             });
                     }
 
@@ -1165,7 +1170,11 @@ pub fn info_section(
             });
 
             if let Some(desc) = community.description.as_deref() {
-                theme::paragraph(ui, desc, theme::regular(12.0), palette.secondary);
+                let (url, _) =
+                    super::info::linked_text(ui, &palette, desc, 12.0, palette.secondary, None);
+                if let Some(url) = url {
+                    app.actions.push(Action::OpenUrl(url));
+                }
             }
 
             if !is_announcements

@@ -756,7 +756,7 @@ fn identity(app: &mut App, ui: &mut egui::Ui, shown: &Shown, overlay: bool) {
         // opens the rest in place, so the media and the members stay close
         // under it without a scroll of its own inside the panel's.
         let lines = (!app.info_expanded.description).then_some(DESCRIPTION_LINES);
-        let (url, clamped) = linked_text(ui, &palette, description, 13.5, lines);
+        let (url, clamped) = linked_text(ui, &palette, description, 13.5, palette.text, lines);
         if let Some(url) = url {
             app.actions.push(Action::OpenUrl(url));
         }
@@ -916,6 +916,13 @@ fn actions(app: &mut App, ui: &mut egui::Ui, shown: &Shown, mine: bool, editable
             ],
         ));
     }
+    if let Some(search) = group_search(app, shown) {
+        buttons.push((
+            Icon::Search,
+            crate::i18n::gettext(locale, "Search").into_owned(),
+            search,
+        ));
+    }
     let spacing = ui.spacing().item_spacing.x;
     let available = ui.available_width();
     let mut fired: Option<Vec<Action>> = None;
@@ -953,6 +960,27 @@ fn actions(app: &mut App, ui: &mut egui::Ui, shown: &Shown, mine: bool, editable
     if let Some(actions) = fired {
         app.actions.extend(actions);
     }
+}
+
+/// The actions that search a group's messages, opening the group first when
+/// the panel shows another chat than the open one. None for what has no
+/// messages to search.
+fn group_search(app: &App, shown: &Shown) -> Option<Vec<Action>> {
+    if !shown.group || !shown.has_chat {
+        return None;
+    }
+    if app.open_chat.as_deref() == Some(shown.id.as_str()) {
+        return Some(vec![Action::OpenChatSearch]);
+    }
+    let chat = app.chat(&shown.id)?;
+    // Neither opens as a conversation, so the search would land elsewhere.
+    if chat.locked || app.is_community_parent(chat) {
+        return None;
+    }
+    Some(vec![
+        Action::OpenChat(shown.id.clone()),
+        Action::OpenChatSearch,
+    ])
 }
 
 /// The shown group's members in display order, sorted once per change of
@@ -2468,15 +2496,16 @@ fn group_photo(
 /// Selectable text with WhatsApp's markup whose web addresses open when
 /// clicked, as they do in a message: the clicked address, if any, and
 /// whether the text was cut short at `lines` lines.
-fn linked_text(
+pub(super) fn linked_text(
     ui: &mut egui::Ui,
     palette: &theme::Palette,
     text: &str,
     size: f32,
+    color: Color32,
     lines: Option<usize>,
 ) -> (Option<String>, bool) {
     let mut clamped = false;
-    let url = linked_text_inner(ui, palette, text, size, lines, &mut clamped);
+    let url = linked_text_inner(ui, palette, text, size, color, lines, &mut clamped);
     (url, clamped)
 }
 
@@ -2485,12 +2514,13 @@ fn linked_text_inner(
     palette: &theme::Palette,
     text: &str,
     size: f32,
+    color: Color32,
     lines: Option<usize>,
     clamped: &mut bool,
 ) -> Option<String> {
     let style = crate::markup::Style {
         size,
-        color: palette.text,
+        color,
         secondary: palette.secondary,
         link: palette.link,
         mention: palette.accent,
@@ -2525,7 +2555,7 @@ fn linked_text_inner(
     let visible = ui.is_rect_visible(rect);
     ui.scope(|ui| {
         ui.shrink_clip_rect(rect);
-        crate::markup::paint_selectable(ui, &laid, &response, rect.min, palette.text, visible);
+        crate::markup::paint_selectable(ui, &laid, &response, rect.min, color, visible);
     });
     let pos = response.hover_pos()?;
     // Past a line's end the nearest character would be its last one.
@@ -2721,6 +2751,37 @@ mod tests {
     }
 
     use super::domain;
+
+    /// Searching a group from its panel opens that group first when another
+    /// chat is open.
+    #[test]
+    fn a_groups_search_opens_the_group_it_is_shown_for() {
+        use crate::model::{Action, Chat};
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _events) = crate::app::App::headless(
+            crate::paths::AppDirs::under(directory.path()),
+            crate::settings::Settings::default(),
+        );
+        let group = "1@g.us";
+        let person = "2@s.whatsapp.net";
+        app.chats = vec![
+            Chat::new(group.into(), "Rust".into()),
+            Chat::new(person.into(), "Ada".into()),
+        ];
+        let search =
+            |app: &crate::app::App, id: &str| super::group_search(app, &super::Shown::of(app, id));
+        app.open_chat = Some(group.into());
+        assert_eq!(search(&app, group), Some(vec![Action::OpenChatSearch]));
+        app.open_chat = Some(person.into());
+        assert_eq!(
+            search(&app, group),
+            Some(vec![Action::OpenChat(group.into()), Action::OpenChatSearch])
+        );
+        assert_eq!(search(&app, person), None, "only groups");
+        assert_eq!(search(&app, "3@g.us"), None, "a group with no chat");
+        app.chats[0].locked = true;
+        assert_eq!(search(&app, group), None);
+    }
 
     #[test]
     fn a_links_site_drops_the_scheme_the_www_and_the_path() {
