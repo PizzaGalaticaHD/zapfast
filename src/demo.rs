@@ -15635,11 +15635,15 @@ mod tests {
         assert!(captions[1..].iter().all(|caption| caption.text.is_none()));
     }
 
-    /// The field's accessible name, as a screen reader hears it.
-    fn field_named(app: &mut App, ctx: &egui::Context, label: &str) -> bool {
-        accessible_labels(app, ctx)
-            .iter()
-            .any(|known| known == label)
+    /// Something on screen is named `label`, as a screen reader hears it; the
+    /// failure lists every name, the fastest way to see what it was called.
+    #[track_caller]
+    fn assert_named(app: &mut App, ctx: &egui::Context, label: &str) {
+        let labels = accessible_labels(app, ctx);
+        assert!(
+            labels.iter().any(|known| known == label),
+            "no {label:?} among {labels:#?}"
+        );
     }
 
     /// The field shows, names and keeps the caption of the tile picked, and
@@ -15654,11 +15658,7 @@ mod tests {
         app.backend.record_demo_commands();
         render(&mut app, &ctx);
         assert_eq!(app.composer, "Golden hour after the launch 🌇");
-        assert!(field_named(
-            &mut app,
-            &ctx,
-            "Caption for attachment 3 of 3: dusk.jpg"
-        ));
+        assert_named(&mut app, &ctx, "Caption for attachment 3 of 3: dusk.jpg");
         // Captioned tiles say so.
         let labels = accessible_labels(&mut app, &ctx);
         for (label, captioned) in [
@@ -15673,11 +15673,7 @@ mod tests {
 
         click_review_button(&mut app, &ctx, "Attachment 2: launch.jpg");
         assert!(app.composer.is_empty());
-        assert!(field_named(
-            &mut app,
-            &ctx,
-            "Caption for attachment 2 of 3: launch.jpg"
-        ));
+        assert_named(&mut app, &ctx, "Caption for attachment 2 of 3: launch.jpg");
         assert!(ctx.memory(|memory| memory.has_focus(egui::Id::unique("composer-text"))));
         frame_sized(
             &mut app,
@@ -15765,11 +15761,11 @@ mod tests {
         app.backend.record_demo_commands();
         render(&mut app, &ctx);
         assert_eq!(app.composer, "The interview");
-        assert!(field_named(
+        assert_named(
             &mut app,
             &ctx,
-            "Audio is sent without a caption. Erase this text to send."
-        ));
+            "Audio is sent without a caption. Erase this text to send.",
+        );
         app.backend.take_demo_commands();
         ctx.memory_mut(|memory| memory.request_focus(egui::Id::unique("composer-text")));
         frame_sized(
