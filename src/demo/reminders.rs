@@ -71,6 +71,16 @@ pub(super) fn show(app: &mut App, page: &str) -> bool {
             app.reminders = vec![sample(1, ADA, WISHES, now)];
             app.dialog = Some(Dialog::Reminders(View::Conflict(1)));
         }
+        // With files staged, the text can only join a caption.
+        "reminder-caption" => {
+            at_ada(app, "The engine at last");
+            let dir = app.dirs.media_cache_dir();
+            for photo in [stock::ENGINE, stock::DUSK] {
+                app.stage(crate::app::Pending::File(stock::save_photo(&dir, photo)));
+            }
+            app.reminders = vec![sample(1, ADA, WISHES, now)];
+            app.dialog = Some(Dialog::Reminders(View::Conflict(1)));
+        }
         _ => return false,
     }
     true
@@ -277,6 +287,16 @@ mod tests {
             assert_eq!(app.composer, expected, "{button}");
             assert_eq!(app.dialog, None);
         }
+    }
+
+    #[test]
+    fn staged_files_only_offer_their_caption() {
+        let (mut app, ctx) = open("reminder-caption");
+        assert!(!says(&labels(&mut app, &ctx), "Replace my draft"));
+        press_labelled(&mut app, &ctx, "Add to the caption", Role::Button);
+        assert_eq!(app.composer, format!("The engine at last\n{WISHES}"));
+        assert_eq!(app.pending.len(), 2);
+        assert_eq!(requests(&app), []);
     }
 
     /// The rail offers the list only while there is a reminder.

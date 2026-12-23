@@ -3405,6 +3405,16 @@ pub enum Action {
         message: String,
         path: PathBuf,
     },
+    /// Copies a document to the Desktop, downloading it first when needed.
+    SaveToDesktop {
+        chat: ChatId,
+        message: String,
+    },
+    /// Shows a document's copy on the Desktop in its folder.
+    ShowDesktopCopy {
+        chat: ChatId,
+        message: String,
+    },
     /// Saves a copy of a downloaded attachment where the person chooses.
     ExportChat {
         chat: ChatId,
@@ -3971,6 +3981,8 @@ pub enum Action {
     SetPendingViewOnce(bool),
     /// Opens the cropper on a staged picture.
     EditPicture(crate::app::AttachmentId),
+    /// Moves the caption field to another staged attachment.
+    SelectAttachment(crate::app::AttachmentId),
     /// Keeps the crop and the turn, replacing the staged picture.
     ApplyPictureEdit,
     /// Closes the cropper, leaving the staged picture as it was.

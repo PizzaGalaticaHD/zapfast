@@ -2767,7 +2767,7 @@ msgstr[1] ""
 
 #: src/app.rs:10276
 msgid "This file is no longer on this computer. Download it again."
-msgstr ""
+msgstr "Este arquivo não está mais neste computador. Baixe-o novamente."
 
 #: src/app.rs:10652
 msgid "App lock password saved"
@@ -4640,6 +4640,14 @@ msgid "Nothing is sent until you press Enter."
 msgstr "Nada é enviado até você apertar Enter."
 
 #: src/ui/reminders.rs
+msgid "There are files waiting to go to {name}. The reminder's text can join the caption you are writing."
+msgstr "Há arquivos prontos para enviar a {name}. O texto do lembrete pode entrar na legenda que você está escrevendo."
+
+#: src/ui/reminders.rs
+msgid "Add to the caption"
+msgstr "Pôr na legenda"
+
+#: src/ui/reminders.rs
 msgid "Keep my draft"
 msgstr "Manter meu rascunho"
 
@@ -4708,6 +4716,72 @@ msgid "{} reminder is due"
 msgid_plural "{} reminders are due"
 msgstr[0] "Chegou a hora de {} lembrete"
 msgstr[1] "Chegou a hora de {} lembretes"
+
+#: src/ui/desktop_save.rs
+msgid "Save to Desktop"
+msgstr "Salvar na Área de Trabalho"
+
+#: src/ui/desktop_save.rs
+#, rust-format
+msgid "Downloading… {percent}%"
+msgstr "Baixando… {percent}%"
+
+#: src/app/desktop_save.rs
+#, rust-format
+msgid "Saved to the Desktop: {name}"
+msgstr "Salvo na Área de Trabalho: {name}"
+
+#: src/app/desktop_save.rs
+msgid "The copy is no longer on the Desktop."
+msgstr "A cópia não está mais na Área de Trabalho."
+
+#: src/desktop_save.rs
+msgid "Couldn't find your Desktop folder. Use \"Save as…\" from the message menu instead."
+msgstr "Não foi possível encontrar sua Área de Trabalho. Use \"Salvar como…\" no menu da mensagem."
+
+#: src/desktop_save.rs
+msgid "Couldn't save to the Desktop: there is no permission to write there."
+msgstr "Não foi possível salvar na Área de Trabalho: não há permissão para gravar nela."
+
+#: src/desktop_save.rs
+msgid "Couldn't save to the Desktop: there is not enough free space."
+msgstr "Não foi possível salvar na Área de Trabalho: não há espaço livre suficiente."
+
+#: src/desktop_save.rs
+#, rust-format
+msgid "Couldn't save to the Desktop: {error}"
+msgstr "Não foi possível salvar na Área de Trabalho: {error}"
+
+#: src/ui/attachment_preview.rs
+#, rust-format
+msgid "Caption for attachment {number} of {total}"
+msgstr "Legenda do anexo {number} de {total}"
+
+#: src/ui/attachment_preview.rs
+msgid "Audio is sent without a caption"
+msgstr "O áudio é enviado sem legenda"
+
+#: src/ui/attachment_preview.rs
+#, rust-format
+msgid "Add a caption to attachment {number} of {total}"
+msgstr "Adicione uma legenda ao anexo {number} de {total}"
+
+#: src/ui/attachment_preview.rs
+msgid "Audio is sent without a caption. Erase this text to send."
+msgstr "O áudio é enviado sem legenda. Apague este texto para enviar."
+
+#: src/ui/attachment_preview.rs
+#, rust-format
+msgid "{}, with caption"
+msgstr "{}, com legenda"
+
+#: src/app.rs
+msgid "Not sent: audio goes without a caption. Erase the audio’s text and send again."
+msgstr "Não enviado: áudio vai sem legenda. Apague o texto do áudio e envie de novo."
+
+#: src/ui/keys.rs
+msgid "Previous / next attachment, when sending several"
+msgstr "Anexo anterior / próximo, ao enviar vários"
 
 #~ msgid "Back to the chats"
 #~ msgstr "Voltar para as conversas"

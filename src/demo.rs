@@ -1044,6 +1044,79 @@ pub(crate) const LONG_DOCUMENT_NAMES: [&str; 3] = [
     "Winter 2027 price list, World of Toys catalogue, wholesale terms, delivery calendar and the full list of discontinued items (C).pdf",
 ];
 
+/// The documents of the Save to Desktop page: one already saved, one being
+/// downloaded to be saved, and one not downloaded yet, in that order.
+pub const DESKTOP_DOCUMENTS: [&str; 3] = [
+    "Meeting notes.pdf",
+    "Engine drawings.zip",
+    "Punch card catalogue.pdf",
+];
+
+/// Ada's documents, each at another step of saving to the Desktop. Nothing is
+/// written outside the demo's own folders.
+fn desktop_save_sample(app: &mut App) {
+    let id = SAMPLES[0].id;
+    let folder = app.dirs.media_cache_dir().join("demo-desktop");
+    let copy = folder.join(DESKTOP_DOCUMENTS[0]);
+    if std::fs::create_dir_all(&folder).is_err() || std::fs::write(&copy, b"demo").is_err() {
+        return;
+    }
+    let Some(conversation) = app.conversations.get_mut(id) else {
+        return;
+    };
+    let Some(last) = conversation.messages.last().cloned() else {
+        return;
+    };
+    for (index, name) in DESKTOP_DOCUMENTS.iter().enumerate() {
+        let mut row = last.clone();
+        row.id = format!("ada-desktop-{index}");
+        // The saved one is ours, so both bubbles show the button.
+        row.from_me = index == 0;
+        row.sender = if row.from_me { ME.into() } else { id.into() };
+        row.status = Delivery::Read;
+        row.quoted = None;
+        row.reactions.clear();
+        row.mentions.clear();
+        row.thumbnail = None;
+        row.edited = false;
+        row.forwarded = false;
+        row.timestamp += 60 * (index as i64 + 1);
+        // Above the automatic limit, so the card waits for the reader.
+        let mut file = media("application/pdf", 90_000_000 + index as u64, None, None);
+        match index {
+            0 => file.path = Some(copy.clone()),
+            1 => file.state = crate::model::MediaState::Downloading,
+            _ => {}
+        }
+        row.content = crate::model::Content::Document {
+            media: file,
+            file_name: (*name).into(),
+            caption: None,
+            pages: None,
+        };
+        conversation.messages.push(row);
+    }
+    let waiting = conversation
+        .messages
+        .iter()
+        .find(|row| row.id == "ada-desktop-1")
+        .map(|row| row.content.clone());
+    app.desktop_saves
+        .set(id, "ada-desktop-0", crate::desktop_save::State::Saved(copy));
+    if let Some(content) = waiting {
+        app.desktop_saves.set(
+            id,
+            "ada-desktop-1",
+            crate::desktop_save::State::Waiting(Box::new(content)),
+        );
+    }
+    app.download_progress
+        .entry(id.to_owned())
+        .or_default()
+        .insert("ada-desktop-1".to_owned(), 45);
+    app.scroll_to_bottom = true;
+}
+
 /// Ada sends documents whose long names share their start.
 fn long_document_names_sample(app: &mut App) {
     let id = SAMPLES[0].id;
@@ -4793,6 +4866,31 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                 });
                 app.composer = "Large synthetic pasted photo".into();
             }
+            // Several photos, each with a caption of its own, the third one
+            // being written; the second goes without one.
+            "captions" => {
+                let dir = app.dirs.media_cache_dir();
+                for photo in [stock::ENGINE, stock::LAUNCH, stock::DUSK] {
+                    app.stage(crate::app::Pending::File(stock::save_photo(&dir, photo)));
+                }
+                app.composer = "Rolling out the engine".into();
+                app.pending[2].caption = "Golden hour after the launch 🌇".into();
+                app.actions
+                    .push(crate::model::Action::SelectAttachment(app.pending[2].id));
+            }
+            // Audio is sent without a caption, and says so.
+            "captions-audio" => {
+                let dir = app.dirs.media_cache_dir();
+                app.stage(crate::app::Pending::File(stock::save_photo(
+                    &dir,
+                    stock::VENUE,
+                )));
+                app.stage(crate::app::Pending::File("/tmp/interview.mp3".into()));
+                app.composer = "Where we met".into();
+                app.pending[1].caption = "The interview".into();
+                app.actions
+                    .push(crate::model::Action::SelectAttachment(app.pending[1].id));
+            }
             "staged" => {
                 let (photo, _) = sample_files(app);
                 let side = 48usize;
@@ -4987,6 +5085,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                 shared_pack_sample(app, part == "sticker-pack-view")
             }
             "long-document-names" => long_document_names_sample(app),
+            "desktop-save" => desktop_save_sample(app),
             "gifs" | "gifs-more" => {
                 app.gif_next_offset = (part == "gifs-more").then_some(24);
                 app.picker = Some(crate::model::PickerTab::Gifs);
@@ -7297,6 +7396,118 @@ mod tests {
                 .any(|m| matches!(m.content, Content::Revoked))
         );
         assert!(ada.messages.iter().any(|m| m.quoted.is_some()));
+    }
+
+    /// The Save to Desktop page: each document's button says where it stands
+    /// and sits under its card, and nothing but a document has one.
+    #[test]
+    fn documents_offer_to_save_to_the_desktop() {
+        use crate::ui::desktop_save::{ROW_HEIGHT, button_id};
+        let (ctx, drawn) = painted_texts("desktop-save");
+        for words in ["Show in folder", "Downloading… 45%", "Save to Desktop"] {
+            assert!(
+                drawn.iter().any(|(text, _)| text == words),
+                "no {words:?} button"
+            );
+        }
+        let chat = SAMPLES[0].id;
+        let rect_of = |id: egui::Id| ctx.data(|data| data.get_temp::<egui::Rect>(id));
+        for index in 0..DESKTOP_DOCUMENTS.len() {
+            let id = format!("ada-desktop-{index}");
+            let button = rect_of(button_id(chat, &id)).expect("a button under the document");
+            let card = rect_of(crate::ui::conversation::bubble_id(chat, &id).with("card"))
+                .expect("the document's card");
+            assert!(button.top() >= card.bottom(), "{id}: {button:?} {card:?}");
+            assert!(
+                (button.width() - card.width()).abs() < 1.0,
+                "{id}: {button:?} {card:?}"
+            );
+            // What the transcript assumes for a row it has not drawn yet.
+            assert!(
+                (button.bottom() - card.bottom() - ROW_HEIGHT).abs() <= 2.0,
+                "{id}: {button:?} {card:?}"
+            );
+        }
+        for other in [
+            "ada-photo",
+            "ada-voice",
+            "you-voice",
+            "ada-reply",
+            "ada-link",
+        ] {
+            assert_eq!(rect_of(button_id(chat, other)), None, "{other}");
+        }
+    }
+
+    /// Tab reaches each document's button, rings it, and Enter presses it;
+    /// screen readers hear which file it saves.
+    #[test]
+    fn save_to_desktop_works_from_the_keyboard() {
+        use crate::backend::Command;
+        use crate::ui::desktop_save::button_id;
+        let mut app = app();
+        apply_flags(&mut app, Some("desktop-save"));
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        app.attach(&ctx);
+        render(&mut app, &ctx);
+        let names: Vec<String> = accessible_nodes(&mut app, &ctx, Vec::new())
+            .into_iter()
+            .filter(|(_, role, _)| *role == egui::accesskit::Role::Button)
+            .map(|(name, _, _)| name)
+            .collect();
+        for name in [
+            "Show in folder: Meeting notes.pdf",
+            "Save to Desktop: Punch card catalogue.pdf",
+        ] {
+            assert!(names.iter().any(|found| found == name), "{names:?}");
+        }
+        let chat = SAMPLES[0].id;
+        let tab_to = |app: &mut App, message: &str| {
+            let target = button_id(chat, message);
+            for _ in 0..60 {
+                press_key(app, &ctx, egui::Key::Tab, egui::Modifiers::NONE);
+                if ctx.memory(|memory| memory.focused()) == Some(target) {
+                    let button = ctx
+                        .data(|data| data.get_temp::<egui::Rect>(target))
+                        .expect("the button");
+                    let ring = ctx
+                        .data(|data| data.get_temp::<egui::Rect>(crate::ui::focus_ring_id()))
+                        .expect("a focus ring");
+                    assert!(
+                        ring.expand(1.0).contains_rect(button),
+                        "{ring:?} {button:?}"
+                    );
+                    app.backend.take_demo_commands();
+                    press_key(app, &ctx, egui::Key::Enter, egui::Modifiers::NONE);
+                    return app.backend.take_demo_commands();
+                }
+            }
+            panic!("Tab never reached the button of {message}");
+        };
+        let sent = tab_to(&mut app, "ada-desktop-2");
+        assert!(
+            sent.iter().any(|command| matches!(
+                command,
+                Command::Download { manual: true, message, .. } if message == "ada-desktop-2"
+            )),
+            "{sent:?}"
+        );
+        let sent = tab_to(&mut app, "ada-desktop-0");
+        assert!(
+            sent.iter().any(|command| matches!(
+                command,
+                Command::ShowFileInFolder { message, path, .. }
+                    if message == "ada-desktop-0" && path.ends_with(DESKTOP_DOCUMENTS[0])
+            )),
+            "{sent:?}"
+        );
+        assert!(
+            !sent
+                .iter()
+                .any(|command| matches!(command, Command::SaveToDesktop { .. })),
+            "{sent:?}"
+        );
     }
 
     #[test]
@@ -11147,6 +11358,7 @@ mod tests {
             "reminder-pending",
             "reminder-due",
             "reminder-conflict",
+            "reminder-caption",
             "group-description",
             "group-info",
             "group-info-rename",
@@ -11224,6 +11436,7 @@ mod tests {
             "sticker-sound-bubble",
             "sticker-pack-message",
             "long-document-names",
+            "desktop-save",
             "sticker-maker",
             "sticker-maker-video",
             "sticker-maker-trim",
@@ -11263,6 +11476,9 @@ mod tests {
             "search",
             "forward-portuguese",
             "staged",
+            "captions",
+            "captions,light",
+            "captions-audio",
             "view-once-off",
             "view-once",
             "view-once,light",
@@ -15675,7 +15891,7 @@ mod tests {
         assert_eq!(app.composer, "Look at these");
         click_review_button(&mut app, &ctx, "Discard attachments");
         assert!(app.pending.is_empty());
-        assert_eq!(app.composer, "Look at these", "Close keeps the draft");
+        assert_eq!(app.composer, "", "nothing was written before attaching");
         render(&mut app, &ctx);
         assert!(
             !app.copy_rows.lock().unwrap().is_empty(),
@@ -15707,7 +15923,6 @@ mod tests {
             ctx.enable_accesskit();
             app.attach(&ctx);
             app.open_chat = Some(SAMPLES[1].id.into());
-            apply_flags(&mut app, Some("staged"));
             app.composer = "@Jo".into();
             app.actions.push(crate::model::Action::InsertMention {
                 id: app.current_chat().unwrap().participants[0].clone(),
@@ -15717,6 +15932,9 @@ mod tests {
             });
             let quote: crate::model::ReplyTarget = "group-photo".into();
             app.reply_to = Some(quote.clone());
+            render(&mut app, &ctx);
+            app.stage(crate::app::Pending::File("/tmp/notes.pdf".into()));
+            app.stage(crate::app::Pending::File("/tmp/more.pdf".into()));
             render(&mut app, &ctx);
 
             let mentions = app.composer_mentions();
@@ -15844,6 +16062,174 @@ mod tests {
         );
         render(&mut app, &ctx);
         assert!(app.pending.is_empty(), "Enter sent the files");
+        let captions = app
+            .backend
+            .take_demo_commands()
+            .into_iter()
+            .find_map(|command| match command {
+                crate::backend::Command::SendFiles { captions, .. } => Some(captions),
+                _ => None,
+            })
+            .expect("the files went");
+        assert_eq!(captions.len(), 4);
+        assert_eq!(captions[0].text.as_deref(), Some("Look at these"));
+        assert!(captions[1..].iter().all(|caption| caption.text.is_none()));
+    }
+
+    /// Something on screen is named `label`, as a screen reader hears it; the
+    /// failure lists every name, the fastest way to see what it was called.
+    #[track_caller]
+    fn assert_named(app: &mut App, ctx: &egui::Context, label: &str) {
+        let labels = accessible_labels(app, ctx);
+        assert!(
+            labels.iter().any(|known| known == label),
+            "no {label:?} among {labels:#?}"
+        );
+    }
+
+    /// The field shows, names and keeps the caption of the tile picked, and
+    /// Enter sends every file with its own.
+    #[test]
+    fn each_tile_has_its_own_caption_field() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        app.attach(&ctx);
+        apply_flags(&mut app, Some("captions"));
+        app.backend.record_demo_commands();
+        render(&mut app, &ctx);
+        assert_eq!(app.composer, "Golden hour after the launch 🌇");
+        assert_named(
+            &mut app,
+            &ctx,
+            "Caption for attachment 3 of 3: demo-dusk.jpg",
+        );
+        // Captioned tiles say so.
+        let labels = accessible_labels(&mut app, &ctx);
+        for (label, captioned) in [
+            ("Attachment 1: demo-engine.jpg", true),
+            ("Attachment 2: demo-launch.jpg", false),
+            ("Attachment 3: demo-dusk.jpg", true),
+        ] {
+            let with = format!("{label}, with caption");
+            let expected = if captioned { with.as_str() } else { label };
+            assert!(labels.iter().any(|known| known == expected), "{expected}");
+        }
+
+        click_review_button(&mut app, &ctx, "Attachment 2: demo-launch.jpg");
+        assert!(app.composer.is_empty());
+        assert_named(
+            &mut app,
+            &ctx,
+            "Caption for attachment 2 of 3: demo-launch.jpg",
+        );
+        assert!(ctx.memory(|memory| memory.has_focus(egui::Id::unique("composer-text"))));
+        frame_sized(
+            &mut app,
+            &ctx,
+            780.0,
+            vec![egui::Event::Text("Liftoff".into())],
+        );
+        click_review_button(
+            &mut app,
+            &ctx,
+            "Attachment 1: demo-engine.jpg, with caption",
+        );
+        assert_eq!(app.composer, "Rolling out the engine");
+        // Undo does not bring the other attachment's words here.
+        frame_sized(
+            &mut app,
+            &ctx,
+            780.0,
+            vec![key(egui::Key::Z, egui::Modifiers::COMMAND)],
+        );
+        assert_eq!(app.composer, "Rolling out the engine");
+
+        // Ctrl+PgDn and PgUp move between them without leaving the field.
+        let press = |app: &mut App, pressed: egui::Key| {
+            frame_sized(
+                app,
+                &ctx,
+                780.0,
+                vec![key(pressed, egui::Modifiers::COMMAND)],
+            );
+            render(app, &ctx);
+            assert!(ctx.memory(|memory| memory.has_focus(egui::Id::unique("composer-text"))));
+            app.composer.clone()
+        };
+        assert_eq!(press(&mut app, egui::Key::PageDown), "Liftoff");
+        assert_eq!(
+            press(&mut app, egui::Key::PageDown),
+            "Golden hour after the launch 🌇"
+        );
+        assert_eq!(
+            press(&mut app, egui::Key::PageDown),
+            "Rolling out the engine",
+            "the last one leads back to the first"
+        );
+        assert_eq!(
+            press(&mut app, egui::Key::PageUp),
+            "Golden hour after the launch 🌇"
+        );
+
+        app.backend.take_demo_commands();
+        frame_sized(
+            &mut app,
+            &ctx,
+            780.0,
+            vec![key(egui::Key::Enter, egui::Modifiers::NONE)],
+        );
+        render(&mut app, &ctx);
+        assert!(app.pending.is_empty());
+        let captions: Vec<_> = app
+            .backend
+            .take_demo_commands()
+            .into_iter()
+            .filter_map(|command| match command {
+                crate::backend::Command::SendFiles { captions, .. } => Some(captions),
+                _ => None,
+            })
+            .flatten()
+            .map(|caption| caption.text)
+            .collect();
+        assert_eq!(
+            captions,
+            [
+                Some("Rolling out the engine".to_owned()),
+                Some("Liftoff".to_owned()),
+                Some("Golden hour after the launch 🌇".to_owned()),
+            ]
+        );
+    }
+
+    /// An audio file says it goes without a caption, and keeps the text typed
+    /// for it instead of dropping it.
+    #[test]
+    fn audio_under_review_says_it_takes_no_caption() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        app.attach(&ctx);
+        apply_flags(&mut app, Some("captions-audio"));
+        app.backend.record_demo_commands();
+        render(&mut app, &ctx);
+        assert_eq!(app.composer, "The interview");
+        assert_named(
+            &mut app,
+            &ctx,
+            "Audio is sent without a caption. Erase this text to send.",
+        );
+        app.backend.take_demo_commands();
+        ctx.memory_mut(|memory| memory.request_focus(egui::Id::unique("composer-text")));
+        frame_sized(
+            &mut app,
+            &ctx,
+            780.0,
+            vec![key(egui::Key::Enter, egui::Modifiers::NONE)],
+        );
+        render(&mut app, &ctx);
+        assert_eq!(app.pending.len(), 2, "nothing was sent");
+        assert_eq!(app.composer, "The interview");
     }
 
     /// Tab reaches review controls and Space activates the focused close button.
@@ -16023,8 +16409,8 @@ mod tests {
                 .take_demo_commands()
                 .iter()
                 .any(|command| matches!(command,
-            crate::backend::Command::SendFiles { view_once: true, caption: Some(caption), .. }
-                if caption == "One moment, just for you."))
+            crate::backend::Command::SendFiles { view_once: true, captions, .. }
+                if captions[0].text.as_deref() == Some("One moment, just for you.")))
         );
         assert!(app.pending.is_empty());
         assert!(!app.pending_view_once);
@@ -27542,6 +27928,8 @@ mod tests {
                 Stop::Send,
                 Stop::Attach,
                 Stop::Emoji,
+                // The copied chat's document, on screen with its button.
+                Stop::DocumentButton(0),
                 Stop::ChatSearch,
                 Stop::Messages,
                 Stop::Chats,
@@ -27661,6 +28049,8 @@ mod tests {
                         Stop::Send,
                         Stop::Attach,
                         Stop::Emoji,
+                        // Ada's document, on screen with its button.
+                        Stop::DocumentButton(0),
                         Stop::ChatSearch,
                         Stop::Messages,
                         Stop::Chats,

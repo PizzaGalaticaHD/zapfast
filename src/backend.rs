@@ -25,6 +25,7 @@ pub(crate) mod sticker_import;
 mod sticker_maker;
 pub(crate) mod sticker_store;
 mod worker;
+pub(crate) use worker::sends_as_audio;
 pub use worker::{PINNED_CHATS, PLUS_PINNED_CHATS, host_owned_presence};
 
 /// What a sticker made here is for.
@@ -516,7 +517,7 @@ pub enum Command {
         chat: ChatId,
         documents: bool,
     },
-    /// Sends files with the caption on the first.
+    /// Sends files in order, each with its own caption.
     SendFiles {
         chat: ChatId,
         paths: Vec<PathBuf>,
@@ -525,8 +526,9 @@ pub enum Command {
         documents: bool,
         /// Sends the one supported photo as a WhatsApp view-once message.
         view_once: bool,
-        caption: Option<String>,
-        mentions: Vec<String>,
+        /// Each file's caption, by its place in `paths`; a file past the end
+        /// has none.
+        captions: Vec<Caption>,
         /// The message the first file replies to.
         quoting: Option<crate::model::ReplyTarget>,
     },
@@ -898,6 +900,14 @@ pub enum Command {
         chat: ChatId,
         message: String,
         path: PathBuf,
+    },
+    /// Copies a downloaded document to the Desktop without replacing anything
+    /// there; `name` is the one "Save as…" would suggest.
+    SaveToDesktop {
+        chat: ChatId,
+        message: String,
+        source: PathBuf,
+        name: String,
     },
     /// Asks for one folder, then saves every named attachment into it.
     SaveAttachments {
@@ -1397,6 +1407,13 @@ pub enum Command {
 
 #[derive(Debug)]
 pub enum Event {
+    /// A document's copy on the Desktop, or why there is none.
+    SavedToDesktop {
+        chat: ChatId,
+        message: String,
+        source: PathBuf,
+        result: Result<PathBuf, crate::desktop_save::SaveError>,
+    },
     Blocklist {
         state: crate::blocking::Blocklist,
         error: Option<crate::blocking::Failure>,
@@ -1996,6 +2013,13 @@ pub enum Refusal {
     UnsupportedViewOnce,
 }
 
+/// One attachment's caption, in wire form, and the people it mentions.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Caption {
+    pub text: Option<String>,
+    pub mentions: Vec<String>,
+}
+
 /// The content of a refused send.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Unsent {
@@ -2011,7 +2035,8 @@ pub enum Unsent {
         paths: Vec<PathBuf>,
         documents: bool,
         view_once: bool,
-        caption: Option<String>,
+        /// Each file's caption, by its place in `paths`.
+        captions: Vec<Option<String>>,
     },
     Image {
         width: u32,

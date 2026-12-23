@@ -454,10 +454,16 @@ fn conflict(app: &mut App, ui: &mut egui::Ui, id: i64) {
     let title = gettext(locale, "You already have a draft");
     header(app, ui, &title);
     let editing = app.editing.is_some();
+    let files = !app.pending.is_empty();
     let said = if editing {
         gettext(
             locale,
             "You are editing a message to {name}. Choose what to do with the reminder's text.",
+        )
+    } else if files {
+        gettext(
+            locale,
+            "There are files waiting to go to {name}. The reminder's text can join the caption you are writing.",
         )
     } else {
         gettext(
@@ -492,7 +498,11 @@ fn conflict(app: &mut App, ui: &mut egui::Ui, id: i64) {
             app.actions.push(Action::CloseDialog);
         }
         if !editing {
-            let add = gettext(locale, "Add below my draft");
+            let add = if files {
+                gettext(locale, "Add to the caption")
+            } else {
+                gettext(locale, "Add below my draft")
+            };
             if theme::soft_button(ui, &palette, None, &add, false).clicked() {
                 push(
                     app,
@@ -502,6 +512,10 @@ fn conflict(app: &mut App, ui: &mut egui::Ui, id: i64) {
                     },
                 );
             }
+        }
+        // Files are never thrown away for a text.
+        if files && !editing {
+            return;
         }
         let replace = if editing {
             gettext(locale, "Cancel the edit and use the reminder")

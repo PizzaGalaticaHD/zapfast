@@ -200,12 +200,17 @@ impl App {
                     format!("{}\n{}", kept.trim_end(), reminder.text)
                 }
             };
-            if !self.events_hidden
-                && self.open_chat.as_deref() == Some(chat.as_str())
-                && self.editing.is_none()
-            {
-                self.composer = join(&self.composer);
-                self.store_draft(&chat, &self.composer);
+            if !self.events_hidden && self.open_chat.as_deref() == Some(chat.as_str()) {
+                if self.editing.is_some() {
+                    // The field holds another message: back to the dialog.
+                    let editor =
+                        Editor::new(chat, reminder.text, reminder.mentions, crate::util::now());
+                    self.reminder_editor = Some((self.account().id.clone(), editor));
+                    self.dialog = Some(Dialog::Reminders(View::Editor));
+                } else {
+                    self.composer = join(&self.composer);
+                    self.keep_field(&chat);
+                }
             } else {
                 let text = join(self.drafts.get(&chat).map_or("", String::as_str));
                 self.store_draft(&chat, &text);
@@ -218,6 +223,18 @@ impl App {
         } else {
             self.toast_error(gettext(self.locale, "The reminder could not be changed."));
         }
+    }
+
+    /// Stores what the open chat's message field holds, as leaving the chat
+    /// would: with files staged, the field is one file's caption, and the
+    /// first file's is the draft.
+    fn keep_field(&mut self, chat: &str) {
+        self.stash_caption();
+        let text = self
+            .pending
+            .first()
+            .map_or(&self.composer, |staged| &staged.caption);
+        self.store_draft(chat, text);
     }
 
     /// The person sent `text` to `chat`: the reminders it came from are done.
@@ -263,7 +280,9 @@ impl App {
     /// text: what is written there next is something else.
     fn forget_emptied_reminders(&mut self) {
         let (active, editing) = (self.active, self.editing.is_some());
-        let written = !self.composer.trim().is_empty();
+        let captioned =
+            |staged: &[Staged]| staged.iter().any(|file| !file.caption.trim().is_empty());
+        let written = !self.composer.trim().is_empty() || captioned(&self.pending);
         for (index, account) in self.accounts.iter_mut().enumerate() {
             if account.reminders_placed.is_empty() {
                 continue;
@@ -272,6 +291,7 @@ impl App {
                 reminders,
                 reminders_placed,
                 drafts,
+                attachment_drafts,
                 open_chat,
                 ..
             } = account;
@@ -287,6 +307,9 @@ impl App {
                             drafts
                                 .get(&reminder.chat)
                                 .is_some_and(|text| !text.trim().is_empty())
+                                || attachment_drafts
+                                    .get(&reminder.chat)
+                                    .is_some_and(|draft| captioned(&draft.pending))
                         }
                     })
             });
@@ -477,10 +500,13 @@ impl App {
             .map(|mention| (mention.id.clone(), mention.name.clone()))
             .collect();
         // Text a reminder brought is that reminder, put off once more.
-        let placed = self
-            .reminders
-            .iter()
-            .find(|reminder| reminder.chat == chat && self.reminders_placed.contains(&reminder.id));
+        let placed = self.reminders.iter().find(|reminder| {
+            reminder.chat == chat
+                    && self.reminders_placed.contains(&reminder.id)
+                    // With files staged, it may be another file's caption.
+                    && (self.pending.is_empty()
+                        || self.composer.contains(reminder.text.trim()))
+        });
         let mut editor = match placed {
             Some(reminder) => {
                 let mut editor = Editor::change(reminder, now);
@@ -570,7 +596,11 @@ impl App {
             self.emoji_start = None;
             self.mention_start = None;
             self.stop_composing(&editor.chat);
-            self.store_draft(&editor.chat, "");
+            // Nor does it come back when the files staged beside it go.
+            if self.before_attaching.0 == source {
+                self.before_attaching = Default::default();
+            }
+            self.keep_field(&editor.chat);
         }
         self.reminder_editor = None;
         self.dialog = editor.back.map(|chat| Dialog::Reminders(View::List(chat)));
@@ -630,10 +660,10 @@ impl App {
             return;
         }
         self.selection = None;
+        self.forget_emptied_reminders();
         let bare = self.editing.is_none() && self.pending.is_empty() && self.reply_to.is_none();
         if self.editing.is_none()
-            && !reminder.text.trim().is_empty()
-            && self.composer.trim() == reminder.text.trim()
+            && (self.reminders_placed.contains(&id) || self.composer.trim() == reminder.text.trim())
         {
             // It is there already, from an earlier click or session.
             self.reminders_placed.insert(id);
@@ -661,15 +691,18 @@ impl App {
         if self.open_chat.as_deref() != Some(reminder.chat.as_str()) {
             return;
         }
-        // An edit is of another message: the text never joins it.
-        if self.editing.take().is_some() || how == Place::Replace {
+        // An edit is of another message: the text never joins it. With files
+        // staged, the caption it hid comes back.
+        if self.editing.take().is_some() {
             self.composer.clear();
             self.composer_mentions.clear();
+            self.reload_caption();
         }
-        if how == Place::Replace {
-            self.pending.clear();
-            self.pending_view_once = false;
-            self.forget_unstaged_pictures();
+        // Staged files and their captions are never thrown away: the text
+        // joins the caption being written.
+        if how == Place::Replace && self.pending.is_empty() {
+            self.composer.clear();
+            self.composer_mentions.clear();
             self.reply_to = None;
         }
         self.composer = if self.composer.trim().is_empty() {
@@ -688,7 +721,7 @@ impl App {
         self.set_composer_cursor(ctx, self.composer.chars().count());
         self.focus_composer = true;
         self.dialog = None;
-        self.store_draft(&reminder.chat, &self.composer);
+        self.keep_field(&reminder.chat);
         self.reminders_placed.insert(id);
         let account = self.account().id.clone();
         self.notifications.clear_reminder(&account, &reminder.chat);
@@ -1035,6 +1068,92 @@ mod tests {
         });
         assert_eq!(fixture.app.editing, None);
         assert_eq!(fixture.app.composer, TEXT);
+    }
+
+    /// Files staged with a caption each: opening a reminder touches none, the
+    /// text joins only the caption the person chose, and sending the files
+    /// finishes it.
+    #[test]
+    fn staged_files_keep_their_captions() {
+        let _clock = clock(NOW);
+        for how in [Place::Append, Place::Replace] {
+            let mut fixture = fixture();
+            fixture.app.reminders = vec![reminder(1, ADA, NOW - 10)];
+            fixture.app.open_chat(ADA.into());
+            fixture.app.composer = "First caption".into();
+            fixture.app.stage(Pending::File("one.png".into()));
+            let second = fixture.app.stage(Pending::File("two.png".into()));
+            fixture.app.select_attachment(&fixture.ctx, second);
+            fixture.app.composer = "Second caption".into();
+            // From another chat, as a click on the notification may come.
+            fixture.app.open_chat(BEN.into());
+            fixture.click("1", ADA, 1);
+            assert_eq!(
+                fixture.app.dialog,
+                Some(Dialog::Reminders(View::Conflict(1)))
+            );
+            assert_eq!(fixture.app.composer, "Second caption");
+            assert_eq!(fixture.app.pending[0].caption, "First caption");
+
+            fixture.act(Act::Place { id: 1, how });
+            assert_eq!(fixture.app.pending.len(), 2);
+            assert_eq!(fixture.app.pending[0].caption, "First caption");
+            assert_eq!(fixture.app.composer, format!("Second caption\n{TEXT}"));
+
+            // On the other file's caption it is still there, and opening it
+            // again adds nothing.
+            let first = fixture.app.pending[0].id;
+            fixture.app.select_attachment(&fixture.ctx, first);
+            fixture.app.composer.clear();
+            fixture.tick();
+            fixture.click("1", ADA, 1);
+            assert_eq!(fixture.app.composer, "");
+            assert_eq!(fixture.app.dialog, None);
+            assert_eq!(
+                fixture.app.pending[1].caption,
+                format!("Second caption\n{TEXT}")
+            );
+            assert_eq!(fixture.app.reminders.len(), 1);
+            fixture.requests();
+
+            let account = fixture.first_account();
+            fixture.app.apply(
+                Action::SendPending {
+                    account,
+                    chat: ADA.into(),
+                    caption: String::new(),
+                    mentions: Vec::new(),
+                },
+                &fixture.ctx,
+            );
+            assert!(fixture.app.pending.is_empty());
+            assert!(fixture.app.reminders.is_empty());
+        }
+    }
+
+    /// A caption put off as a reminder leaves the files, and the other
+    /// captions, where they are.
+    #[test]
+    fn saving_a_caption_as_a_reminder_keeps_the_files() {
+        let _clock = clock(NOW);
+        let mut fixture = fixture();
+        fixture.app.open_chat(ADA.into());
+        fixture.app.composer = TEXT.into();
+        fixture.app.stage(Pending::File("one.png".into()));
+        fixture.app.stage(Pending::File("two.png".into()));
+        fixture.app.pending[1].caption = "Second caption".into();
+        fixture.act(Act::New);
+        assert!(fixture.app.reminder_editor.as_ref().unwrap().1.attachments);
+        fixture.act(Act::Save);
+        assert_eq!(fixture.app.composer, "");
+        assert_eq!(fixture.app.pending.len(), 2);
+        assert_eq!(fixture.app.pending[0].caption, "");
+        assert_eq!(fixture.app.pending[1].caption, "Second caption");
+        // Removing the files does not bring the text back as a draft.
+        for _ in 0..2 {
+            fixture.app.remove_pending(&fixture.ctx, 0);
+        }
+        assert_eq!(fixture.app.composer, "");
     }
 
     /// Hidden content, the app lock and a locked chat: the desktop learns

@@ -1745,6 +1745,27 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
             }
             emoji_suggestions(app, ui, id);
             mention_picker(app, ui, chat, id);
+            let caption_field = review_send
+                .is_some()
+                .then(|| super::attachment_preview::caption_field(app));
+            if let Some(notice) = caption_field
+                .as_ref()
+                .and_then(|field| field.notice.as_deref())
+            {
+                ui.horizontal_wrapped(|ui| {
+                    ui.add_space(16.0);
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(notice)
+                                .font(theme::regular(12.5))
+                                .color(palette.secondary),
+                        )
+                        .selectable(false)
+                        .wrap(),
+                    );
+                });
+                ui.add_space(4.0);
+            }
             // `consume_key(NONE, Enter)` also matches Shift+Enter. Check the
             // event modifiers directly. An active suggestion list consumes
             // plain Enter first when it has a selection.
@@ -1950,7 +1971,9 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                                     .id(id)
                                     .frame(Frame::NONE.inner_margin(margin))
                                     .hint_text(
-                                        egui::RichText::new(if app.pending.is_empty() {
+                                        egui::RichText::new(if let Some(field) = &caption_field {
+                                            field.hint.clone()
+                                        } else if app.pending.is_empty() {
                                             crate::i18n::gettext(app.locale, "Type a message")
                                                 .into_owned()
                                         } else {
@@ -2058,9 +2081,14 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                                     ui.ctx().request_discard("composer height changed");
                                 }
                                 let response = output.response.response.clone().tab_stop(Stop::Composer);
-                                let label = crate::i18n::gettext(app.locale, "Message");
+                                let label = caption_field
+                                    .as_ref()
+                                    .and_then(|field| field.label.clone())
+                                    .unwrap_or_else(|| {
+                                        crate::i18n::gettext(app.locale, "Message").into_owned()
+                                    });
                 ui.ctx()
-                    .accesskit_node_builder(response.id, |node| node.set_label(label.as_ref()));
+                    .accesskit_node_builder(response.id, |node| node.set_label(label.as_str()));
                                 let keyboard_menu = response.has_focus()
                                     && ui.input_mut(|input| super::keys::take_exact(input, Modifiers::SHIFT, Key::F10));
                                 let menu_id = egui::Popup::default_response_id(&response);
@@ -2261,7 +2289,8 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                 && (!app.composer.trim().is_empty() || !app.pending.is_empty())
             {
                 let text = std::mem::take(&mut app.composer);
-                if app.pending.is_empty() {
+                // Saving an edit sends no staged files.
+                if app.pending.is_empty() || app.editing.is_some() {
                     app.actions.push(Action::SendText {
                         chat: chat.id.clone(),
                         text,
@@ -2870,6 +2899,7 @@ struct View<'a> {
     copy_rows: Option<&'a std::sync::Mutex<Vec<crate::transcript::Row>>>,
     /// How far this chat's downloading attachments have got, by message.
     download_progress: Option<&'a HashMap<String, u8>>,
+    desktop_saves: &'a crate::desktop_save::Saves,
 }
 
 /// How far `message`'s attachment download has got, once the worker has said.
@@ -3035,7 +3065,9 @@ fn estimated_height(message: &Message, width: f32, new_day: bool, notices: usize
             let name_rows = (file_name.chars().count() as f32 / per_row)
                 .ceil()
                 .clamp(1.0, ATTACHMENT_NAME_ROWS as f32);
-            70.0 + (name_rows - 1.0) * 19.0 + caption_rows(caption)
+            70.0 + (name_rows - 1.0) * 19.0
+                + super::desktop_save::ROW_HEIGHT
+                + caption_rows(caption)
         }
         Content::Sticker { .. } => 140.0,
         Content::Audio { .. } => 60.0,
@@ -3367,6 +3399,7 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
         copy_rows: (!app.selection.as_ref().is_some_and(|(id, _)| *id == chat.id))
             .then_some(app.copy_rows.as_ref()),
         download_progress: app.download_progress.get(&chat.id),
+        desktop_saves: &app.account().desktop_saves,
     };
     let mut actions = Vec::new();
     let mut anchored = false;
@@ -8029,6 +8062,7 @@ pub(crate) fn list_menu(
         account_receipts_off: app.account_receipts_off,
         copy_rows: Some(app.copy_rows.as_ref()),
         download_progress: app.download_progress.get(&chat.id),
+        desktop_saves: &app.account().desktop_saves,
         selecting: false,
         motion_playing: None,
         starred: marks.starred.then_some(&stars),
@@ -9364,6 +9398,23 @@ fn content(
             pages,
         } => {
             document_row(ui, view, message, media, file_name, *pages, width, actions);
+            super::desktop_save::button(
+                ui,
+                super::desktop_save::Row {
+                    palette: &view.palette,
+                    locale: view.locale,
+                    saves: view.desktop_saves,
+                    message,
+                    media,
+                    chat: &view.chat.id,
+                    file_name,
+                    percent: view
+                        .download_progress
+                        .and_then(|progress| progress.get(&message.id).copied()),
+                },
+                width,
+                actions,
+            );
             caption.as_ref().and_then(|caption| {
                 rich_body(
                     ui,
@@ -13156,7 +13207,7 @@ fn selection_bar(app: &mut App, ui: &mut egui::Ui, chat: &str, selected: &[Strin
 /// documents, the cached file's name otherwise. Path separators are dropped so
 /// a crafted name cannot point the dialog somewhere else, and invisible
 /// controls so it cannot disguise its extension.
-fn attachment_name(content: &Content, path: &Path) -> String {
+pub(crate) fn attachment_name(content: &Content, path: &Path) -> String {
     let name = match content
         .document_name()
         .filter(|name| !name.trim().is_empty())
@@ -15212,6 +15263,7 @@ END:VCARD"
             account_receipts_off: false,
             copy_rows: Some(app.copy_rows.as_ref()),
             download_progress: None,
+            desktop_saves: &app.desktop_saves,
             selecting: false,
             motion_playing: None,
             starred: None,
@@ -15377,7 +15429,7 @@ END:VCARD"
         };
         let height = |name: &str| estimated_height(&document(name), 900.0, false, 0);
         let short = height("Notes.pdf");
-        assert_eq!(short, 40.0 + 70.0);
+        assert_eq!(short, 40.0 + 70.0 + crate::ui::desktop_save::ROW_HEIGHT);
         let start = "Winter 2027 price list, World of Toys ";
         let long = height(&start.repeat(2));
         assert_eq!(long, short + 19.0);

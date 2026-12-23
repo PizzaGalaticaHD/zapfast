@@ -332,11 +332,22 @@ a tile along the bottom to review another file, or **+** to add more. The
 normal composer stays below the preview for your caption, emoji and mentions;
 Send is at the right of the file strip. Enter still follows your send-key
 setting. To reply with an attachment, start a reply and then attach the file.
-When sending several files, the caption and reply quote belong to the first
-one. Hover a tile to remove that file. Click the review area's close button or
-press Escape to remove all staged files. If emoji or mention suggestions are
-open, Escape closes those first. Press Escape again to remove the files. Any
-text, mentions and reply quote stay in the composer.
+
+When sending several files, each one has its own caption. Click a tile, or press
+`Ctrl+PgUp` or `Ctrl+PgDn` (`Command` on macOS) without leaving the field, and
+write the caption of the file shown. A tile with a caption carries a small mark.
+Text you had typed before attaching becomes the first file's caption, and a
+reply quote goes with the first file only. A file without a caption goes without
+one. Audio sent as an audio message (MP3, M4A, AAC, AMR, and OGG) has no caption
+on WhatsApp: the field says so, and ZapFast does not send while that file holds
+text. Documents take captions.
+
+Hover a tile to remove that file, along with its caption. Click the review
+area's close button or press Escape to remove all staged files. If emoji or
+mention suggestions are open, Escape closes those first. Press Escape again to
+remove the files. The composer goes back to the text it held before you
+attached, so captions written for the files are discarded. The reply quote
+stays.
 
 With exactly one supported photo (JPEG, PNG, or WebP) staged, select
 the **View once** icon (a 1 inside a dashed circle) beside the caption. It lights
@@ -362,10 +373,11 @@ videos, so a QuickTime `.mov`, WebM, MKV, or AVI file goes as a document
 instead and arrives as the original file. Audio works the same way: MP3, M4A,
 AAC, AMR, and OGG go as audio messages, other formats as documents.
 
-Staged attachments stay with their chat, along with their caption and reply,
+Staged attachments stay with their chat, along with their captions and reply,
 when you switch chats or accounts, and come back when you return. Unlike text
-drafts, they are kept only while ZapFast runs. A refused attachment send goes
-back to the chat it was meant for.
+drafts, they are kept only while ZapFast runs; only the first file's caption is
+saved as the chat's text draft. A refused attachment send goes back to the chat
+it was meant for, with each caption on its file.
 
 Pinned chats stay first. Other chats with unsent text or attachments appear
 below the pins once you leave their conversation. Opening a draft, typing,
@@ -423,6 +435,18 @@ download that fails marks only its own item; click it to retry.
 A document shows its name on up to two lines, so files whose long names start
 alike can be told apart. A name longer than that is cut at the end of the
 second line; point at the document to see it whole.
+
+Under every document, sent or received, **Save to Desktop** puts a copy on
+your Desktop with one click, downloading the file first when needed; the
+button shows the download's progress. The copy keeps the document's name,
+without the characters a file name cannot have, and never replaces a file
+already there: a taken name becomes `name (2).pdf`. The button then reads
+**Show in folder** and selects the copy in your file manager; it offers to save
+again once the copy is moved, renamed or deleted, or after ZapFast restarts.
+Saving never opens the file. Downloads made by automatic download stay in
+ZapFast; only the button writes to the Desktop. Tab reaches the buttons on
+screen, and Enter or Space presses one. If there is no Desktop folder, or it cannot be
+written to, ZapFast says so; **Save as…** in the message menu still works.
 
 Incoming attachments up to 64 MiB download when they enter view if automatic
 downloads are on, or on click. Visible stickers download automatically even
@@ -485,7 +509,9 @@ notification to open the chat, in the right account, with the text in the
 message field, then press Enter. WhatsApp forbids automated sending and bans
 accounts for it, so ZapFast has no scheduled messages and this is not one. If the
 message field already holds a draft, an attachment, a reply or an edit, ZapFast
-asks first: keep your draft, add the text below it, or replace it.
+asks first: keep your draft, add the text below it, or replace it. Staged files
+and their captions always stay: the text can only join the caption you are
+writing.
 
 A reminder lives only on this computer, in the encrypted archive of its account.
 Neither your phone nor WhatsApp knows about it. ZapFast has to be running at that
