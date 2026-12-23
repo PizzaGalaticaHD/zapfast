@@ -1008,7 +1008,8 @@ fn drag_to_move(ui: &mut egui::Ui, area: Rect, embedded: bool) {
     let drag = ui.interact(
         area,
         egui::Id::unique(FLOATING_VIEWPORT).with("move"),
-        egui::Sense::drag(),
+        // Not `Sense::drag()`, which would make the empty space a Tab stop.
+        egui::Sense::DRAG,
     );
     if drag.drag_started_by(egui::PointerButton::Primary) {
         ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
