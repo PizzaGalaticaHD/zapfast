@@ -157,8 +157,8 @@ fn open_video(path: &Path, files: &Scratch, token: &Token) -> Result<Opened, Uno
         first = Some(image);
         false
     })
-    .map_err(|error| {
-        log::debug!("a video for a sticker did not open: {error}");
+    .map_err(|reason| {
+        log::debug!("a video for a sticker did not open: {reason}");
         Unopened::Unreadable
     })?;
     let image = first.ok_or(Unopened::Unreadable)?;
@@ -179,9 +179,9 @@ fn open_video(path: &Path, files: &Scratch, token: &Token) -> Result<Opened, Uno
         token.flag(),
     ) {
         Ok(sound) => (sound.filter(|samples| !samples.is_empty()), false),
-        Err(error) => {
+        Err(reason) => {
             running(token)?;
-            log::debug!("a video's sound for a sticker did not open: {error}");
+            log::debug!("a video's sound for a sticker did not open: {reason}");
             (None, true)
         }
     };
@@ -284,13 +284,13 @@ const UNREADABLE_VIDEO: &str = "This video could not be read to its end";
 pub fn open_sound(path: &Path, token: &Token) -> Result<Samples, String> {
     let samples =
         crate::audio::decode_clip(path, Duration::from_secs_f64(LONGEST_SOURCE), token.flag())
-            .map_err(|error| {
+            .map_err(|reason| {
                 if token.cancelled() {
                     CANCELLED.to_owned()
-                } else if error == crate::audio::TOO_LONG {
+                } else if reason == crate::audio::TOO_LONG {
                     "This sound is too long. Choose one of up to 5 minutes".to_owned()
                 } else {
-                    log::debug!("a sound for a sticker did not open: {error}");
+                    log::debug!("a sound for a sticker did not open: {reason}");
                     "This sound could not be read. Use an MP3, M4A, WAV, OGG, or MP4 file"
                         .to_owned()
                 }

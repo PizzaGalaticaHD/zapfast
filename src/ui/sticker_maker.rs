@@ -11,7 +11,7 @@ use crate::sticker_draft::{Clip, Fit, JobKind, Opening, SoundSource, StickerDraf
 use crate::theme::{self, Icon, Palette};
 
 /// Height of the picture area where the window has room for it.
-const VIEW: f32 = 280.0;
+const VIEW: f32 = 260.0;
 /// What the dialog needs around its scrolling part: margins, title, buttons.
 const CHROME: f32 = 190.0;
 /// The most characters of a sound file's name on its button.
@@ -33,13 +33,19 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             .as_ref()
             .is_some_and(|job| job.kind != JobKind::Frame);
     let window = ui.ctx().content_rect().height();
-    egui::ScrollArea::vertical()
+    // A short window scrolls; its bar then gets room beside the controls.
+    let scrolls = egui::Id::unique("sticker-maker-scrolls");
+    let bar = if ui.data(|data| data.get_temp(scrolls)).unwrap_or(false) {
+        14.0
+    } else {
+        0.0
+    };
+    let scrolled = egui::ScrollArea::vertical()
         .id_salt("sticker-maker")
         .max_height((window - CHROME).max(120.0))
         .auto_shrink([false, true])
         .show(ui, |ui| {
-            // Keeps the scroll bar of a short window off the controls.
-            ui.set_width(ui.available_width() - 2.0);
+            ui.set_width(ui.available_width() - bar);
             sound_row(app, ui, &mut draft, busy);
             if recording {
                 recording_row(app, ui, &draft);
@@ -64,7 +70,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 });
             }
             ui.add_space(6.0);
-            let height = (window * 0.36).clamp(120.0, VIEW);
+            let height = (window * 0.3).clamp(120.0, VIEW);
             if draft.previewing && draft.current().is_some() {
                 made_view(app, ui, &draft, height);
             } else {
@@ -80,6 +86,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 options(ui, locale, &palette, &mut draft);
             });
         });
+    let overflows = scrolled.content_size.y > scrolled.inner_rect.height() + 0.5;
+    if overflows != (bar > 0.0) {
+        ui.data_mut(|data| data.insert_temp(scrolls, overflows));
+        ui.ctx().request_repaint();
+    }
     status(app, ui, &draft);
     buttons(app, ui, &draft, busy);
     app.sticker_draft = Some(draft);
