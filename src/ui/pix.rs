@@ -119,13 +119,15 @@ fn form(app: &mut App, ui: &mut egui::Ui, saved: bool) {
                 app.actions.push(Action::CloseDialog);
             }
         }
-        ui.add_enabled_ui(checked.is_ok(), |ui| {
-            if theme::pill_button(ui, &palette, &gettext(locale, "Save key"), true).clicked()
-                && let Ok(key) = checked
-            {
-                app.actions.push(Action::Share(ShareAction::SavePix(key)));
-            }
-        });
+        // Not a nested `add_enabled_ui`, which would not wrap when narrow.
+        if checked.is_err() {
+            ui.disable();
+        }
+        if theme::pill_button(ui, &palette, &gettext(locale, "Save key"), true).clicked()
+            && let Ok(key) = checked
+        {
+            app.actions.push(Action::Share(ShareAction::SavePix(key)));
+        }
     });
 }
 
@@ -187,12 +189,14 @@ fn preview(app: &mut App, ui: &mut egui::Ui, chat: &str, key: &crate::pix::PixKe
         if theme::soft_button(ui, &palette, None, &gettext(locale, "Cancel"), false).clicked() {
             app.actions.push(Action::CloseDialog);
         }
-        ui.add_enabled_ui(app.link.is_connected(), |ui| {
-            if theme::pill_button(ui, &palette, &gettext(locale, "Send key"), true).clicked() {
-                app.actions.push(Action::Share(ShareAction::SendPix {
-                    chat: chat.to_owned(),
-                }));
-            }
-        });
+        // Not a nested `add_enabled_ui`, which would not wrap when narrow.
+        if !app.link.is_connected() {
+            ui.disable();
+        }
+        if theme::pill_button(ui, &palette, &gettext(locale, "Send key"), true).clicked() {
+            app.actions.push(Action::Share(ShareAction::SendPix {
+                chat: chat.to_owned(),
+            }));
+        }
     });
 }

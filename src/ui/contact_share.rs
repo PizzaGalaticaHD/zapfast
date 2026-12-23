@@ -136,11 +136,13 @@ fn choose(app: &mut App, ui: &mut egui::Ui, chat: &str) {
         if theme::soft_button(ui, &palette, None, &gettext(locale, "Cancel"), false).clicked() {
             app.actions.push(Action::CloseDialog);
         }
-        ui.add_enabled_ui(picked > 0, |ui| {
-            if theme::pill_button(ui, &palette, &gettext(locale, "Next"), true).clicked() {
-                app.share.contacts_ready = true;
-            }
-        });
+        // Not a nested `add_enabled_ui`, which would not wrap when narrow.
+        if picked == 0 {
+            ui.disable();
+        }
+        if theme::pill_button(ui, &palette, &gettext(locale, "Next"), true).clicked() {
+            app.share.contacts_ready = true;
+        }
     });
 }
 
@@ -183,13 +185,15 @@ fn preview(app: &mut App, ui: &mut egui::Ui, chat: &str) {
         if theme::soft_button(ui, &palette, None, &gettext(locale, "Back"), false).clicked() {
             app.share.contacts_ready = false;
         }
-        ui.add_enabled_ui(app.link.is_connected(), |ui| {
-            if theme::pill_button(ui, &palette, &gettext(locale, "Send"), true).clicked() {
-                app.actions.push(Action::Share(ShareAction::SendContacts {
-                    chat: chat.to_owned(),
-                    contacts: app.share.contacts.clone(),
-                }));
-            }
-        });
+        // Not a nested `add_enabled_ui`, which would not wrap when narrow.
+        if !app.link.is_connected() {
+            ui.disable();
+        }
+        if theme::pill_button(ui, &palette, &gettext(locale, "Send"), true).clicked() {
+            app.actions.push(Action::Share(ShareAction::SendContacts {
+                chat: chat.to_owned(),
+                contacts: app.share.contacts.clone(),
+            }));
+        }
     });
 }

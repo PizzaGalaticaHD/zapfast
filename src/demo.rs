@@ -27372,6 +27372,8 @@ mod tests {
         draw(&mut app, vec![enter(true)]);
         draw(&mut app, vec![enter(false)]);
         assert!(app.composer_tools_open, "Enter opens the menu");
+        // The window's own Tab order stands back while a menu is open.
+        assert!(egui::Popup::is_any_open(&ctx));
         let (first, _) = plus_row(&ctx, Item::Document);
         assert_eq!(ctx.memory(|memory| memory.focused()), Some(first));
         let tab = |pressed| egui::Event::Key {

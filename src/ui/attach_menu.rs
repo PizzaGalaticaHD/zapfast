@@ -138,6 +138,10 @@ pub(crate) fn row_id(item: Item) -> egui::Id {
     egui::Id::unique(("attach-menu-row", item as usize))
 }
 
+fn menu_id(plus: &egui::Response) -> egui::Id {
+    plus.id.with("composer-tools")
+}
+
 /// Draws the menu while it is open, and opens or closes it from `plus`.
 pub(super) fn show(app: &mut App, chat: &Chat, plus: &egui::Response) {
     let ctx = plus.ctx.clone();
@@ -158,6 +162,15 @@ pub(super) fn show(app: &mut App, chat: &Chat, plus: &egui::Response) {
     if draw_open && !picker_open {
         draw(app, chat, plus, &mut draw_open, from_keys);
     }
+    // `open_bool` leaves the menu out of egui's record of open popups, which
+    // is what keeps Tab and typed letters inside a menu: without it Tab goes
+    // on to the window's own stops.
+    let id = menu_id(plus);
+    if draw_open && !picker_open {
+        egui::Popup::open_id(&ctx, id);
+    } else {
+        egui::Popup::close_id(&ctx, id);
+    }
     // Escape hands the focus back to the button that opened the menu.
     if open && !draw_open && ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
         plus.request_focus();
@@ -173,7 +186,7 @@ fn draw(app: &mut App, chat: &Chat, plus: &egui::Response, open: &mut bool, from
     let labels = Item::ALL.map(|item| item.label(locale));
     let room = plus.rect.top() - plus.ctx.content_rect().top();
     egui::Popup::menu(plus)
-        .id(plus.id.with("composer-tools"))
+        .id(menu_id(plus))
         .open_bool(open)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
         .frame(widgets::menu_frame(&palette))

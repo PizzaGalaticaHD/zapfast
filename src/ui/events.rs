@@ -65,21 +65,23 @@ pub(super) fn create(app: &mut App, ui: &mut egui::Ui, chat: &str) {
         if theme::soft_button(ui, &palette, None, &gettext(locale, "Cancel"), false).clicked() {
             app.actions.push(Action::CloseDialog);
         }
-        ui.add_enabled_ui(plan.is_ok() && !sending && app.link.is_connected(), |ui| {
-            let label = if sending {
-                gettext(locale, "Sending…")
-            } else {
-                gettext(locale, "Send event")
-            };
-            if theme::pill_button(ui, &palette, &label, true).clicked()
-                && let Ok(plan) = plan
-            {
-                app.actions.push(Action::Share(ShareAction::CreateEvent {
-                    chat: chat.to_owned(),
-                    plan,
-                }));
-            }
-        });
+        // Not a nested `add_enabled_ui`, which would not wrap when narrow.
+        if plan.is_err() || sending || !app.link.is_connected() {
+            ui.disable();
+        }
+        let label = if sending {
+            gettext(locale, "Sending…")
+        } else {
+            gettext(locale, "Send event")
+        };
+        if theme::pill_button(ui, &palette, &label, true).clicked()
+            && let Ok(plan) = plan
+        {
+            app.actions.push(Action::Share(ShareAction::CreateEvent {
+                chat: chat.to_owned(),
+                plan,
+            }));
+        }
     });
 }
 
