@@ -103,6 +103,15 @@ pub struct Account {
     pub location_draft: String,
     /// The message asking for our location that the open dialog answers.
     pub location_request: Option<String>,
+    /// Texts waiting for their person to send them, soonest first.
+    pub reminders: Vec<crate::reminders::Reminder>,
+    /// Reminders whose text is in their chat's message field.
+    pub(crate) reminders_placed: HashSet<i64>,
+    /// Reminders announced this session, by id and time, and those canceled
+    /// or finished: an answer already on its way from the archive changes
+    /// neither.
+    pub(crate) reminders_announced: HashSet<(i64, i64)>,
+    pub(crate) reminders_gone: HashSet<i64>,
     pub poll_creating: bool,
     pub poll_voting: HashSet<(ChatId, String)>,
     pub contact_edit: Option<(String, String)>,
@@ -305,6 +314,10 @@ impl Account {
             poll_draft: Default::default(),
             location_draft: String::new(),
             location_request: None,
+            reminders: Vec::new(),
+            reminders_placed: HashSet::new(),
+            reminders_announced: HashSet::new(),
+            reminders_gone: HashSet::new(),
             poll_creating: false,
             poll_voting: HashSet::new(),
             contact_edit: None,

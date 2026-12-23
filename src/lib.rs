@@ -49,6 +49,7 @@ pub mod paths;
 pub mod privacy;
 pub mod proxy;
 pub mod qr;
+pub mod reminders;
 pub mod safety;
 pub mod scam;
 pub mod settings;

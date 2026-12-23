@@ -63,6 +63,7 @@ mod new_group;
 mod poll_history;
 mod polls;
 mod prefetch;
+mod reminders;
 mod scam;
 mod star_recovery;
 mod statuses;
@@ -2529,6 +2530,7 @@ impl Worker {
                     | Event::BlocklistMapped { .. }
                     | Event::Chats(_)
                     | Event::Drafts(_)
+                    | Event::Reminders(_)
                     | Event::ChatHits { .. }
                     | Event::ChatUpdated(_)
                     | Event::Messages { .. }
@@ -2940,6 +2942,7 @@ impl Worker {
                 self.emit_labels();
                 self.emit_communities();
                 self.emit(Event::Drafts(self.archive.drafts().unwrap_or_default()));
+                self.emit_reminders();
             }
             Err(error) => log::warn!("could not list chats: {error}"),
         }
@@ -5719,6 +5722,7 @@ impl Worker {
         self.emit_labels();
         self.emit_communities();
         self.emit(Event::Drafts(Vec::new()));
+        self.emit(Event::Reminders(Vec::new()));
         self.privacy_ready = false;
         self.privacy_confirmed = false;
         self.privacy_snapshot = false;
@@ -8710,6 +8714,7 @@ impl Worker {
                     eprintln!("draft not stored: {error}");
                 }
             }
+            Command::Reminder(request) => self.handle_reminder(request),
             Command::Composing { chat, composing } => {
                 let (Some(client), Some(jid)) = (self.client.clone(), Self::jid_of(&chat)) else {
                     return;

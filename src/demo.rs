@@ -1,6 +1,7 @@
 //! Offline sample data for screenshots, recorded tours, and headless UI tests.
 
 mod identity;
+mod reminders;
 pub mod stock;
 pub mod tour;
 
@@ -2713,7 +2714,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
         return;
     };
     for part in page.split(',').map(str::trim) {
-        if identity::show(app, part) {
+        if identity::show(app, part) || reminders::show(app, part) {
             continue;
         }
         match part {
@@ -11141,6 +11142,11 @@ mod tests {
             "scam-report",
             "location-request",
             "location-share",
+            "reminder-new",
+            "reminder-list",
+            "reminder-pending",
+            "reminder-due",
+            "reminder-conflict",
             "group-description",
             "group-info",
             "group-info-rename",
@@ -20559,7 +20565,7 @@ mod tests {
     }
 
     /// The label of the node with keyboard focus, as a screen reader gets it.
-    fn focused_label(app: &mut App, ctx: &egui::Context) -> Option<String> {
+    pub(super) fn focused_label(app: &mut App, ctx: &egui::Context) -> Option<String> {
         let tree = tree_after(app, ctx, None);
         node(&tree, tree.focus).and_then(|node| node.label().map(str::to_owned))
     }
@@ -27319,8 +27325,8 @@ mod tests {
             (id, ctx.read_response(id).unwrap().rect.center())
         };
         // Row 0 sends files, row 1 takes a photo, row 2 documents, row 3
-        // sends a location, row 4 creates a poll.
-        for row in [0.0, 1.0, 2.0, 3.0, 4.0] {
+        // sends a location, row 4 creates a poll, row 5 sets a reminder.
+        for row in [0.0, 1.0, 2.0, 3.0, 4.0, 5.0] {
             let mut app = app();
             app.settings.show_shortcut_hints = false;
             let chat = app.open_chat.clone().unwrap();
@@ -27340,7 +27346,7 @@ mod tests {
             );
             let item = egui::pos2(
                 menu.center().x,
-                menu.top() + menu.height() * (1.0 + 2.0 * row) / 10.0,
+                menu.top() + menu.height() * (1.0 + 2.0 * row) / 12.0,
             );
             click(&mut app, &ctx, item);
             assert!(
@@ -27368,6 +27374,14 @@ mod tests {
             } else if row == 3.0 {
                 assert_eq!(picked, None);
                 assert_eq!(app.dialog, Some(crate::model::Dialog::SendLocation(chat)));
+            } else if row == 5.0 {
+                assert_eq!(picked, None);
+                assert_eq!(
+                    app.dialog,
+                    Some(crate::model::Dialog::Reminders(
+                        crate::reminders::View::Editor
+                    ))
+                );
             } else {
                 assert_eq!(picked, None);
                 assert_eq!(app.dialog, Some(crate::model::Dialog::CreatePoll(chat)));

@@ -30,6 +30,7 @@ pub mod pane;
 pub mod picker;
 pub mod polls;
 pub mod rail;
+pub(crate) mod reminders;
 mod scam;
 pub mod settings;
 mod sticker_maker;
