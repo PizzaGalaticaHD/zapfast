@@ -403,6 +403,18 @@ A document shows its name on up to two lines, so files whose long names start
 alike can be told apart. A name longer than that is cut at the end of the
 second line; point at the document to see it whole.
 
+Under every document, sent or received, **Save to Desktop** puts a copy on
+your Desktop with one click, downloading the file first when needed; the
+button shows the download's progress. The copy keeps the document's name,
+without the characters a file name cannot have, and never replaces a file
+already there: a taken name becomes `name (2).pdf`. The button then reads
+**Show in folder** and selects the copy in your file manager; it offers to save
+again once the copy is moved, renamed or deleted, or after ZapFast restarts.
+Saving never opens the file. Downloads made by automatic download stay in
+ZapFast; only the button writes to the Desktop. Tab reaches the button, and
+Enter or Space presses it. If there is no Desktop folder, or it cannot be
+written to, ZapFast says so; **Save as…** in the message menu still works.
+
 Incoming attachments up to 64 MiB download when they enter view if automatic
 downloads are on, or on click. Visible stickers download automatically even
 when that setting is off. Larger attachments never download on their own:

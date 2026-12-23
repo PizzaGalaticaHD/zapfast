@@ -89,6 +89,8 @@ pub struct Account {
     /// How far each downloading attachment has got, by chat and message, as
     /// the worker last said.
     pub download_progress: HashMap<ChatId, HashMap<String, u8>>,
+    /// Documents this session saved, or is saving, to the Desktop.
+    pub desktop_saves: crate::desktop_save::Saves,
     /// Files going out, oldest first, for the strip above the composer.
     pub uploads: Vec<crate::model::Upload>,
     pub stickers: Vec<PathBuf>,
@@ -285,6 +287,7 @@ impl Account {
             avatar_revalidations: HashMap::new(),
             played_told: HashSet::new(),
             download_progress: HashMap::new(),
+            desktop_saves: Default::default(),
             uploads: Vec::new(),
             stickers: Vec::new(),
             stickers_received: Vec::new(),

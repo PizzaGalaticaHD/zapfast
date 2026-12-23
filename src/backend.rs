@@ -877,6 +877,14 @@ pub enum Command {
         message: String,
         path: PathBuf,
     },
+    /// Copies a downloaded document to the Desktop without replacing anything
+    /// there; `name` is the one "Save as…" would suggest.
+    SaveToDesktop {
+        chat: ChatId,
+        message: String,
+        source: PathBuf,
+        name: String,
+    },
     /// Asks for one folder, then saves every named attachment into it.
     SaveAttachments {
         files: Vec<(std::path::PathBuf, String)>,
@@ -1352,6 +1360,13 @@ pub enum Command {
 
 #[derive(Debug)]
 pub enum Event {
+    /// A document's copy on the Desktop, or why there is none.
+    SavedToDesktop {
+        chat: ChatId,
+        message: String,
+        source: PathBuf,
+        result: Result<PathBuf, crate::desktop_save::SaveError>,
+    },
     Blocklist {
         state: crate::blocking::Blocklist,
         error: Option<crate::blocking::Failure>,

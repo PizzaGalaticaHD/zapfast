@@ -5283,6 +5283,12 @@ impl App {
                 None => {}
             },
             Event::UploadEnded { id } => self.uploads.retain(|upload| upload.id != id),
+            Event::SavedToDesktop {
+                chat,
+                message,
+                source,
+                result,
+            } => self.saved_to_desktop(&chat, &message, source, result),
             Event::Motion {
                 chat,
                 message,
@@ -6808,6 +6814,11 @@ impl App {
         card: Option<usize>,
         result: Result<PathBuf, String>,
     ) {
+        // Before anything looks for the message: a save waits for the file
+        // even when the transcript no longer holds it.
+        if card.is_none() {
+            self.desktop_save_arrived(chat, id, &result);
+        }
         // Taken before the message's media is borrowed for the rest.
         let locale = self.locale;
         if card.is_none()
@@ -9256,6 +9267,8 @@ impl App {
                 }
             }
             Action::CancelChatExport => self.backend.send(Command::CancelChatExport),
+            Action::SaveToDesktop { chat, message } => self.save_to_desktop(chat, message, ctx),
+            Action::ShowDesktopCopy { chat, message } => self.show_desktop_copy(chat, message),
             Action::SaveAttachmentAs { path, name } => {
                 self.backend
                     .send(Command::SaveAttachmentAs { source: path, name });
@@ -14188,6 +14201,7 @@ fn notification_eligible(chat: &Chat, now: i64, message_at: i64) -> bool {
 
 mod calls;
 pub use calls::{CallLayout, CallPerson};
+mod desktop_save;
 
 /// The composer characters in `start..end`, if the range is a real one.
 fn composer_char_range(text: &str, start: usize, end: usize) -> Option<String> {

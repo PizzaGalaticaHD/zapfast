@@ -1042,6 +1042,77 @@ pub(crate) const LONG_DOCUMENT_NAMES: [&str; 3] = [
     "Winter 2027 price list, World of Toys catalogue, wholesale terms, delivery calendar and the full list of discontinued items (C).pdf",
 ];
 
+/// The documents of the Save to Desktop page: one already saved, one being
+/// downloaded to be saved, and one not downloaded yet, in that order.
+pub const DESKTOP_DOCUMENTS: [&str; 3] = [
+    "Meeting notes.pdf",
+    "Engine drawings.zip",
+    "Punch card catalogue.pdf",
+];
+
+/// Ada's documents, each at another step of saving to the Desktop. Nothing is
+/// written outside the demo's own folders.
+fn desktop_save_sample(app: &mut App) {
+    let id = SAMPLES[0].id;
+    let folder = app.dirs.media_cache_dir().join("demo-desktop");
+    let copy = folder.join(DESKTOP_DOCUMENTS[0]);
+    if std::fs::create_dir_all(&folder).is_err() || std::fs::write(&copy, b"demo").is_err() {
+        return;
+    }
+    let Some(conversation) = app.conversations.get_mut(id) else {
+        return;
+    };
+    let Some(last) = conversation.messages.last().cloned() else {
+        return;
+    };
+    for (index, name) in DESKTOP_DOCUMENTS.iter().enumerate() {
+        let mut row = last.clone();
+        row.id = format!("ada-desktop-{index}");
+        row.from_me = false;
+        row.sender = id.into();
+        row.quoted = None;
+        row.reactions.clear();
+        row.mentions.clear();
+        row.thumbnail = None;
+        row.edited = false;
+        row.forwarded = false;
+        row.timestamp += 60 * (index as i64 + 1);
+        // Above the automatic limit, so the card waits for the reader.
+        let mut file = media("application/pdf", 90_000_000 + index as u64, None, None);
+        match index {
+            0 => file.path = Some(copy.clone()),
+            1 => file.state = crate::model::MediaState::Downloading,
+            _ => {}
+        }
+        row.content = crate::model::Content::Document {
+            media: file,
+            file_name: (*name).into(),
+            caption: None,
+            pages: None,
+        };
+        conversation.messages.push(row);
+    }
+    let waiting = conversation
+        .messages
+        .iter()
+        .find(|row| row.id == "ada-desktop-1")
+        .map(|row| row.content.clone());
+    app.desktop_saves
+        .set(id, "ada-desktop-0", crate::desktop_save::State::Saved(copy));
+    if let Some(content) = waiting {
+        app.desktop_saves.set(
+            id,
+            "ada-desktop-1",
+            crate::desktop_save::State::Waiting(Box::new(content)),
+        );
+    }
+    app.download_progress
+        .entry(id.to_owned())
+        .or_default()
+        .insert("ada-desktop-1".to_owned(), 45);
+    app.scroll_to_bottom = true;
+}
+
 /// Ada sends documents whose long names share their start.
 fn long_document_names_sample(app: &mut App) {
     let id = SAMPLES[0].id;
@@ -4723,6 +4794,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                 shared_pack_sample(app, part == "sticker-pack-view")
             }
             "long-document-names" => long_document_names_sample(app),
+            "desktop-save" => desktop_save_sample(app),
             "gifs" | "gifs-more" => {
                 app.gif_next_offset = (part == "gifs-more").then_some(24);
                 app.picker = Some(crate::model::PickerTab::Gifs);
@@ -7000,6 +7072,118 @@ mod tests {
                 .any(|m| matches!(m.content, Content::Revoked))
         );
         assert!(ada.messages.iter().any(|m| m.quoted.is_some()));
+    }
+
+    /// The Save to Desktop page: each document's button says where it stands
+    /// and sits under its card, and nothing but a document has one.
+    #[test]
+    fn documents_offer_to_save_to_the_desktop() {
+        use crate::ui::desktop_save::{ROW_HEIGHT, button_id};
+        let (ctx, drawn) = painted_texts("desktop-save");
+        for words in ["Show in folder", "Downloading… 45%", "Save to Desktop"] {
+            assert!(
+                drawn.iter().any(|(text, _)| text == words),
+                "no {words:?} button"
+            );
+        }
+        let chat = SAMPLES[0].id;
+        let rect_of = |id: egui::Id| ctx.data(|data| data.get_temp::<egui::Rect>(id));
+        for index in 0..DESKTOP_DOCUMENTS.len() {
+            let id = format!("ada-desktop-{index}");
+            let button = rect_of(button_id(chat, &id)).expect("a button under the document");
+            let card = rect_of(crate::ui::conversation::bubble_id(chat, &id).with("card"))
+                .expect("the document's card");
+            assert!(button.top() >= card.bottom(), "{id}: {button:?} {card:?}");
+            assert!(
+                (button.width() - card.width()).abs() < 1.0,
+                "{id}: {button:?} {card:?}"
+            );
+            // What the transcript assumes for a row it has not drawn yet.
+            assert!(
+                (button.bottom() - card.bottom() - ROW_HEIGHT).abs() <= 2.0,
+                "{id}: {button:?} {card:?}"
+            );
+        }
+        for other in [
+            "ada-photo",
+            "ada-voice",
+            "you-voice",
+            "ada-reply",
+            "ada-link",
+        ] {
+            assert_eq!(rect_of(button_id(chat, other)), None, "{other}");
+        }
+    }
+
+    /// Tab reaches each document's button, rings it, and Enter presses it;
+    /// screen readers hear which file it saves.
+    #[test]
+    fn save_to_desktop_works_from_the_keyboard() {
+        use crate::backend::Command;
+        use crate::ui::desktop_save::button_id;
+        let mut app = app();
+        apply_flags(&mut app, Some("desktop-save"));
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        app.attach(&ctx);
+        render(&mut app, &ctx);
+        let names: Vec<String> = accessible_nodes(&mut app, &ctx, Vec::new())
+            .into_iter()
+            .filter(|(_, role, _)| *role == egui::accesskit::Role::Button)
+            .map(|(name, _, _)| name)
+            .collect();
+        for name in [
+            "Show in folder: Meeting notes.pdf",
+            "Save to Desktop: Punch card catalogue.pdf",
+        ] {
+            assert!(names.iter().any(|found| found == name), "{names:?}");
+        }
+        let chat = SAMPLES[0].id;
+        let tab_to = |app: &mut App, message: &str| {
+            let target = button_id(chat, message);
+            for _ in 0..60 {
+                press_key(app, &ctx, egui::Key::Tab, egui::Modifiers::NONE);
+                if ctx.memory(|memory| memory.focused()) == Some(target) {
+                    let button = ctx
+                        .data(|data| data.get_temp::<egui::Rect>(target))
+                        .expect("the button");
+                    let ring = ctx
+                        .data(|data| data.get_temp::<egui::Rect>(crate::ui::focus_ring_id()))
+                        .expect("a focus ring");
+                    assert!(
+                        ring.expand(1.0).contains_rect(button),
+                        "{ring:?} {button:?}"
+                    );
+                    app.backend.take_demo_commands();
+                    press_key(app, &ctx, egui::Key::Enter, egui::Modifiers::NONE);
+                    return app.backend.take_demo_commands();
+                }
+            }
+            panic!("Tab never reached the button of {message}");
+        };
+        let sent = tab_to(&mut app, "ada-desktop-2");
+        assert!(
+            sent.iter().any(|command| matches!(
+                command,
+                Command::Download { manual: true, message, .. } if message == "ada-desktop-2"
+            )),
+            "{sent:?}"
+        );
+        let sent = tab_to(&mut app, "ada-desktop-0");
+        assert!(
+            sent.iter().any(|command| matches!(
+                command,
+                Command::ShowFileInFolder { message, path, .. }
+                    if message == "ada-desktop-0" && path.ends_with(DESKTOP_DOCUMENTS[0])
+            )),
+            "{sent:?}"
+        );
+        assert!(
+            !sent
+                .iter()
+                .any(|command| matches!(command, Command::SaveToDesktop { .. })),
+            "{sent:?}"
+        );
     }
 
     #[test]
@@ -10910,6 +11094,7 @@ mod tests {
             "sticker-sound-bubble",
             "sticker-pack-message",
             "long-document-names",
+            "desktop-save",
             "sticker-maker",
             "sticker-pack-view",
             "typing",

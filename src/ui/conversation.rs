@@ -2847,6 +2847,7 @@ struct View<'a> {
     copy_rows: Option<&'a std::sync::Mutex<Vec<crate::transcript::Row>>>,
     /// How far this chat's downloading attachments have got, by message.
     download_progress: Option<&'a HashMap<String, u8>>,
+    desktop_saves: &'a crate::desktop_save::Saves,
 }
 
 /// How far `message`'s attachment download has got, once the worker has said.
@@ -3007,7 +3008,9 @@ fn estimated_height(message: &Message, width: f32, new_day: bool, notices: usize
             let name_rows = (file_name.chars().count() as f32 / per_row)
                 .ceil()
                 .clamp(1.0, ATTACHMENT_NAME_ROWS as f32);
-            70.0 + (name_rows - 1.0) * 19.0 + caption_rows(caption)
+            70.0 + (name_rows - 1.0) * 19.0
+                + super::desktop_save::ROW_HEIGHT
+                + caption_rows(caption)
         }
         Content::Sticker { .. } => 140.0,
         Content::Audio { .. } => 60.0,
@@ -3337,6 +3340,7 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
         copy_rows: (!app.selection.as_ref().is_some_and(|(id, _)| *id == chat.id))
             .then_some(app.copy_rows.as_ref()),
         download_progress: app.download_progress.get(&chat.id),
+        desktop_saves: &app.account().desktop_saves,
     };
     let mut actions = Vec::new();
     let mut anchored = false;
@@ -7933,6 +7937,7 @@ pub(crate) fn list_menu(
         account_receipts_off: app.account_receipts_off,
         copy_rows: Some(app.copy_rows.as_ref()),
         download_progress: app.download_progress.get(&chat.id),
+        desktop_saves: &app.account().desktop_saves,
         selecting: false,
         motion_playing: None,
         starred: marks.starred.then_some(&stars),
@@ -9176,6 +9181,23 @@ fn content(
                 Icon::FileText,
                 file_name,
                 &detail.join(" · "),
+                width,
+                actions,
+            );
+            super::desktop_save::button(
+                ui,
+                super::desktop_save::Row {
+                    palette: &view.palette,
+                    locale: view.locale,
+                    saves: view.desktop_saves,
+                    message,
+                    media,
+                    chat: &view.chat.id,
+                    file_name,
+                    percent: view
+                        .download_progress
+                        .and_then(|progress| progress.get(&message.id).copied()),
+                },
                 width,
                 actions,
             );
@@ -12932,7 +12954,7 @@ fn selection_bar(app: &mut App, ui: &mut egui::Ui, chat: &str, selected: &[Strin
 /// documents, the cached file's name otherwise. Path separators are dropped so
 /// a crafted name cannot point the dialog somewhere else, and invisible
 /// controls so it cannot disguise its extension.
-fn attachment_name(content: &Content, path: &Path) -> String {
+pub(crate) fn attachment_name(content: &Content, path: &Path) -> String {
     let name = match content {
         Content::Document { file_name, .. } if !file_name.trim().is_empty() => file_name.clone(),
         _ => path
@@ -14691,6 +14713,7 @@ END:VCARD"
             account_receipts_off: false,
             copy_rows: Some(app.copy_rows.as_ref()),
             download_progress: None,
+            desktop_saves: &app.desktop_saves,
             selecting: false,
             motion_playing: None,
             starred: None,
@@ -14856,7 +14879,7 @@ END:VCARD"
         };
         let height = |name: &str| estimated_height(&document(name), 900.0, false, 0);
         let short = height("Notes.pdf");
-        assert_eq!(short, 40.0 + 70.0);
+        assert_eq!(short, 40.0 + 70.0 + crate::ui::desktop_save::ROW_HEIGHT);
         let start = "Winter 2027 price list, World of Toys ";
         let long = height(&start.repeat(2));
         assert_eq!(long, short + 19.0);

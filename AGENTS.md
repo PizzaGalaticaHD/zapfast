@@ -578,6 +578,20 @@ protocol. These notes are for coding agents and new contributors.
   "... · click to retry". Copied text is refined by
   `transcript::refine`: emoji placeholders map back through each row's
   `placements`.
+- **Save to Desktop**, the button under every document card
+  (`ui/desktop_save.rs`), goes through `Action::SaveToDesktop` and
+  `Command::SaveToDesktop` (`app/desktop_save.rs`, `desktop_save.rs`). A file
+  not here yet downloads as a click would (`manual: true`), and the request
+  waits in `Saves` for `Event::Media`; only the button asks, so automatic
+  downloads never reach the Desktop. The copy takes the name "Save as…"
+  suggests, cleaned by `desktop_save::desktop_name`, goes to a temporary file
+  in the Desktop first and is renamed with `persist_noclobber`: nothing is
+  replaced ("name (2)"), no partial file is left, and it is never opened. The
+  Desktop comes from `directories` and is never created; tests write only to
+  temporary folders. What was saved is remembered per account while ZapFast
+  runs only: the copy is the person's to move or delete, so a stored record
+  would need a migration and could still be wrong. Only documents have the
+  button (view-once and unavailable messages are never documents).
 - History sync can bring a chat with a name and no messages at all; a
   history request for such a chat is anchored at the present with an
   empty message id (`worker::fetch_older`), and the app asks the phone
