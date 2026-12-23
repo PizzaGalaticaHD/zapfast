@@ -275,13 +275,32 @@ sticker, named by the sticker's content, so the same picture is added once
 however many chats it came from. Deleting a pack removes its copies and leaves
 your favorites and other packs alone.
 
-To make a sticker from a picture, click **Make a sticker from a picture…**
-under **+** and choose a PNG, JPEG, WebP, or GIF. Drag the square to choose
-the part you want and use **Size** to resize it. A picture with a transparent
-background keeps it unless you turn that off, and then the background becomes
-white. Type the emojis that describe it, for search here and for WhatsApp's
-sticker suggestions, then **Send** it to the open chat or **Add to favorites**.
-The sticker is a 512 × 512 WebP under WhatsApp's 100 KB limit.
+To make a sticker, click **Make a sticker** in the recent or favorite stickers,
+or **Make a sticker from a picture or video…** under **+**. Choose a PNG, JPEG,
+WebP, or GIF picture, or a video. MP4 videos with H.264 open on their own; other
+formats need ffmpeg installed. Drag the square to choose the part you want and
+use **Size** to resize it. A picture with a transparent background keeps it
+unless you turn that off, and then the background becomes white. Type the emojis
+that describe it, for search here and for WhatsApp's sticker suggestions, then
+**Send** it to the open chat or **Add to favorites**. **Preview** shows the
+sticker as it will be sent.
+
+A sticker can carry one sound. The button at the top chooses it: the video's
+own, a sound file from your computer, a recording from your microphone, or none.
+The play button beside it plays the sound as it will be sent; it never plays by
+itself.
+
+A video sticker, with its sound, can last up to 5 seconds, and the sound of a
+still picture up to 10 seconds. When a video or sound is longer, choose which
+part to keep or speed it all up, by 3 times at most; nothing is cut without
+asking. Videos and sounds of up to 5 minutes can be opened, and recordings stop
+at the limit. Closing the dialog, or **Stop** while the sticker is being made,
+cancels it and deletes its temporary files.
+
+The sticker is a 512 × 512 WebP, of up to 100 KB for a picture and 500 KB for a
+video, and its sound is Ogg/Opus in mono with the volume evened out. Favorites
+and your packs keep the sound. **Save as…** saves only the picture, and packs
+shared in a chat do not carry the sounds of their stickers.
 
 ## Attachments
 

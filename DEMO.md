@@ -96,6 +96,11 @@ bar of a voice call answered from the card, `call-bar-devices` with its devices
 open, and `call-later` rings after six seconds, to try the card over another
 program. Screenshots draw the card and the bar as tiles inside the window;
 without `--demo-shot` they are windows of their own.
+`--demo-page sticker-maker` opens the sticker maker on a picture,
+`sticker-maker-video` on a 7.7 second video that waits to be trimmed or sped
+up, `sticker-maker-trim` with a part of it chosen and the sound choices open,
+`sticker-maker-sound` on a picture with a sound over its limit, and
+`sticker-maker-recording` while a sound is recorded.
 `--demo-page video` shows a video and round video messages,
 `--demo-page video-expanded` the video playing in the full-window viewer, and
 `video-playing` or `note-playing` starts one of them, silently.
