@@ -104,6 +104,7 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
     let editing_text = ctx.text_edit_focused();
     let call_covers_chats = app.call_covers_chats(ctx);
     let find = find_action(app);
+    let quick_search = quick_search_action(app);
     let archive = archive_action(app);
     let next_account = next_account_action(app);
     let composer_focused = ctx.memory(|memory| memory.has_focus(egui::Id::unique("composer-text")));
@@ -148,7 +149,7 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
                 Action::LockApp,
             );
         }
-        key(Modifiers::COMMAND, Key::K, Action::FocusSearch);
+        key(Modifiers::COMMAND, Key::K, quick_search);
         if let Some(next_account) = next_account {
             key(Modifiers::COMMAND | Modifiers::SHIFT, Key::A, next_account);
         }
@@ -1137,6 +1138,19 @@ fn find_action(app: &App) -> Action {
     }
 }
 
+/// Ctrl+K searches the open emoji, GIF and sticker panel, and the chat list
+/// while the panel is closed or a dialog covers it.
+fn quick_search_action(app: &App) -> Action {
+    if (app.picker.is_some() || app.reaction_target.is_some())
+        && app.dialog.is_none()
+        && !app.show_update
+    {
+        Action::FocusPickerSearch
+    } else {
+        Action::FocusSearch
+    }
+}
+
 /// Ctrl+E archives the open chat, or unarchives an archived one, as in
 /// WhatsApp. Archiving closes the chat, as the chat menus do.
 fn archive_action(app: &App) -> Option<Action> {
@@ -1212,6 +1226,7 @@ const DELETE_FOR_EVERYONE_KEYS: &str = if cfg!(target_os = "macos") {
 /// Shortcuts shown in the help dialog.
 pub const SHORTCUTS: &[(&str, &str)] = &[
     ("Ctrl+K / Ctrl+Shift+F", "Search chats"),
+    ("Ctrl+K", "Search the open emoji, GIF and sticker panel"),
     ("Ctrl+F", "Search the open chat or the settings"),
     (
         "↑ / ↓, Enter",
@@ -1285,6 +1300,9 @@ pub fn does(locale: crate::i18n::Locale, what: &'static str) -> std::borrow::Cow
     use crate::i18n::gettext;
     match what {
         "Search chats" => gettext(locale, "Search chats"),
+        "Search the open emoji, GIF and sticker panel" => {
+            gettext(locale, "Search the open emoji, GIF and sticker panel")
+        }
         "Search the open chat or the settings" => {
             gettext(locale, "Search the open chat or the settings")
         }
@@ -2400,6 +2418,33 @@ mod tests {
         );
         output.textures_delta.clear();
         survived
+    }
+
+    /// Ctrl+K searches the open emoji, GIF and sticker panel. With the panel
+    /// closed, or a dialog over it, it searches the chats as before.
+    #[test]
+    fn ctrl_k_searches_the_open_panel_and_otherwise_the_chats() {
+        let (_root, mut app, _) = app_with_chats(1);
+        let ctx = egui::Context::default();
+        let pressed = |app: &mut App| {
+            app.actions.clear();
+            press(app, &ctx, Key::K, Modifiers::COMMAND);
+            app.actions.clone()
+        };
+        assert_eq!(pressed(&mut app), vec![Action::FocusSearch]);
+        for tab in [
+            crate::model::PickerTab::Emoji,
+            crate::model::PickerTab::Gifs,
+            crate::model::PickerTab::Stickers,
+        ] {
+            app.picker = Some(tab);
+            assert_eq!(pressed(&mut app), vec![Action::FocusPickerSearch]);
+        }
+        app.picker = None;
+        app.reaction_target = Some(("1@s.whatsapp.net".into(), "text".into()));
+        assert_eq!(pressed(&mut app), vec![Action::FocusPickerSearch]);
+        app.dialog = Some(Dialog::Shortcuts);
+        assert_eq!(pressed(&mut app), vec![Action::FocusSearch]);
     }
 
     /// Ctrl+Q (Command+Q on macOS) quits, with or without Shift, while Alt

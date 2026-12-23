@@ -25,6 +25,8 @@ const HEIGHT: f32 = 400.0;
 const FRAME_MARGIN: i8 = 10;
 /// Minimum emoji cell width. Columns expand to fill the grid.
 const CELL: f32 = 40.0;
+const GIF_COLUMNS: usize = 3;
+const STICKER_COLUMNS: usize = 5;
 
 /// An emoji-grid heading or row.
 enum Row {
@@ -437,6 +439,33 @@ fn take_plain_key(ui: &mut egui::Ui, key: Key) -> bool {
     })
 }
 
+/// Takes the first of the arrow keys pressed, for a grid the search field
+/// drives.
+fn take_arrow(ui: &mut egui::Ui) -> Option<Key> {
+    [
+        Key::ArrowLeft,
+        Key::ArrowRight,
+        Key::ArrowUp,
+        Key::ArrowDown,
+    ]
+    .into_iter()
+    .find(|key| take_plain_key(ui, *key))
+}
+
+/// Where the highlight of a grid of `count` results goes after `movement`, or
+/// stays when the results shrank under it.
+fn move_grid_selection(
+    selected: usize,
+    count: usize,
+    columns: usize,
+    movement: Option<Key>,
+) -> usize {
+    match movement {
+        Some(key) => move_emoji_selection(selected, count, columns, key),
+        None => selected.min(count.saturating_sub(1)),
+    }
+}
+
 fn move_emoji_selection(selected: usize, count: usize, columns: usize, key: Key) -> usize {
     if count == 0 {
         return 0;
@@ -712,18 +741,7 @@ fn emoji_grid(
     let newly_opened = app.picker_focus;
     let search_active =
         app.picker_focus || ui.memory(|memory| memory.has_focus(egui::Id::unique(search_id)));
-    let movement = search_active
-        .then(|| {
-            [
-                Key::ArrowLeft,
-                Key::ArrowRight,
-                Key::ArrowUp,
-                Key::ArrowDown,
-            ]
-            .into_iter()
-            .find(|key| take_plain_key(ui, *key))
-        })
-        .flatten();
+    let movement = search_active.then(|| take_arrow(ui)).flatten();
     let submit = search_active && take_plain_key(ui, Key::Enter);
     let mut search = app.picker_search.clone();
     let search_hint = gettext(app.locale, "Search emoji");
@@ -740,7 +758,8 @@ fn emoji_grid(
         app.picker_search = search;
         app.emoji_selected = 0;
     }
-    if app.picker_focus {
+    let asked = std::mem::take(&mut app.focus_picker_search);
+    if app.picker_focus || asked {
         app.picker_focus = false;
         response.request_focus();
     }
@@ -1161,14 +1180,17 @@ fn gif_tab(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
             f32::from(theme::RADIUS),
         );
         if app.gif_results.is_empty() {
+            // There is no search field to focus on this page.
+            app.focus_picker_search = false;
             return;
         }
     }
     let mut query = app.picker_search.clone();
-    let submit = ui.memory(|memory| memory.has_focus(egui::Id::unique("gif-search")))
-        && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter));
+    let active = ui.memory(|memory| memory.has_focus(egui::Id::unique("gif-search")));
+    let movement = active.then(|| take_arrow(ui)).flatten();
+    let submit = active && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter));
     let search_hint = gettext(app.locale, "Search GIFs via GIPHY");
-    search_box(
+    let response = search_box(
         ui,
         app.locale,
         palette,
@@ -1176,16 +1198,25 @@ fn gif_tab(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
         &mut query,
         &search_hint,
     );
+    if std::mem::take(&mut app.focus_picker_search) {
+        response.request_focus();
+    }
     if query != app.picker_search {
         app.picker_search = query.clone();
+        app.picker_selected = 0;
     }
-    if submit && (query.trim() != app.gif_query.trim() || app.gif_error.is_some()) {
+    // Enter searches for words not searched yet, and otherwise sends the
+    // highlighted GIF.
+    let unsearched = query.trim() != app.gif_query.trim() || app.gif_error.is_some();
+    if submit && unsearched {
         if query.trim() == app.gif_query.trim() && app.gif_next_offset.is_some() {
             app.actions.push(Action::MoreGifs);
         } else {
+            app.picker_selected = 0;
             app.actions.push(Action::SearchGifs(query));
         }
     }
+    let send_selected = submit && !unsearched && !app.gif_pending;
     if app.gif_pending {
         ui.horizontal(|ui| {
             theme::spinner(ui, 16.0, palette.accent);
@@ -1200,7 +1231,10 @@ fn gif_tab(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
         theme::paragraph(ui, &error.message, theme::regular(13.0), palette.danger);
     }
     let results = app.gif_results.clone();
-    let columns = 3;
+    let columns = GIF_COLUMNS;
+    app.picker_selected =
+        move_grid_selection(app.picker_selected, results.len(), columns, movement);
+    let highlighted = active.then_some(app.picker_selected);
     let gap = 6.0;
     let tile_width = (ui.available_width() - gap * (columns as f32 - 1.0)) / columns as f32;
     let mut picked = None;
@@ -1209,9 +1243,10 @@ fn gif_tab(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
         .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing = vec2(gap, gap);
-            for row in results.chunks(columns) {
+            for (row_index, row) in results.chunks(columns).enumerate() {
                 ui.horizontal(|ui| {
-                    for gif in row {
+                    for (column, gif) in row.iter().enumerate() {
+                        let selected = highlighted == Some(row_index * columns + column);
                         let ratio =
                             (gif.height.max(1) as f32 / gif.width.max(1) as f32).clamp(0.5, 1.4);
                         let size = vec2(tile_width, (tile_width * ratio).min(150.0));
@@ -1258,19 +1293,22 @@ fn gif_tab(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
                                     .corner_radius(6.0)
                                     .paint_at(ui, rect);
                             }
-                            if response.hovered() {
+                            if selected || response.hovered() {
                                 ui.painter().rect_stroke(
                                     rect,
                                     6.0,
-                                    Stroke::new(2.0, palette.accent),
+                                    Stroke::new(if selected { 3.0 } else { 2.0 }, palette.accent),
                                     egui::StrokeKind::Inside,
                                 );
                             }
                         }
-                        if response
+                        if selected && movement.is_some() {
+                            response.scroll_to_me(None);
+                        }
+                        let clicked = response
                             .on_hover_cursor(egui::CursorIcon::PointingHand)
-                            .clicked()
-                        {
+                            .clicked();
+                        if clicked || (selected && send_selected) {
                             picked = Some(gif.clone());
                         }
                     }
@@ -1437,7 +1475,11 @@ fn shelf_hint(ui: &mut egui::Ui, palette: &Palette, text: &str) {
 
 fn sticker_tab(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
     let locale = app.locale;
-    search_box(
+    let active = ui.memory(|memory| memory.has_focus(egui::Id::unique("sticker-search")));
+    let movement = active.then(|| take_arrow(ui)).flatten();
+    let submit = active && take_plain_key(ui, Key::Enter);
+    let before = app.sticker_search.clone();
+    let response = search_box(
         ui,
         app.locale,
         palette,
@@ -1445,6 +1487,12 @@ fn sticker_tab(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
         &mut app.sticker_search,
         &gettext(locale, "Search by emoji, word, or pack"),
     );
+    if app.sticker_search != before {
+        app.picker_selected = 0;
+    }
+    if std::mem::take(&mut app.focus_picker_search) {
+        response.request_focus();
+    }
     shelf_strip(app, ui, palette);
     ui.add_space(2.0);
     let query = app.sticker_search.trim().to_owned();
@@ -1459,16 +1507,8 @@ fn sticker_tab(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
         .filter(|pack| pack.local)
         .cloned()
         .collect();
-    let grid = GridContext {
-        locale,
-        animate: app.window_focused,
-        local: &local,
-    };
-    let mut choices = StickerChoices::default();
-    let mut delete_pack = None;
-    let mut share_pack = None;
-    if !query.is_empty() {
-        let found = crate::sticker_search::search(
+    let found = (!query.is_empty()).then(|| {
+        crate::sticker_search::search(
             &crate::sticker_search::Library {
                 recent: &app.stickers,
                 favorites: &app.stickers_saved,
@@ -1477,7 +1517,30 @@ fn sticker_tab(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
                 emojis: &app.sticker_emojis,
             },
             &query,
-        );
+        )
+    });
+    let count = match (&found, &shelf) {
+        (Some(found), _) => found.len(),
+        (None, StickerShelf::Recent) => app.stickers.len(),
+        (None, StickerShelf::Favorites) => app.stickers_saved.len(),
+        (None, StickerShelf::Received) => app.stickers_received.len(),
+        (None, StickerShelf::Pack(_)) => app.selected_pack().map_or(0, |pack| pack.stickers.len()),
+        (None, StickerShelf::Add) => 0,
+    };
+    app.picker_selected =
+        move_grid_selection(app.picker_selected, count, STICKER_COLUMNS, movement);
+    let grid = GridContext {
+        locale,
+        animate: app.window_focused,
+        local: &local,
+        selected: active.then_some(app.picker_selected),
+        reveal: movement.is_some(),
+        send_selected: submit,
+    };
+    let mut choices = StickerChoices::default();
+    let mut delete_pack = None;
+    let mut share_pack = None;
+    if let Some(found) = found {
         if found.is_empty() {
             shelf_hint(
                 ui,
@@ -1824,6 +1887,12 @@ struct GridContext<'a> {
     animate: bool,
     /// Local packs a sticker can be filed into.
     local: &'a [StickerPack],
+    /// The tile the arrows highlight, while the search field has the focus.
+    selected: Option<usize>,
+    /// Scroll the highlighted tile into view.
+    reveal: bool,
+    /// Enter sends the highlighted tile.
+    send_selected: bool,
 }
 
 /// Sticker tiles. Click sends; right-click saves, removes, or files the tile
@@ -1840,19 +1909,32 @@ fn sticker_grid(
     let remove_label = gettext(grid.locale, "Remove from favorites");
     let save_label = gettext(grid.locale, "Add to favorites");
     let unrecent_label = gettext(grid.locale, "Remove from recents");
-    let columns = 5;
+    let columns = STICKER_COLUMNS;
     let gap = 6.0;
     let cell = (ui.available_width() - gap * (columns as f32 - 1.0)) / columns as f32;
     ui.spacing_mut().item_spacing = vec2(gap, gap);
-    for row in stickers.chunks(columns) {
+    for (row_index, row) in stickers.chunks(columns).enumerate() {
         ui.horizontal(|ui| {
-            for path in row {
+            for (column, path) in row.iter().enumerate() {
+                let selected = grid.selected == Some(row_index * columns + column);
                 let (rect, response) = ui.allocate_exact_size(Vec2::splat(cell), Sense::click());
                 if Some(path) == stickers.first() {
                     ui.ctx()
                         .data_mut(|data| data.insert_temp(first_tile_id(), rect));
                 }
-                paint_tile(ui, palette, path, rect, response.hovered(), animate);
+                let lit = response.hovered() || selected;
+                paint_tile(ui, palette, path, rect, lit, animate);
+                if selected {
+                    ui.painter().rect_stroke(
+                        rect.shrink(1.0),
+                        8.0,
+                        Stroke::new(2.0, palette.accent),
+                        egui::StrokeKind::Inside,
+                    );
+                    if grid.reveal {
+                        response.scroll_to_me(None);
+                    }
+                }
                 fastframe_ui::Menu::new().show_context(&response, |ui| {
                     // Lottie is receive-only; picker send/favorite/pack
                     // actions currently assume raw WebP bytes.
@@ -1885,9 +1967,10 @@ fn sticker_grid(
                         }
                     }
                 });
-                if response
+                let clicked = response
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .clicked()
+                    .clicked();
+                if (clicked || (selected && grid.send_selected))
                     && path.extension().is_none_or(|extension| extension != "was")
                 {
                     choices.send = Some(path.clone());
@@ -2284,6 +2367,115 @@ mod pack_tests {
                 })),
             "the trash button asks before removing the pack"
         );
+    }
+
+    fn key(key: egui::Key) -> Vec<egui::Event> {
+        vec![egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }]
+    }
+
+    /// With the search focused, the arrows move a highlight over the stickers
+    /// and Enter sends the highlighted one. Without it, neither does.
+    #[test]
+    fn arrows_pick_a_sticker_and_enter_sends_it() {
+        let directory = tempfile::tempdir().expect("creates a temporary directory");
+        let (mut app, _events) = App::headless(
+            crate::paths::AppDirs::under(directory.path()),
+            crate::settings::Settings::default(),
+        );
+        let stickers: Vec<PathBuf> = ["a", "b", "c"]
+            .iter()
+            .map(|name| directory.path().join(format!("{name}.webp")))
+            .collect();
+        for sticker in &stickers {
+            std::fs::write(sticker, b"RIFF0000WEBP").expect("writes");
+        }
+        app.stickers_saved = stickers.clone();
+        app.sticker_shelf = StickerShelf::Favorites;
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        let sends = |app: &App| {
+            app.actions
+                .iter()
+                .any(|action| matches!(action, Action::SendSticker(_)))
+        };
+        frame(&mut app, &ctx, Vec::new());
+        frame(&mut app, &ctx, key(egui::Key::Enter));
+        assert!(!sends(&app), "no focus, no send");
+
+        app.focus_picker_search = true;
+        frame(&mut app, &ctx, Vec::new());
+        frame(&mut app, &ctx, Vec::new());
+        assert!(ctx.memory(|memory| memory.has_focus(egui::Id::unique("sticker-search"))));
+        frame(&mut app, &ctx, key(egui::Key::ArrowRight));
+        assert_eq!(app.picker_selected, 1);
+        frame(&mut app, &ctx, key(egui::Key::ArrowDown));
+        assert_eq!(app.picker_selected, 1, "there is no row below");
+        assert!(!sends(&app));
+        frame(&mut app, &ctx, key(egui::Key::Enter));
+        assert!(
+            app.actions
+                .contains(&Action::SendSticker(stickers[1].clone()))
+        );
+
+        // New words start over at the first result.
+        frame(&mut app, &ctx, vec![egui::Event::Text("zz".into())]);
+        assert_eq!(app.sticker_search, "zz");
+        assert_eq!(app.picker_selected, 0);
+    }
+
+    #[test]
+    fn enter_searches_new_words_then_sends_the_highlighted_gif() {
+        let directory = tempfile::tempdir().expect("creates a temporary directory");
+        let (mut app, _events) = App::headless(
+            crate::paths::AppDirs::under(directory.path()),
+            crate::settings::Settings::default(),
+        );
+        let gif = |id: &str| crate::model::Gif {
+            id: id.to_owned(),
+            still: None,
+            animated: None,
+            animated_source: None,
+            mp4: String::new(),
+            width: 1,
+            height: 1,
+        };
+        app.settings.giphy_key = "test".into();
+        app.gif_results = ["a", "b", "c", "d"].into_iter().map(gif).collect();
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        let draw = |app: &mut App, events| {
+            let palette = app.palette;
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(420.0, 420.0));
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    events,
+                    ..Default::default()
+                },
+                |ui| gif_tab(app, ui, &palette),
+            );
+            output.textures_delta.clear();
+        };
+        app.focus_picker_search = true;
+        draw(&mut app, Vec::new());
+        draw(&mut app, Vec::new());
+        draw(&mut app, key(egui::Key::ArrowDown));
+        assert_eq!(app.picker_selected, 3, "one row of three down");
+        draw(&mut app, key(egui::Key::Enter));
+        assert!(app.actions.contains(&Action::SendGif(gif("d"))));
+        app.actions.clear();
+
+        draw(&mut app, vec![egui::Event::Text("cat".into())]);
+        assert_eq!(app.picker_search, "cat");
+        assert_eq!(app.picker_selected, 0);
+        draw(&mut app, key(egui::Key::Enter));
+        assert_eq!(app.actions, vec![Action::SearchGifs("cat".into())]);
     }
 
     #[test]

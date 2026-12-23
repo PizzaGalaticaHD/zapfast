@@ -1239,7 +1239,11 @@ fn join_group(app: &mut App, ui: &mut egui::Ui) {
         egui::ScrollArea::vertical()
             .max_height(140.0)
             .show(ui, |ui| {
-                super::widgets::rich_text(ui, description, theme::regular(13.5), palette.text);
+                let (url, _) =
+                    super::info::linked_text(ui, &palette, description, 13.5, palette.text, None);
+                if let Some(url) = url {
+                    app.actions.push(Action::OpenUrl(url));
+                }
             });
     }
     let member = app.chats.iter().any(|chat| chat.id == info.id);

@@ -680,6 +680,11 @@ pub struct App {
     pub picker_recent: Option<Vec<String>>,
     /// Whether the newly opened picker should focus search.
     pub picker_focus: bool,
+    /// Ctrl+K asked the open panel to focus its search, without scrolling.
+    pub focus_picker_search: bool,
+    /// The GIF or sticker the arrows highlight while the panel's search has
+    /// the focus.
+    pub picker_selected: usize,
     /// Message the full emoji reaction picker is targeting.
     pub reaction_target: Option<(ChatId, String)>,
     /// Control that opened the reaction picker.
@@ -1808,6 +1813,8 @@ impl App {
             picker_search: String::new(),
             picker_recent: None,
             picker_focus: false,
+            focus_picker_search: false,
+            picker_selected: 0,
             reaction_target: None,
             reaction_anchor: None,
             reaction_beside_menu: false,
@@ -9961,6 +9968,8 @@ impl App {
                     self.picker = Some(tab);
                     self.picker_search.clear();
                     self.picker_focus = tab == PickerTab::Emoji;
+                    self.focus_picker_search = false;
+                    self.picker_selected = 0;
                     if tab == PickerTab::Emoji {
                         crate::emoji::prewarm(
                             ctx,
@@ -10029,6 +10038,7 @@ impl App {
                 crate::emoji::prewarm(ctx, crate::ui::picker::first_page(&frequent));
                 self.picker_search.clear();
                 self.picker_focus = true;
+                self.focus_picker_search = false;
                 self.emoji_selected = 0;
                 self.emoji_jump = None;
             }
@@ -10134,6 +10144,7 @@ impl App {
             }
             Action::SelectStickerShelf(shelf) => {
                 self.sticker_shelf = shelf;
+                self.picker_selected = 0;
             }
             Action::ViewStickerPack(message) => {
                 if let Some(chat) = self.open_chat.clone() {
@@ -10726,6 +10737,11 @@ impl App {
             // Ctrl+K and Ctrl+Shift+F search the chat list everywhere; Ctrl+F
             // searches the open chat when there is one.
             Action::FocusSearch => self.actions.push(Action::FocusChatList),
+            Action::FocusPickerSearch => {
+                if self.picker.is_some() || self.reaction_target.is_some() {
+                    self.focus_picker_search = true;
+                }
+            }
             Action::FocusChatList => {
                 // The list search takes over Escape and Enter from the chat's.
                 self.close_chat_search();
