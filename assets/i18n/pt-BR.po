@@ -2916,13 +2916,12 @@ msgid "Close reactions"
 msgstr "Fechar pesquisa"
 
 #: src/ui/picker.rs:667
-#, fuzzy
 msgid "Search emoji"
-msgstr "Pesquisar nas configurações"
+msgstr "Buscar emojis"
 
 #: src/ui/picker.rs:1053
 msgid "Search GIFs via GIPHY"
-msgstr ""
+msgstr "Buscar GIFs no GIPHY"
 
 #: src/ui/picker.rs:1070
 #, fuzzy
@@ -4144,6 +4143,10 @@ msgstr "Quer mudar para vídeo"
 #: src/app/calls.rs
 msgid "ZapFast call"
 msgstr "Chamada do ZapFast"
+
+#: src/ui/keys.rs
+msgid "Search the open emoji, GIF and sticker panel"
+msgstr "Buscar no painel aberto de emojis, GIFs e figurinhas"
 
 #~ msgid "Back to the chats"
 #~ msgstr "Voltar para as conversas"
