@@ -2471,6 +2471,18 @@ impl Archive {
         rows.collect()
     }
 
+    /// Unedited Meta AI / `@bot` replies filed as unsupported that still carry
+    /// their original protobuf bytes for recovery.
+    pub fn bot_reply_placeholders(&self) -> Result<Vec<(String, String, Vec<u8>)>> {
+        let mut statement = self.connection.prepare(
+            "SELECT chat, id, raw FROM messages WHERE raw IS NOT NULL AND edited = 0 AND json_valid(content)
+             AND json_extract(content, '$.kind') = 'unsupported'
+             AND json_extract(content, '$.what') = 'Meta AI reply'",
+        )?;
+        let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+        rows.collect()
+    }
+
     /// Replaces protobuf-derived fields. Callers must retain local media paths.
     pub fn set_derived(
         &self,
