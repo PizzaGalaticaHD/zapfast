@@ -59,6 +59,7 @@ mod interactive;
 mod link_preview;
 mod link_preview_setting;
 mod link_watch;
+pub(crate) mod motion_send;
 mod new_group;
 mod poll_history;
 mod polls;
@@ -128,14 +129,13 @@ const BOT_STREAMS: usize = 64;
 const SHELF_REFRESH_EVERY: usize = 4;
 /// How many starred messages the list shows.
 const STARRED_LIMIT: usize = 200;
-const ATTACHMENT_LIMIT_ERROR: &str =
-    "This attachment is larger than the 64 MiB automatic download limit";
+const ATTACHMENT_LIMIT_ERROR: &str = "This attachment is larger than the automatic download limit";
 
 /// [`ATTACHMENT_LIMIT_ERROR`], said in the interface's language.
 fn attachment_limit_text(locale: crate::i18n::Locale) -> String {
     crate::i18n::gettext(
         locale,
-        "This attachment is larger than the 64 MiB automatic download limit",
+        "This attachment is larger than the automatic download limit",
     )
     .into_owned()
 }
@@ -1419,7 +1419,9 @@ pub async fn run(
         group_info_tries: HashMap::new(),
         group_info_retry: Vec::new(),
         presence_subscribed: HashSet::new(),
+        motion_outbox: HashMap::new(),
         download_folder: None,
+        download_limit: ATTACHMENT_DOWNLOAD_LIMIT,
         cleaned_download_folders: HashSet::new(),
         keep_chats_archived: true,
         phone_unarchive_chats,
@@ -1878,6 +1880,16 @@ struct EditGenerations {
 struct FileSendOptions {
     documents: bool,
     view_once: bool,
+    quality: crate::outgoing_media::PhotoQuality,
+}
+
+/// A pasted picture and how it was asked to go.
+struct PastedImage {
+    width: u32,
+    height: u32,
+    rgba: Vec<u8>,
+    view_once: bool,
+    quality: crate::outgoing_media::PhotoQuality,
 }
 
 /// What a server ack settles.
@@ -2047,8 +2059,12 @@ struct Worker {
     /// Next retry time for failed group metadata requests.
     group_info_retry: Vec<(Instant, String)>,
     presence_subscribed: HashSet<String>,
+    /// Videos of motion photos waiting for their photo to be filed.
+    motion_outbox: HashMap<String, Box<motion_send::PendingClip>>,
     /// Chosen folder for new downloads, when not the cache.
     download_folder: Option<PathBuf>,
+    /// The largest file that downloads without a click, in bytes.
+    download_limit: u64,
     /// Clean each chosen root once, before this worker can start downloads there.
     cleaned_download_folders: HashSet<PathBuf>,
     /// Settings' "Keep chats archived", for an account whose phone has not
@@ -8940,6 +8956,7 @@ impl Worker {
                 paths,
                 documents,
                 view_once,
+                quality,
                 caption,
                 mentions,
                 quoting,
@@ -8950,6 +8967,7 @@ impl Worker {
                     FileSendOptions {
                         documents,
                         view_once,
+                        quality,
                     },
                     caption,
                     mentions,
@@ -8962,12 +8980,33 @@ impl Worker {
                 height,
                 rgba,
                 view_once,
+                quality,
                 caption,
                 mentions,
                 quoting,
             } => self.send_pasted_image(
-                chat, width, height, rgba, view_once, caption, mentions, quoting,
+                chat,
+                PastedImage {
+                    width,
+                    height,
+                    rgba,
+                    view_once,
+                    quality,
+                },
+                caption,
+                mentions,
+                quoting,
             ),
+            Command::MotionClipReady { parent, clip } => {
+                self.motion_outbox.insert(parent, clip);
+            }
+            Command::MotionNotSent => self.emit(Event::Error(
+                crate::i18n::gettext(
+                    self.locale,
+                    "The photo was sent, but its motion could not be sent",
+                )
+                .into_owned(),
+            )),
             Command::Outbound {
                 chat,
                 row,
@@ -9019,6 +9058,7 @@ impl Worker {
                 }
             }
             Command::SetPreferredDevices(devices) => self.preferred_devices = devices,
+            Command::SetDownloadLimit(limit) => self.download_limit = limit,
             Command::SetDownloadFolder(folder) => {
                 // Interrupted downloads leave hidden staging files behind.
                 if let Some(folder) = &folder
@@ -11269,6 +11309,7 @@ impl Worker {
             message,
             expiration,
             None,
+            None,
         ));
     }
 
@@ -11387,6 +11428,7 @@ impl Worker {
             message,
             expiration,
             None,
+            None,
         ));
     }
 
@@ -11483,6 +11525,7 @@ impl Worker {
             message,
             expiration,
             None,
+            None,
         ));
     }
 
@@ -11508,6 +11551,7 @@ impl Worker {
             id,
             message,
             expiration,
+            None,
             None,
         ));
     }
@@ -11988,14 +12032,18 @@ impl Worker {
                 );
                 return;
             };
-        if !manual && attachment_is_too_large(downloadable.file_length()) {
+        if !manual
+            && downloadable
+                .file_length()
+                .is_some_and(|size| size > self.download_limit)
+        {
             self.downloaded(chat, id, card, Err(ATTACHMENT_LIMIT_ERROR.to_owned()));
             return;
         }
         let limit = if manual {
             u64::MAX
         } else {
-            ATTACHMENT_DOWNLOAD_LIMIT
+            self.download_limit
         };
         let deadline = attachment_deadline(downloadable.file_length());
         // Keep metadata needed for one media re-upload request and retry.
@@ -13359,11 +13407,13 @@ impl Worker {
         let FileSendOptions {
             documents,
             view_once,
+            quality,
         } = options;
         let unsent = |paths, caption| Unsent::Files {
             paths,
             documents,
             view_once,
+            quality,
             caption,
         };
         if view_once
@@ -13439,7 +13489,29 @@ impl Worker {
                     let file_name = path
                         .file_name()
                         .map(|name| name.to_string_lossy().into_owned());
-                    let mut prepared = if documents {
+                    let mut bytes = bytes;
+                    // A motion photo keeps its video after the picture.
+                    let video = (!documents && mime == "image/jpeg")
+                        .then(|| crate::outgoing_media::motion_clip(&bytes))
+                        .flatten();
+                    let as_document = documents
+                        || crate::outgoing_media::goes_as_document(
+                            &mime,
+                            quality,
+                            view_once,
+                            video.is_some(),
+                        );
+                    // The video leaves apart from the picture, when WhatsApp
+                    // can play it; view once shows the picture alone.
+                    let mut clip = None;
+                    if !as_document && let Some(range) = video {
+                        if !view_once && crate::outgoing_media::clip_is_h264(&bytes[range.clone()])
+                        {
+                            clip = Some(bytes[range.clone()].to_vec());
+                        }
+                        bytes.truncate(range.start);
+                    }
+                    let mut prepared = if as_document {
                         prepare_document(
                             &client,
                             bytes,
@@ -13448,6 +13520,8 @@ impl Worker {
                             Some(&uploading),
                         )
                         .await?
+                    } else if crate::outgoing_media::is_picture_mime(&mime) {
+                        prepare_photo(&client, bytes, &mime, quality, Some(&uploading)).await?
                     } else {
                         prepare_media(
                             &client,
@@ -13462,13 +13536,58 @@ impl Worker {
                     if view_once {
                         mark_view_once_photo(&mut prepared)?;
                     }
+                    let video = match &clip {
+                        Some(clip) => Some(
+                            prepare_media(
+                                &client,
+                                clip.clone(),
+                                "video/mp4",
+                                None,
+                                false,
+                                Some(&uploading),
+                            )
+                            .await?
+                            .message
+                            .video_message
+                            .into_option()
+                            .ok_or_else(|| "Could not prepare the motion photo".to_owned())?,
+                        ),
+                        None => None,
+                    };
                     if uploading.cancelled() {
                         return Err(UPLOAD_CANCELLED.to_owned());
                     }
-                    quoted_outbound(
+                    let (mut row, mut raw) = quoted_outbound(
                         &client, &chat, &me, &dir, prepared, caption, mentions, quote,
                     )
-                    .await
+                    .await?;
+                    let mut pending = None;
+                    if let (Some(clip), Some(video)) = (clip, video) {
+                        raw = motion_send::mark_parent(&raw)?;
+                        let path = media_path(
+                            &dir,
+                            &chat,
+                            &format!("{}-motion", row.id),
+                            "video/mp4",
+                            None,
+                        );
+                        tokio::fs::write(&path, &clip)
+                            .await
+                            .map_err(|error| error.to_string())?;
+                        let (kept, child) = motion_send::clip_of(video, &chat, &row.id);
+                        if let Content::Image { motion, .. } = &mut row.content {
+                            *motion = Some(crate::model::Motion {
+                                path: Some(path.clone()),
+                                state: crate::model::MediaState::Idle,
+                            });
+                        }
+                        pending = Some(Box::new(motion_send::PendingClip {
+                            raw: kept,
+                            child,
+                            path: Some(path),
+                        }));
+                    }
+                    Ok((row, raw, pending))
                 }
                 .await;
                 // Files go out in the order they were picked, whichever was
@@ -13477,9 +13596,15 @@ impl Worker {
                     let _ = previous.await;
                 }
                 match outcome {
-                    Ok((mut row, raw)) => {
+                    Ok((mut row, raw, clip)) => {
                         // Stamped now, after the one before it, so it sorts after it.
                         row.timestamp = crate::util::now();
+                        if let Some(clip) = clip {
+                            let _ = commands.send(Command::MotionClipReady {
+                                parent: row.id.clone(),
+                                clip,
+                            });
+                        }
                         let _ = commands.send(Command::Outbound {
                             chat,
                             row: Box::new(row),
@@ -13509,19 +13634,24 @@ impl Worker {
     fn send_pasted_image(
         &mut self,
         chat: ChatId,
-        width: u32,
-        height: u32,
-        rgba: Vec<u8>,
-        view_once: bool,
+        image: PastedImage,
         caption: Option<String>,
         mentions: Vec<String>,
         quoting: Option<crate::model::ReplyTarget>,
     ) {
+        let PastedImage {
+            width,
+            height,
+            rgba,
+            view_once,
+            quality,
+        } = image;
         let unsent = |rgba, caption| Unsent::Image {
             width,
             height,
             rgba,
             view_once,
+            quality,
             caption,
         };
         let quote = match self.quote_target(&chat, quoting.as_ref()) {
@@ -13558,22 +13688,31 @@ impl Worker {
 
         tokio::spawn(async move {
             let outcome = async {
-                let encoded = tokio::task::spawn_blocking(move || {
-                    let image = image::RgbaImage::from_raw(width, height, rgba)
-                        .ok_or_else(|| "Clipboard image data is invalid".to_owned())?;
-                    encode_jpeg(&image::DynamicImage::ImageRgba8(image), 88)
+                let (encoded, document) = tokio::task::spawn_blocking(move || {
+                    crate::outgoing_media::encode_pasted(width, height, rgba, quality, view_once)
                 })
                 .await
                 .map_err(|error| error.to_string())??;
-                let mut prepared = prepare_media(
-                    &client,
-                    encoded,
-                    "image/jpeg",
-                    None,
-                    false,
-                    Some(&uploading),
-                )
-                .await?;
+                let mut prepared = if document {
+                    prepare_document(
+                        &client,
+                        encoded,
+                        "image/png",
+                        Some("picture.png"),
+                        Some(&uploading),
+                    )
+                    .await?
+                } else {
+                    prepare_media(
+                        &client,
+                        encoded,
+                        "image/jpeg",
+                        None,
+                        false,
+                        Some(&uploading),
+                    )
+                    .await?
+                };
                 if view_once {
                     mark_view_once_photo(&mut prepared)?;
                 }
@@ -13856,6 +13995,9 @@ impl Worker {
 
     /// Archives and sends an uploaded attachment message, then resolves its turn.
     fn outbound(&mut self, chat: ChatId, row: Message, raw: Vec<u8>, turn: Option<SendTurn>) {
+        // Taken before anything can give up, so a cancelled or failed send
+        // never leaves its motion behind.
+        let clip = self.motion_outbox.remove(&row.id);
         let done = match turn {
             // Staged before a sign-out: the account it was meant for is gone.
             // Dropping `done` lets the next one in line go.
@@ -13864,9 +14006,14 @@ impl Worker {
             // strip has left, so nothing may reach the chat. Past this point
             // a cancel finds the message committed and changes nothing.
             Some(turn) if !turn.gate.commit() => {
-                if let Some(path) = row.content.media().and_then(|media| media.path.clone()) {
-                    self.drop_cached_media(&[path]);
-                }
+                let mut paths: Vec<PathBuf> = row
+                    .content
+                    .media()
+                    .and_then(|media| media.path.clone())
+                    .into_iter()
+                    .collect();
+                paths.extend(clip.and_then(|clip| clip.path));
+                self.drop_cached_media(&paths);
                 return;
             }
             Some(turn) => Some(turn.done),
@@ -13887,7 +14034,17 @@ impl Worker {
         let expiration = self.apply_ephemeral(&chat, &mut message);
         let raw = attachment_archive_raw(&message);
         let id = row.id.clone();
+        let sender = row.sender.clone();
         self.store_message(row, Some(raw), None);
+        // The photo's video is filed as a received one is, and follows it.
+        let motion = clip.map(|clip| {
+            if let Err(error) = self.archive.put_motion_clip(&chat, &id, &sender, &clip.raw) {
+                log::warn!("could not store a motion photo's video: {error}");
+            }
+            let mut child = clip.child;
+            self.apply_ephemeral(&chat, &mut child);
+            child
+        });
         tokio::spawn(send_outgoing(
             client,
             self.commands.clone(),
@@ -13896,6 +14053,7 @@ impl Worker {
             id,
             message,
             expiration,
+            motion,
             done,
         ));
     }
@@ -14172,6 +14330,8 @@ async fn send_outgoing(
     id: String,
     message: wa::Message,
     ephemeral_expiration: Option<u32>,
+    // A motion photo's video, sent once the photo has gone.
+    motion: Option<wa::Message>,
     done: Option<oneshot::Sender<()>>,
 ) {
     let result = async {
@@ -14221,6 +14381,20 @@ async fn send_outgoing(
             .send(whatsapp_rust::SendRequest::new(&jid, message).with_options(options))
             .await
             .map_err(|error| error.to_string())?;
+        if let Some(motion) = motion {
+            let mut options = SendOptions::default();
+            if let Some(expiration) = ephemeral_expiration {
+                options = options.with_ephemeral_expiration(expiration);
+            }
+            if client
+                .send(whatsapp_rust::SendRequest::new(&jid, motion).with_options(options))
+                .await
+                .is_err()
+            {
+                log::warn!("could not send a motion photo's video");
+                let _ = commands.send(Command::MotionNotSent);
+            }
+        }
         Ok(())
     }
     .await;
@@ -15364,15 +15538,6 @@ pub(super) struct Prepared {
     file_name: Option<String>,
 }
 
-fn encode_jpeg(image: &image::DynamicImage, quality: u8) -> Result<Vec<u8>, String> {
-    let mut bytes = Vec::new();
-    let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, quality);
-    encoder
-        .encode_image(&image.to_rgb8())
-        .map_err(|error| error.to_string())?;
-    Ok(bytes)
-}
-
 /// Downloads a picture through the proxy settings into the avatar cache.
 /// The picture already on disk, however old. An empty file stands for a
 /// person known to have none.
@@ -15664,32 +15829,48 @@ fn whatsapp_video_mime(mime: &str) -> bool {
     mime == "video/mp4"
 }
 
-struct PreparedPicture {
-    jpeg: Vec<u8>,
-    width: u32,
-    height: u32,
-    thumbnail: Option<Vec<u8>>,
-}
-
-/// Prepares an outgoing picture for upload: applies EXIF orientation to its
-/// dimensions and thumbnail, and bakes a rotation into the JPEG pixels so
-/// every WhatsApp client shows it upright. An unrotated JPEG keeps its own
-/// bytes.
-fn prepare_picture_bytes(bytes: Vec<u8>, mime: &str) -> Result<PreparedPicture, String> {
-    let (decoded, orientation) = crate::bounded_image::decode_oriented(&bytes)?;
-    let (width, height) = (decoded.width(), decoded.height());
-    let thumbnail = thumbnail_jpeg(&decoded);
-    let unrotated = orientation == image::metadata::Orientation::NoTransforms;
-    let jpeg = if mime == "image/jpeg" && unrotated {
-        bytes
-    } else {
-        encode_jpeg(&decoded, 88)?
-    };
-    Ok(PreparedPicture {
-        jpeg,
-        width,
-        height,
+/// Uploads a picture as a photo message, encoded as `quality` asks.
+async fn prepare_photo(
+    client: &Client,
+    bytes: Vec<u8>,
+    mime: &str,
+    quality: crate::outgoing_media::PhotoQuality,
+    uploading: Option<&Uploading>,
+) -> Result<Prepared, String> {
+    let mime_owned = mime.to_owned();
+    let (jpeg, width, height, thumbnail) = tokio::task::spawn_blocking(move || {
+        let picture = crate::outgoing_media::encode_picture(bytes, &mime_owned, quality)?;
+        let thumbnail = thumbnail_jpeg(&picture.upright);
+        Ok::<_, String>((picture.jpeg, picture.width, picture.height, thumbnail))
+    })
+    .await
+    .map_err(|error| error.to_string())??;
+    let upload = upload_media(client, jpeg.clone(), MediaType::Image, uploading).await?;
+    let mut message = image_message(upload, {
+        let mut options = ImageOptions::default().with_mimetype("image/jpeg");
+        options.jpeg_thumbnail = thumbnail.clone();
+        options
+    });
+    if let Some(image) = message.image_message.as_option_mut() {
+        image.width = Some(width);
+        image.height = Some(height);
+    }
+    Ok(Prepared {
+        message,
+        content: Content::Image {
+            motion: None,
+            caption: None,
+            media: media(
+                Some(&"image/jpeg".to_owned()),
+                Some(jpeg.len() as u64),
+                Some(width),
+                Some(height),
+            ),
+        },
         thumbnail,
+        bytes: jpeg,
+        mime: "image/jpeg".to_owned(),
+        file_name: None,
     })
 }
 
@@ -15702,47 +15883,15 @@ async fn prepare_media(
     gif: bool,
     uploading: Option<&Uploading>,
 ) -> Result<Prepared, String> {
-    let is_picture = matches!(
-        mime,
-        "image/jpeg" | "image/png" | "image/webp" | "image/bmp" | "image/tiff"
-    );
-    if is_picture {
-        let mime_owned = mime.to_owned();
-        let PreparedPicture {
-            jpeg,
-            width,
-            height,
-            thumbnail,
-        } = tokio::task::spawn_blocking(move || prepare_picture_bytes(bytes, &mime_owned))
-            .await
-            .map_err(|error| error.to_string())??;
-        let upload = upload_media(client, jpeg.clone(), MediaType::Image, uploading).await?;
-        let mut message = image_message(upload, {
-            let mut options = ImageOptions::default().with_mimetype("image/jpeg");
-            options.jpeg_thumbnail = thumbnail.clone();
-            options
-        });
-        if let Some(image) = message.image_message.as_option_mut() {
-            image.width = Some(width);
-            image.height = Some(height);
-        }
-        return Ok(Prepared {
-            message,
-            content: Content::Image {
-                motion: None,
-                caption: None,
-                media: media(
-                    Some(&"image/jpeg".to_owned()),
-                    Some(jpeg.len() as u64),
-                    Some(width),
-                    Some(height),
-                ),
-            },
-            thumbnail,
-            bytes: jpeg,
-            mime: "image/jpeg".to_owned(),
-            file_name: None,
-        });
+    if crate::outgoing_media::is_picture_mime(mime) {
+        return prepare_photo(
+            client,
+            bytes,
+            mime,
+            crate::outgoing_media::PhotoQuality::Standard,
+            uploading,
+        )
+        .await;
     }
     let size = bytes.len() as u64;
     let mime_owned = mime.to_owned();
@@ -17582,50 +17731,6 @@ mod tests {
             context
         });
         assert_eq!(classify(&wrapped), None);
-    }
-
-    #[test]
-    fn prepare_picture_applies_exif_orientation() {
-        use image::ImageEncoder as _;
-
-        // 32x16 wide image: left half red, right half blue.
-        let raw_img = image::RgbImage::from_fn(32, 16, |x, _| {
-            if x < 16 {
-                image::Rgb([240, 20, 20])
-            } else {
-                image::Rgb([20, 20, 240])
-            }
-        });
-        let make_exif_jpeg = |tag: u8| {
-            let mut jpeg = Vec::new();
-            let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 95);
-            encoder
-                .set_exif_metadata(vec![
-                    0x49, 0x49, 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 1, 3, 0, 1, 0, 0, 0, tag, 0, 0, 0,
-                    0, 0, 0, 0,
-                ])
-                .expect("sets EXIF orientation");
-            encoder.encode_image(&raw_img).expect("encodes JPEG");
-            jpeg
-        };
-
-        // Orientation 1 (identity): original JPEG bytes pass through untouched.
-        let upright = make_exif_jpeg(1);
-        let prepared =
-            prepare_picture_bytes(upright.clone(), "image/jpeg").expect("prepares orient 1");
-        assert_eq!(prepared.jpeg, upright);
-        assert_eq!((prepared.width, prepared.height), (32, 16));
-
-        // Orientation 6 (90° CW): 32x16 -> 16x32, baked into the pixels.
-        let turned =
-            prepare_picture_bytes(make_exif_jpeg(6), "image/jpeg").expect("prepares orient 6");
-        assert_eq!((turned.width, turned.height), (16, 32));
-        let decoded = image::load_from_memory(&turned.jpeg)
-            .expect("decodes baked orient 6")
-            .to_rgb8();
-        assert_eq!(decoded.dimensions(), (16, 32));
-        assert!(decoded.get_pixel(8, 4)[0] > 180 && decoded.get_pixel(8, 4)[2] < 80);
-        assert!(decoded.get_pixel(8, 28)[2] > 180 && decoded.get_pixel(8, 28)[0] < 80);
     }
 
     #[test]
@@ -20244,7 +20349,7 @@ mod tests {
             failure_text(worker.locale, ATTACHMENT_LIMIT_ERROR),
             crate::i18n::gettext(
                 worker.locale,
-                "This attachment is larger than the 64 MiB automatic download limit"
+                "This attachment is larger than the automatic download limit"
             )
         );
         let written = "No such file or directory (os error 2)";
@@ -23320,7 +23425,9 @@ mod receipt_tests {
             group_info_tries: HashMap::new(),
             group_info_retry: Vec::new(),
             presence_subscribed: HashSet::new(),
+            motion_outbox: HashMap::new(),
             download_folder: None,
+            download_limit: ATTACHMENT_DOWNLOAD_LIMIT,
             cleaned_download_folders: HashSet::new(),
             keep_chats_archived: true,
             phone_unarchive_chats: None,
@@ -27618,6 +27725,7 @@ mod receipt_tests {
                     paths: paths.clone(),
                     documents,
                     view_once: true,
+                    quality: Default::default(),
                     caption: caption.clone(),
                     mentions: vec![],
                     quoting: None,
@@ -27631,6 +27739,7 @@ mod receipt_tests {
                 paths,
                 documents,
                 view_once: true,
+                quality: Default::default(),
                 caption,
             };
             assert!(matches!(refused.as_slice(),
@@ -27644,6 +27753,7 @@ mod receipt_tests {
                 height: 1,
                 rgba: vec![255; 4],
                 view_once: true,
+                quality: Default::default(),
                 caption: Some("Pasted fixture".into()),
                 mentions: vec![],
                 quoting: None,
@@ -27692,6 +27802,7 @@ mod receipt_tests {
                     paths: vec!["/fixture/a.pdf".into(), "/fixture/b.png".into()],
                     documents: false,
                     view_once: false,
+                    quality: Default::default(),
                     caption: Some("Caption fixture".into()),
                     mentions: Vec::new(),
                     quoting: quoting.clone(),
@@ -27700,6 +27811,7 @@ mod receipt_tests {
                     paths: vec!["/fixture/a.pdf".into(), "/fixture/b.png".into()],
                     documents: false,
                     view_once: false,
+                    quality: Default::default(),
                     caption: Some("Caption fixture".into()),
                 },
             ),
@@ -27709,6 +27821,7 @@ mod receipt_tests {
                     paths: vec!["/fixture/c.png".into()],
                     documents: true,
                     view_once: false,
+                    quality: Default::default(),
                     caption: None,
                     mentions: Vec::new(),
                     quoting: quoting.clone(),
@@ -27717,6 +27830,7 @@ mod receipt_tests {
                     paths: vec!["/fixture/c.png".into()],
                     documents: true,
                     view_once: false,
+                    quality: Default::default(),
                     caption: None,
                 },
             ),
@@ -27727,6 +27841,7 @@ mod receipt_tests {
                     height: 1,
                     rgba: vec![1, 2, 3, 4],
                     view_once: false,
+                    quality: Default::default(),
                     caption: Some("Picture fixture".into()),
                     mentions: Vec::new(),
                     quoting: quoting.clone(),
@@ -27736,6 +27851,7 @@ mod receipt_tests {
                     height: 1,
                     rgba: vec![1, 2, 3, 4],
                     view_once: false,
+                    quality: Default::default(),
                     caption: Some("Picture fixture".into()),
                 },
             ),

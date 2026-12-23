@@ -10,7 +10,7 @@
 
 use std::cell::Cell;
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, VecDeque};
+use std::collections::{BinaryHeap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, SyncSender, TryRecvError};
@@ -31,6 +31,9 @@ const DRIFT: Duration = Duration::from_millis(60);
 /// How far ahead of the clock a decoder at another size starts, so its
 /// first frames are ready by the time they are due.
 const LEAD: Duration = Duration::from_millis(400);
+/// The longest video that starts over when it ends: the length of a short
+/// status clip, past which a video is something to watch once.
+pub const SHORT_VIDEO: Duration = Duration::from_secs(30);
 /// How long a playing video may stay off screen before it pauses.
 const UNSEEN: Duration = Duration::from_millis(1500);
 /// Longest wait between repaints while a video plays, for the progress.
@@ -681,6 +684,11 @@ pub struct Player {
     side: u32,
     /// Playback speed, kept from one video to the next.
     speed: f32,
+    /// Whether the video loaded next starts over when it ends, if it is no
+    /// longer than [`SHORT_VIDEO`].
+    repeat: bool,
+    /// Videos this player could not decode, so their bubbles say so.
+    unsupported: HashSet<String>,
 }
 
 impl Player {
@@ -701,7 +709,30 @@ impl Player {
             seen: Cell::new(Instant::now()),
             side: MAX_SIDE,
             speed: 1.0,
+            repeat: false,
+            unsupported: HashSet::new(),
         }
+    }
+
+    /// Sets whether a short video starts over when it ends.
+    pub fn set_repeat(&mut self, repeat: bool) {
+        self.repeat = repeat;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn repeats(&self) -> bool {
+        self.repeat
+    }
+
+    /// Whether this player failed to decode the video of `message`.
+    pub fn unsupported(&self, message: &str) -> bool {
+        self.unsupported.contains(message)
+    }
+
+    /// Marks a video as one this player cannot decode, for the demo.
+    #[cfg(any(test, feature = "demo"))]
+    pub fn mark_unsupported(&mut self, message: &str) {
+        self.unsupported.insert(message.to_owned());
     }
 
     pub fn speed(&self) -> f32 {
@@ -1003,8 +1034,9 @@ impl Player {
                     break;
                 }
                 Ok(Delivery::Unsupported(reason)) => {
-                    log::info!("video opens in the system player: {reason}");
+                    log::info!("video cannot play here: {reason}");
                     let path = session.path.clone();
+                    self.unsupported.insert(session.message.clone());
                     self.session = None;
                     return Some(Notice::Unsupported(path));
                 }
@@ -1019,8 +1051,9 @@ impl Player {
                     session.play(now);
                 }
             } else if session.decoded {
-                // Not one frame decoded: hand the file to the system player.
+                // Not one frame decoded: say so, and leave the file be.
                 let path = session.path.clone();
+                self.unsupported.insert(session.message.clone());
                 self.session = None;
                 return Some(Notice::Unsupported(path));
             } else {
@@ -1056,7 +1089,17 @@ impl Player {
             && sound.is_none()
             && position >= session.total;
         if finished {
-            // Back to the poster, ready to play again.
+            // A short video in sight starts over; anything else goes back to
+            // the poster, ready to play again.
+            let again = self.repeat
+                && !session.total.is_zero()
+                && session.total <= SHORT_VIDEO
+                && now.saturating_duration_since(self.seen.get()) <= UNSEEN;
+            if again {
+                self.restart(Duration::ZERO);
+                ctx.request_repaint();
+                return None;
+            }
             self.session = None;
             ctx.request_repaint();
             return None;
@@ -1768,6 +1811,37 @@ mod tests {
         };
         assert_eq!(notice, Notice::Unsupported(path));
         assert!(player.message().is_none());
+        assert!(player.unsupported("clip"));
+    }
+
+    #[test]
+    fn a_short_video_starts_over_and_still_pauses_unseen() {
+        let ctx = egui::Context::default();
+        let mut player = Player::new(Waker::default());
+        player.silence();
+        player.set_repeat(true);
+        player.toggle("clip", Path::new(SAMPLE));
+        let started = Instant::now();
+        let mut furthest = Duration::ZERO;
+        loop {
+            assert!(
+                started.elapsed() < Duration::from_secs(10),
+                "never repeated"
+            );
+            player.saw("clip");
+            player.poll(&ctx);
+            let position = player.status("clip").expect("still there").position;
+            if furthest >= Duration::from_secs(2) && position < Duration::from_secs(1) {
+                break;
+            }
+            furthest = furthest.max(position);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        player
+            .seen
+            .set(Instant::now() - UNSEEN - Duration::from_millis(1));
+        player.poll(&ctx);
+        assert_eq!(player.status("clip").unwrap().state, State::Paused);
     }
 
     /// What a silent video's log line names about its sound track.

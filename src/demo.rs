@@ -2130,7 +2130,40 @@ fn motion_sample(app: &mut App, playing: bool) {
         photo,
     )];
     app.open_chat = Some(id.into());
-    app.motion_playing = playing.then(|| (id.into(), "demo-motion".into()));
+    // Screenshots stay quiet.
+    app.video.silence();
+    if playing {
+        app.actions.push(crate::model::Action::ToggleMotion {
+            chat: id.into(),
+            message: "demo-motion".into(),
+        });
+    }
+}
+
+/// Stages one synthetic file for the preview's notes: `original` is a
+/// screenshot kept exact, `motion` a motion photo and `video` a clip WhatsApp
+/// cannot play.
+fn send_sample(app: &mut App, kind: &str) {
+    let dir = app.dirs.media_cache_dir();
+    let path = match kind {
+        "original" => {
+            let path = dir.join("demo-screenshot.png");
+            let picture = image::RgbImage::from_fn(640, 400, |x, y| {
+                image::Rgb([(x / 3) as u8, 110, (255 - y / 2) as u8])
+            });
+            let _ = std::fs::create_dir_all(&dir);
+            let _ = picture.save(&path);
+            app.pending_quality = Some(crate::outgoing_media::PhotoQuality::Original);
+            path
+        }
+        "motion" => {
+            let mut bytes = stock::SPACEWALK.bytes.to_vec();
+            bytes.extend_from_slice(stock::VIDEO);
+            stock::save(&dir, "demo-motion-send.jpg", &bytes)
+        }
+        _ => stock::save(&dir, "demo-clip.mov", stock::VIDEO),
+    };
+    app.stage(crate::app::Pending::File(path));
 }
 
 /// Replaces the first chat with videos: a downloaded one, a round video
@@ -2563,6 +2596,14 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                     message: "demo-motion".into(),
                     path: app.dirs.media_cache_dir().join("demo-video.mp4"),
                 });
+            }
+            "send-original" => send_sample(app, "original"),
+            "send-motion" => send_sample(app, "motion"),
+            "send-video" => send_sample(app, "video"),
+            // A video this computer cannot decode, which says so.
+            "video-unsupported" => {
+                video_sample(app, None);
+                app.video.mark_unsupported("demo-video");
             }
             "video" => video_sample(app, None),
             "video-playing" => video_sample(app, Some("demo-video")),
@@ -10780,6 +10821,10 @@ mod tests {
             "video",
             "video-playing",
             "video-expanded",
+            "video-unsupported",
+            "send-original",
+            "send-motion",
+            "send-video",
             "shared-contact",
             "note-playing",
             "empty",

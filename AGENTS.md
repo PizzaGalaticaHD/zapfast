@@ -144,8 +144,17 @@ protocol. These notes are for coding agents and new contributors.
   video message goes to the archive's `motion_clips`, keyed by chat, photo id,
   and sender, and only the photo's own sender gives it a clip. `Content::Image`
   carries `motion`; the badge downloads the clip on a click
-  (`Command::DownloadMotion`, cache only, same limit) and plays it muted through
-  `animation::frame`; the image preview plays it through `Action::ExpandVideo`. Other wrapped children are not handled.
+  (`Command::DownloadMotion`, cache only, same limit) and plays it once, with
+  sound, through the shared `video::Player`; the image preview plays it through
+  `Action::ExpandVideo`. Nothing moves until asked. Other wrapped children are
+  not handled. Sending: `src/outgoing_media.rs` finds the MP4 a Google or
+  Samsung camera appends to a JPEG (`motion_clip`), and
+  `backend/worker/motion_send.rs` builds the two messages from the library's
+  protobuf types (it has no helper): the photo marked `MOTION_PHOTO_PARENT`,
+  then its video as the associated child, sent by `send_outgoing` only after the
+  photo went. Only H.264 clips go, never in view once, and the video is always
+  cut from the photo message's bytes. iPhone Live Photo pairs (HEIC and MOV)
+  are not joined; sending has not been checked against a real phone.
   An audio sticker (`audioStickerMessage`) reuses the same plumbing:
   `Content::Sticker` carries `audio`, `DownloadMotion` fetches the sticker's
   `AudioMessage` from the raw message into the cache, and the sound plays
@@ -470,10 +479,13 @@ protocol. These notes are for coding agents and new contributors.
   position steers the clock. rodio's own MP4 reader (symphonia 0.5's isomp4)
   is not used for it: it refuses WhatsApp's videos, whose `esds` carries a
   custom SLConfigDescriptor (#265). Unsupported formats
-  go to the system player. Playback reads a downloaded local file; the 64 MiB
-  attachment limit applies only to automatic downloads (`manual: false` on
+  say so and offer the system player. Playback reads a downloaded local file;
+  the attachment limit applies only to automatic downloads (`manual: false` on
   `Action::Download`/`Command::Download`), never to a click or a play, and
-  not to the video decoder. Every download's deadline grows with its size
+  not to the video decoder. The limit is `Settings::download_limit`
+  (`download_limit_mib`, 64 by default), sent to each worker with
+  `Command::SetDownloadLimit`; status videos over it wait for a click too.
+  Every download's deadline grows with its size
   (`attachment_deadline`). `Action::PlayVideo/SeekVideo/ToggleVideoSound` drive
   it; leaving the chat stops it and an unseen video pauses. Round video
   messages (PTV) are `Content::Video { note: true }` and draw as circles.
@@ -484,6 +496,20 @@ protocol. These notes are for coding agents and new contributors.
   searches on the channels' average and copies every channel, so stereo stays
   stereo. A second heard covers `factor` seconds of video (`sound_position`),
   so the sound keeps steering the clock at any speed.
+- `video::Player` repeats a video of `SHORT_VIDEO` (30 s) or less when
+  `set_repeat` asks: GIFs always, motion clips and status videos never, other
+  videos as `settings.repeat_short_videos` says. Unseen, it pauses as before.
+  A video it cannot decode is remembered (`Player::unsupported`): the bubble
+  and the viewer say so, and only a click opens it in another app. Never open
+  an external player unasked.
+- The attachment preview's photo quality (`outgoing_media::PhotoQuality`,
+  default `settings.photo_quality`, per send `App::pending_quality`) and its
+  size estimate (`ui/send_quality.rs`, `outgoing_media::plan`, on a thread)
+  use the same encoding as the send, so the size shown is what goes. Original
+  sends a non-JPEG picture as a document and says so.
+- A view-once message arrives as `Content::PhoneOnly` and a notification
+  carries only its name and the chat's avatar; keep media bytes and thumbnails
+  out of notifications.
 - Message bodies paint through `markup::paint_selectable` and single lines
   through `widgets::selectable_rich_text`: both hand the galley to
   `egui::text_selection::LabelSelectionState` (which paints it) and only

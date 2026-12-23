@@ -2020,12 +2020,13 @@ pub struct Media {
 }
 
 impl Media {
-    /// Whether the attachment's declared size may download automatically.
+    /// Whether the attachment's declared size may download automatically
+    /// under `limit` bytes, the one picked in Settings.
     ///
     /// A missing size is represented as zero and is allowed here. The worker
     /// still enforces the limit while streaming an automatic download.
-    pub fn is_within_download_limit(&self) -> bool {
-        self.size <= ATTACHMENT_DOWNLOAD_LIMIT
+    pub fn is_within(&self, limit: u64) -> bool {
+        self.size <= limit
     }
 }
 
@@ -3747,6 +3748,8 @@ pub enum Action {
     RemoveGroupPicture(ChatId),
     /// Sets or resets (`None`) the folder for new downloads.
     SetDownloadFolder(Option<PathBuf>),
+    /// Sets the automatic download limit, in MiB.
+    SetDownloadLimit(u32),
     /// Keeps archived chats archived when a new message comes, or not.
     SetKeepChatsArchived(bool),
     /// Saves the proxy setting and reconnects. Empty follows the environment.
@@ -3816,6 +3819,8 @@ pub enum Action {
     },
     /// Removes one pending attachment.
     RemovePending(usize),
+    /// Picks how the staged photos go out, for this send.
+    SetSendQuality(crate::outgoing_media::PhotoQuality),
     /// Sends the one eligible staged photo as a WhatsApp view-once message.
     SetPendingViewOnce(bool),
     /// Opens the cropper on a staged picture.
@@ -4488,9 +4493,10 @@ mod tests {
     fn attachment_download_limit_includes_the_boundary() {
         let mut item = media();
         item.size = ATTACHMENT_DOWNLOAD_LIMIT;
-        assert!(item.is_within_download_limit());
+        assert!(item.is_within(ATTACHMENT_DOWNLOAD_LIMIT));
         item.size += 1;
-        assert!(!item.is_within_download_limit());
+        assert!(!item.is_within(ATTACHMENT_DOWNLOAD_LIMIT));
+        assert!(item.is_within(2 * ATTACHMENT_DOWNLOAD_LIMIT));
     }
 
     #[test]

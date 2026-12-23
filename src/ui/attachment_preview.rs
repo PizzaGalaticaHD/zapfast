@@ -293,6 +293,7 @@ fn tile(
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let selected = selected(app, ui.ctx());
+    super::send_quality::panel(app, ui, selected);
     let Some(item) = app.pending.get_mut(selected) else {
         return;
     };
