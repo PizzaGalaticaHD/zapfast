@@ -540,6 +540,18 @@ impl App {
     /// A finished call keeps its surface for a moment so the outcome can be
     /// read, then goes; the backend has already released the media.
     pub(super) fn handle_call_update(&mut self, update: CallUpdate) {
+        // A muted account's calls ring on its phone alone: nothing is drawn,
+        // played or declined here, and the call slot stays free for the other
+        // accounts. A call already on screen keeps its updates.
+        if update.direction == CallDirection::Incoming
+            && !self.account().settings.notifications
+            && self
+                .call
+                .as_ref()
+                .is_none_or(|current| current.generation != update.generation)
+        {
+            return;
+        }
         let account = self.account().id.clone();
         let other_account = self
             .call_account
@@ -849,6 +861,10 @@ impl App {
             self.notifications.clear_call(&account, &update.chat);
             return;
         }
+        // A muted account says nothing about its calls.
+        if !self.account().settings.notifications {
+            return;
+        }
         let now = crate::util::now();
         let chat = self.chat(&update.chat);
         // A locked chat's call says nothing, as a ringing one does.
@@ -861,7 +877,7 @@ impl App {
         if !self.app_lock.is_locked() {
             self.toast(text.clone());
         }
-        if !self.account().settings.notifications || !eligible {
+        if !eligible {
             return;
         }
         let (title, body, picture) = if self.app_lock.is_locked() {
@@ -2894,6 +2910,180 @@ mod tests {
         app.handle_call_update(update(1, CallPhase::Incoming));
         assert!(!app.call_floating());
         assert!(!app.call_window_open());
+    }
+
+    /// Hands the app one call update as the second account's backend does
+    /// while that account is off screen.
+    fn from_hidden_account(app: &mut App, update: CallUpdate) {
+        app.active = 1;
+        app.events_hidden = true;
+        app.handle_call_update(update);
+        app.events_hidden = false;
+        app.active = 0;
+    }
+
+    #[test]
+    fn a_muted_accounts_call_shows_nothing() {
+        for style in IncomingCallStyle::ALL {
+            for in_tray in [false, true] {
+                let directory = tempfile::tempdir().unwrap();
+                let (mut app, mut commands) = app(directory.path());
+                app.settings.incoming_calls = style;
+                app.window_hidden = in_tray;
+                app.accounts[0].settings.notifications = false;
+                app.handle_call_update(update(1, CallPhase::Incoming));
+                assert!(app.call.is_none(), "{style:?}, in the tray {in_tray}");
+                assert!(!app.call_window_open());
+                assert!(!app.call_floating());
+                assert!(!app.call_fullscreen);
+                assert!(!app.wants_show);
+                assert_eq!(app.call_tone(), None);
+                assert!(app.notifications.shown.is_empty());
+
+                // Minimized, no window is made for the call either.
+                if !in_tray {
+                    let ctx = egui::Context::default();
+                    ctx.set_embed_viewports(false);
+                    let mut input = egui::RawInput::default();
+                    input
+                        .viewports
+                        .entry(egui::ViewportId::ROOT)
+                        .or_default()
+                        .minimized = Some(true);
+                    let mut out = ctx.run_ui(input, |ui| app.window_logic(ui.ctx()));
+                    out.textures_delta.clear();
+                }
+                assert_eq!(app.pending_window_kind, crate::app::WindowKind::Main);
+                let sent = sent(&mut commands);
+                assert!(
+                    !sent
+                        .iter()
+                        .any(|command| matches!(command, Command::DeclineCall { .. })),
+                    "the phone keeps ringing: {sent:?}"
+                );
+            }
+        }
+    }
+
+    /// A muted account's call takes no call slot, declines nothing and leaves
+    /// another account's call alone, whichever of the two came first.
+    #[test]
+    fn a_muted_account_off_screen_leaves_other_accounts_calls_alone() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, mut first) = app(directory.path());
+        let mut second = second_account(&mut app);
+        app.accounts[1].settings.notifications = false;
+        let ours = app.accounts[0].id.clone();
+
+        // Before: the muted account rings, then the one on screen.
+        from_hidden_account(&mut app, update(1, CallPhase::Incoming));
+        assert!(app.call.is_none());
+        assert!(app.notifications.shown.is_empty());
+        app.handle_call_update(update(2, CallPhase::Incoming));
+        assert_eq!(app.call_layout(), CallLayout::Card);
+        assert_eq!(app.call_account.as_ref(), Some(&ours));
+        assert_eq!(app.notifications.shown.len(), 1);
+
+        // During: while ringing and while answered.
+        from_hidden_account(&mut app, update(3, CallPhase::Incoming));
+        assert_eq!(app.call.as_ref().map(|call| call.generation), Some(2));
+        app.handle_call_update(update(2, CallPhase::Active));
+        from_hidden_account(&mut app, update(4, CallPhase::Incoming));
+        from_hidden_account(&mut app, ended(1, CallOutcome::Missed));
+        from_hidden_account(&mut app, ended(3, CallOutcome::Missed));
+        let call = app.call.as_ref().expect("the live call stays");
+        assert_eq!((call.generation, call.phase), (2, CallPhase::Active));
+        assert_eq!(app.call_account.as_ref(), Some(&ours));
+
+        // After: its farewell is not taken down by an ignored call's end.
+        app.handle_call_update(ended(2, CallOutcome::Answered));
+        let farewell = app.call_surface_until;
+        assert!(farewell.is_some());
+        from_hidden_account(&mut app, ended(4, CallOutcome::Missed));
+        assert_eq!(app.call_surface_until, farewell);
+        assert_eq!(app.call.as_ref().map(|call| call.generation), Some(2));
+        assert_eq!(app.call_account.as_ref(), Some(&ours));
+        assert_eq!(app.notifications.shown.len(), 1);
+
+        for commands in [&mut first, &mut second] {
+            let sent = sent(commands);
+            assert!(
+                !sent
+                    .iter()
+                    .any(|command| matches!(command, Command::DeclineCall { .. })),
+                "nothing is declined: {sent:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn turning_the_bell_back_on_shows_the_next_call() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _) = app(directory.path());
+        let _second = second_account(&mut app);
+        app.accounts[1].settings.notifications = false;
+        from_hidden_account(&mut app, update(1, CallPhase::Incoming));
+        from_hidden_account(&mut app, ended(1, CallOutcome::Missed));
+        assert!(app.call.is_none());
+
+        app.accounts[1].settings.notifications = true;
+        from_hidden_account(&mut app, update(2, CallPhase::Incoming));
+        assert_eq!(app.call_layout(), CallLayout::Card);
+        assert_eq!(app.call_account.as_ref(), Some(&app.accounts[1].id));
+        assert_eq!(app.notifications.shown.len(), 1);
+    }
+
+    #[test]
+    fn muting_mid_call_keeps_the_call_on_screen() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _) = app(directory.path());
+        app.handle_call_update(update(1, CallPhase::Incoming));
+        app.accounts[0].settings.notifications = false;
+        app.handle_call_update(update(1, CallPhase::Incoming));
+        assert_eq!(app.call_layout(), CallLayout::Card);
+        app.handle_call_update(update(1, CallPhase::Active));
+        assert_eq!(app.call_layout(), CallLayout::Bar);
+        app.handle_call_update(ended(1, CallOutcome::Answered));
+        assert_eq!(
+            app.call.as_ref().map(|call| call.phase),
+            Some(CallPhase::Ended)
+        );
+    }
+
+    #[test]
+    fn a_muted_account_still_places_calls() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _) = app(directory.path());
+        let ctx = egui::Context::default();
+        app.accounts[0].settings.notifications = false;
+        app.apply(Action::StartCall(ADA.into()), &ctx);
+        let mut call = app.call.clone().expect("placing");
+        assert_eq!(call.phase, CallPhase::Placing);
+        call.phase = CallPhase::Ringing;
+        app.handle_call_update(call);
+        assert_eq!(
+            app.call.as_ref().map(|call| call.phase),
+            Some(CallPhase::Ringing)
+        );
+        assert_eq!(app.call_tone(), Some(Tone::Ringback));
+    }
+
+    #[test]
+    fn a_muted_account_says_nothing_about_a_call_on_the_phone_only() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, mut commands) = app(directory.path());
+        let group = "120363000000000009@g.us";
+        app.chats.push(Chat::new(group.into(), "Book club".into()));
+        app.accounts[0].settings.notifications = false;
+        let mut ringing = update(4, CallPhase::Incoming);
+        ringing.chat = group.to_owned();
+        ringing.group = Some(crate::calls::GroupCall::default());
+        let toasts = app.toasts.len();
+        app.handle_phone_only_call(ringing);
+        assert_eq!(app.toasts.len(), toasts, "no toast either");
+        assert!(app.notifications.shown.is_empty());
+        assert!(app.call.is_none());
+        assert!(sent(&mut commands).is_empty());
     }
 
     /// The card drawn in a window of its own, with the given focus and keys.

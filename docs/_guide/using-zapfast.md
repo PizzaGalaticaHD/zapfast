@@ -647,11 +647,18 @@ answered, declined, or given up, so a window hidden in the tray does not hide
 the call. If word that a call ended never arrives (a dropped connection can lose
 it), a call still ringing after two minutes is filed as missed, so the next call
 rings. The ringtone follows your notification sound: with the sound set to
-**None**, or notifications off, a call shows without ringing. A call in a
-muted, archived, or locked chat stays as quiet as a message in it. A locked
-chat's call shows no card: it waits in a strip at the bottom of the window as
-"Locked chat" until you open the locked chats with their code. While ZapFast
-itself is locked there is no card either, and no name or picture.
+**None**, a call shows without ringing. A call in a muted, archived, or locked
+chat stays as quiet as a message in it. A locked chat's call shows no card: it
+waits in a strip at the bottom of the window as "Locked chat" until you open
+the locked chats with their code. While ZapFast itself is locked there is no
+card either, and no name or picture.
+
+A number whose notifications are off (the crossed-out bell in the account
+switcher, or **Desktop notifications** in Settings) shows nothing for its
+calls: no card, no window, no ringtone and no notification, whichever number is
+on screen. The call is not declined, so it keeps ringing on the phone, and it
+still appears in **Calls**. Turning notifications back on brings the next call;
+a call already on screen stays there, and calls you place are not affected.
 
 During a call the window shows the length of the call, counted from the moment
 the two sides are connected, and the controls along the bottom: mute, the
@@ -742,7 +749,8 @@ call it, and answer here.
 
 One call at a time: a call to another of your numbers while one is up is
 declined there. With several numbers linked, a call to a number that is not on
-screen still rings, under that number's own names.
+screen still rings, under that number's own names, unless that number's
+notifications are off.
 
 Every call takes its place among the chat's messages, as on the phone: who
 called, voice or video, how long it lasted, or that it was missed, declined, or

@@ -154,8 +154,11 @@ pub struct Notifications {
     /// delivery, which happens on the notification's own thread, can undo it.
     throttle: Throttle,
     /// What unit tests would have shown, recorded instead of shown on the
-    /// desktop. Always empty outside tests.
+    /// desktop. Always empty otherwise, except under `record_only`.
     pub shown: Vec<Shown>,
+    /// Records instead of showing: set by a demo tour, which never notifies
+    /// the desktop.
+    pub record_only: bool,
 }
 
 /// A notification a unit test asked for.
@@ -334,7 +337,7 @@ impl Notifications {
         } else {
             Box::new(|| {})
         };
-        if cfg!(test) {
+        if cfg!(test) || self.record_only {
             self.shown.push(Shown {
                 title,
                 body,

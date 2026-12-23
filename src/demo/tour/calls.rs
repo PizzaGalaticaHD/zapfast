@@ -77,7 +77,8 @@ pub fn prepare(app: &mut App) {
     app.settings.interface_language = Some(crate::i18n::Locale::English);
     app.locale = crate::i18n::Locale::English;
     // The call rings in the window only: a demo never notifies the desktop.
-    app.account_mut().settings.notifications = false;
+    // Muting the account instead would keep the call off the screen too.
+    app.notifications.record_only = true;
     app.call = None;
     app.call_account = None;
     app.call_log.clear();

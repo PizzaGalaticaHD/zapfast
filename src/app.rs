@@ -1116,7 +1116,7 @@ pub struct App {
     /// window made to answer it (`take_window_activation`). A `Cell`, since
     /// the shell lends the app out only by reference before that window.
     window_activation: std::cell::Cell<Option<crate::notify::ActivationToken>>,
-    notifications: crate::notify::Notifications,
+    pub(crate) notifications: crate::notify::Notifications,
     /// Unread count on the taskbar icon, where the desktop reads it. `None`
     /// for demo and test runs, which must not touch the real taskbar.
     badge: Option<crate::notify::Badge>,

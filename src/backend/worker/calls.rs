@@ -1770,6 +1770,30 @@ mod tests {
         assert_eq!(ended.outcome, Some(calls::CallOutcome::Missed));
     }
 
+    /// The call history is the worker's own doing: a call that only rang is
+    /// filed when it ends, whether or not the window ever showed it (it does
+    /// not for a muted account).
+    #[test]
+    fn a_call_that_only_rang_is_filed_by_the_worker() {
+        use crate::calls::test_offers::{GROUP, group_offer};
+        let (mut worker, _events, _, _) = super::super::receipt_tests::worker();
+        let mut call = Call::ringing(GROUP.to_owned(), Box::new(group_offer(Vec::new())), false);
+        call.rang_ago(calls::RING_LIMIT + std::time::Duration::from_secs(1));
+        worker.call = Some(CallRuntime::new(call, None));
+
+        worker.let_lapsed_ring_go();
+
+        let filed = worker.archive.call_log(10).unwrap();
+        assert_eq!(filed.len(), 1);
+        assert!(matches!(
+            filed[0].content,
+            Content::Call {
+                status: calls::CallOutcome::Missed,
+                ..
+            }
+        ));
+    }
+
     /// A second Accept clicked while the first answer was on its way reaches the worker after the
     /// call is up. It leaves that call alone: no error, no teardown, no update (#1024).
     #[tokio::test]

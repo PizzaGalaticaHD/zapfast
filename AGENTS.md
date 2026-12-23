@@ -239,6 +239,14 @@ protocol. These notes are for coding agents and new contributors.
   call per account; the window (`app/calls.rs`) holds one call across all
   accounts with its `AccountId`, routes call actions to that account's
   backend, and declines another account's offer while one is up.
+  An account with notifications off (the switcher's bell) is silent for calls
+  too: `handle_call_update` drops an incoming call that is not already on
+  screen before anything else, so nothing is drawn, played or declined, the
+  phone keeps ringing and the call slot stays free; `handle_phone_only_call`
+  says nothing either. A call already on screen keeps its updates, calls
+  placed here are unaffected, and the history entry is the worker's, which
+  knows nothing of the setting. A demo tour that must not notify the desktop
+  sets `Notifications::record_only` instead of muting the account.
   Group calls are experimental: `calls::GROUP_CALLS_ENABLED` is `true` since
   0.20. A three-person test carried audio every way and video both ways, but
   our video froze every few seconds, since the library sends video FEC in
