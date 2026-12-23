@@ -63,6 +63,14 @@ page keeps the earlier results and offers **Retry**; pressing Enter with the
 same search also retries that page. GIF search results play when they come into
 view and pause when they scroll away.
 
+Each of the three tabs has a search field above it: emoji by name, shortcode or
+keyword, GIFs through GIPHY, and stickers by emoji, word or pack name. With the
+panel open, `Ctrl+K` (Command+K on macOS) moves to that field; with it closed,
+`Ctrl+K` searches your chats. While the field has the focus, the arrows move a
+highlight over the results, **Enter** takes the highlighted one (inserting the
+emoji, or sending the GIF or sticker), and **Escape** closes the panel. In the
+GIF tab, **Enter** after new words searches first.
+
 When you write a new text message with a web link and pause, ZapFast fetches
 that page, and its picture from wherever the page says it is, directly, through
 your proxy if one is set, and shows a preview card above the message box, for the first link. Edits
@@ -1001,8 +1009,8 @@ does. Its calendar narrows them to one day.
 
 Click the chat header, or choose **Info** in its menu, to open the info panel
 beside the chat. It shows the picture, the number or the members, and the
-chat's actions. Links in a group's description open when clicked, as they do
-in messages. When WhatsApp lets you edit a group's info, change its description with the
+chat's actions; a group's include **Search**, which opens that group's message
+search. When WhatsApp lets you edit a group's info, change its description with the
 pencil beside it, and rename it with the
 pencil beside its name and click its photo to change it. Clicking a
 `chat.whatsapp.com` invite link shows the group and joins it without leaving
@@ -1055,10 +1063,11 @@ such as **3 groups in common**: click one to open it. The first five show
 at first, and **View all** shows the rest. Groups you left and locked chats
 are not listed.
 
-**Development builds** also show a group's description in the panel. You can
-select and copy its text, and a long description shows its first six lines
-and **Read more** for the rest. To change the
-description, use your phone.
+A group's description shows formatted as a message does: `*bold*`, `_italic_`,
+`~strikethrough~`, monospace, lists, `> ` quotes and links you can click. The
+same applies to the description on an invite link and a community's. The
+editor shows the text as typed. You can select and copy the text in the panel,
+and a long description shows its first six lines and **Read more** for the rest.
 
 ## Links
 

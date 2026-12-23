@@ -1121,6 +1121,14 @@ fn shared_pack_sample(app: &mut App, open: bool) {
     }
 }
 
+/// A group description with every mark WhatsApp formats.
+const FORMATTED_DESCRIPTION: &str = "*Rust Berlin* 🦀\n\
+    _Meetups_ on ~Fridays~ Thursdays, `cargo` at hand.\n\
+    > Be kind, and share what you build.\n\
+    * Talks at 19:00\n\
+    - Hack night after\n\
+    https://example.com/rust";
+
 /// Opens the sticker tab on `shelf` with stock and emoji stickers tagged the
 /// way WhatsApp tags them, a Signal-style pack, and a pack made here.
 fn sticker_sample(app: &mut App, shelf: crate::model::StickerShelf, search: &str) {
@@ -2356,7 +2364,7 @@ fn communities_sample(app: &mut App) {
         id: community_id.clone(),
         name: "Berlin Tech Community".into(),
         description: Some(
-            "Meetups, study groups, and announcements for Rust and systems engineers in Berlin."
+            "*Meetups*, study groups, and announcements for Rust and systems engineers in Berlin."
                 .into(),
         ),
         participant_count: Some(84),
@@ -3554,6 +3562,16 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                 };
                 info_sample(app, FAMILY, view);
             }
+            "group-description" => {
+                let group = SAMPLES[1].id;
+                if let Some(chat) = app.chats.iter_mut().find(|chat| chat.id == group) {
+                    chat.group_description = Some(FORMATTED_DESCRIPTION.to_owned());
+                }
+                app.open_chat = Some(group.to_owned());
+                info_sample(app, group, InfoView::Overview);
+                // Every line shows, for the screenshot.
+                app.info_expanded.description = true;
+            }
             "group-info"
             | "group-info-rename"
             | "group-info-locked"
@@ -3767,7 +3785,10 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                         id: "120363000000000000@g.us".into(),
                         subject: "Analytical Engine Club 🛠️".into(),
                         description: Some(
-                            "Notes, diagrams and bad puns about difference engines.".into(),
+                            "*Notes*, diagrams and _bad puns_ about difference engines.\n\
+                             > Punch cards welcome.\n\
+                             * https://example.com/engine"
+                                .into(),
                         ),
                         members: 42,
                         approval: true,
@@ -4718,6 +4739,22 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                         height: if index % 2 == 0 { 150 } else { 200 },
                     })
                     .collect();
+            }
+            // The panel's search has the focus and the arrows highlight a result.
+            "emoji-keyboard" => {
+                app.picker = Some(crate::model::PickerTab::Emoji);
+                app.focus_picker_search = true;
+                app.emoji_selected = 3;
+            }
+            "gifs-keyboard" => {
+                apply_flags(app, Some("gifs"));
+                app.focus_picker_search = true;
+                app.picker_selected = 4;
+            }
+            "sticker-keyboard" => {
+                sticker_sample(app, crate::model::StickerShelf::Recent, "");
+                app.focus_picker_search = true;
+                app.picker_selected = 6;
             }
             // Show the rejected GIPHY key state.
             "gifs-badkey" => {
@@ -10796,6 +10833,7 @@ mod tests {
             "info-media",
             "info-docs",
             "info-links",
+            "group-description",
             "group-info",
             "group-info-rename",
             "group-info-locked",
@@ -10918,7 +10956,10 @@ mod tests {
             "recording",
             "preview",
             "gifs",
+            "emoji-keyboard",
+            "gifs-keyboard",
             "gifs-badkey",
+            "sticker-keyboard",
             "react-menu",
             "starred",
             "star-menu",
@@ -13949,6 +13990,133 @@ mod tests {
         assert!(copied.platform_output.commands.iter().any(
             |command| matches!(command, egui::OutputCommand::CopyText(text) if text == description)
         ));
+    }
+
+    /// Ctrl+K focuses the search of whichever tab the open panel shows, the
+    /// reaction picker's too, and with the panel closed the chat list's.
+    #[test]
+    fn ctrl_k_focuses_the_search_that_is_on_screen() {
+        for (page, search) in [
+            ("chat", "chat-search"),
+            ("chat", "emoji-search"),
+            ("gifs", "gif-search"),
+            ("stickers", "sticker-search"),
+            ("react-picker", "reaction-emoji-search"),
+        ] {
+            let mut app = app();
+            let ctx = egui::Context::default();
+            app.attach(&ctx);
+            apply_flags(&mut app, Some(page));
+            if search == "emoji-search" {
+                app.picker = Some(crate::model::PickerTab::Emoji);
+            }
+            render(&mut app, &ctx);
+            let search = egui::Id::unique(search);
+            ctx.memory_mut(|memory| memory.surrender_focus(search));
+            render(&mut app, &ctx);
+            assert!(!ctx.memory(|memory| memory.has_focus(search)), "{page}");
+            press_key(&mut app, &ctx, egui::Key::K, egui::Modifiers::COMMAND);
+            assert!(
+                ctx.memory(|memory| memory.has_focus(search)),
+                "{page} {search:?}"
+            );
+        }
+    }
+
+    /// The group's info panel has a Search button that opens the chat search
+    /// in its place.
+    #[test]
+    fn the_group_info_search_button_opens_the_chat_search() {
+        let mut app = app();
+        apply_flags(&mut app, Some("group-info"));
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        render(&mut app, &ctx);
+        fn find(shape: &egui::Shape, found: &mut Vec<egui::Pos2>) {
+            match shape {
+                egui::Shape::Text(text) if text.galley.text() == "Search" => {
+                    found.push(text.galley.rect.translate(text.pos.to_vec2()).center());
+                }
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| find(shape, found)),
+                _ => {}
+            }
+        }
+        let mut found = Vec::new();
+        for shape in frame_sized(&mut app, &ctx, 780.0, Vec::new()) {
+            find(&shape.shape, &mut found);
+        }
+        // The chat list's search field says Search too; the panel is at the
+        // right.
+        let button = found
+            .into_iter()
+            .max_by(|a, b| a.x.total_cmp(&b.x))
+            .expect("a Search button");
+        let press = |pressed| egui::Event::PointerButton {
+            pos: button,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame_sized(
+            &mut app,
+            &ctx,
+            780.0,
+            vec![egui::Event::PointerMoved(button), press(true), press(false)],
+        );
+        render(&mut app, &ctx);
+        assert!(app.chat_search_visible(), "the search pane is open");
+        assert!(app.info.is_none(), "in the panel's place");
+    }
+
+    /// A group's description, a community's and an invite's show WhatsApp's
+    /// formatting rather than its marks. The editor keeps the marks.
+    #[test]
+    fn descriptions_are_formatted_and_edited_raw() {
+        for (page, words) in [
+            ("group-description", "Hack night"),
+            ("invite", "Punch cards"),
+            ("communities", "study groups"),
+        ] {
+            let (_, drawn) = painted_texts(page);
+            let text = drawn
+                .iter()
+                .map(|(text, _)| text)
+                .find(|text| text.contains(words))
+                .unwrap_or_else(|| panic!("{page}: no description"));
+            for mark in ['*', '`', '~', '>'] {
+                assert!(!text.contains(mark), "{page}: {text:?} shows {mark:?}");
+            }
+        }
+        let (_, drawn) = painted_texts("group-description");
+        let text = drawn
+            .iter()
+            .map(|(text, _)| text)
+            .find(|text| text.contains("Hack night"))
+            .expect("the description");
+        assert!(
+            text.contains("•  Talks") && text.contains("▎ Be kind"),
+            "{text:?}"
+        );
+
+        let mut app = app();
+        apply_flags(&mut app, Some("group-description"));
+        app.group_description_edit = Some(FORMATTED_DESCRIPTION.to_owned());
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        render(&mut app, &ctx);
+        fn raw(shape: &egui::Shape) -> bool {
+            match shape {
+                egui::Shape::Text(text) => text.galley.text().contains("*Rust Berlin*"),
+                egui::Shape::Vec(shapes) => shapes.iter().any(raw),
+                _ => false,
+            }
+        }
+        assert!(
+            frame_sized(&mut app, &ctx, 780.0, Vec::new())
+                .iter()
+                .any(|shape| raw(&shape.shape)),
+            "the editor shows the text as typed"
+        );
     }
 
     /// A web address in a group's description opens when clicked (#1105).
