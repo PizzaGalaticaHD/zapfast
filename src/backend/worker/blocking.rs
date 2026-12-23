@@ -149,9 +149,8 @@ impl Worker {
                 documents,
                 view_once,
                 quality,
-                caption,
+                captions,
                 quoting,
-                ..
             } => (
                 chat,
                 quoting,
@@ -160,7 +159,7 @@ impl Worker {
                     documents,
                     view_once,
                     quality,
-                    caption,
+                    captions: captions.into_iter().map(|caption| caption.text).collect(),
                 },
             ),
             Command::SendImage {
@@ -192,8 +191,7 @@ impl Worker {
             } => (chat, quoting, Unsent::Voice(samples)),
             Command::SendSticker { chat, quoting, .. }
             | Command::StickerMade {
-                chat: Some(chat),
-                quoting,
+                then: super::super::StickerUse::Send { chat, quoting },
                 ..
             } => (chat, quoting, Unsent::Sticker),
             Command::SendGif { chat, quoting, .. } => (chat, quoting, Unsent::Gif),
@@ -446,9 +444,15 @@ mod tests {
         worker.blocklist.ids = Some([PEER.into()].into());
         worker
             .handle_command(Command::StickerMade {
-                result: Ok("fixture-made-sticker.webp".into()),
-                chat: Some(PEER.into()),
-                quoting: None,
+                result: Ok(crate::sticker_draft::Made {
+                    path: "fixture-made-sticker.webp".into(),
+                    files: Arc::new(tempfile::tempdir().unwrap()),
+                }),
+                then: crate::backend::StickerUse::Send {
+                    chat: PEER.into(),
+                    quoting: None,
+                },
+                token: Default::default(),
             })
             .await;
         let events: Vec<_> = events.try_iter().collect();

@@ -11,18 +11,65 @@ use super::widgets;
 
 const TILE: f32 = 56.0;
 
-/// Keep each chat and account's file selection independent.
-fn selection_key(app: &App) -> egui::Id {
-    egui::Id::unique(("attachment-review", &app.account().id, &app.open_chat))
+/// Where the attachment whose caption is in the composer sits in the strip.
+fn selected(app: &App) -> usize {
+    app.selected_attachment()
+        .and_then(|id| app.staged_at(id))
+        .unwrap_or(0)
 }
 
-/// Resolve the selected attachment by identity after additions and removals.
-fn selected(app: &App, ctx: &egui::Context) -> usize {
-    let id = ctx.data(|data| data.get_temp::<u64>(selection_key(app)));
-    app.pending
-        .iter()
-        .position(|item| Some(item.id) == id)
-        .unwrap_or(0)
+/// What the composer's field says about the attachment it captions.
+pub struct CaptionField {
+    /// The field's accessible name, when there are several files to tell apart.
+    pub label: Option<String>,
+    pub hint: String,
+    /// Said above the field while its text cannot be sent with the file.
+    pub notice: Option<String>,
+}
+
+/// Names the caption field after the selected attachment.
+pub fn caption_field(app: &App) -> CaptionField {
+    let locale = app.locale;
+    let index = selected(app);
+    let total = app.pending.len();
+    let item = app.pending.get(index).map(|staged| &staged.item);
+    let fill = |text: std::borrow::Cow<'static, str>| {
+        text.replace("{number}", &(index + 1).to_string())
+            .replace("{total}", &total.to_string())
+    };
+    let label = (total > 1).then(|| {
+        let label = fill(crate::i18n::gettext(
+            locale,
+            "Caption for attachment {number} of {total}",
+        ));
+        match item.map(file_name).filter(|name| !name.is_empty()) {
+            Some(name) => format!("{label}: {name}"),
+            None => label,
+        }
+    });
+    let takes_caption = item.is_none_or(Pending::accepts_caption);
+    let hint = if !takes_caption {
+        crate::i18n::gettext(locale, "Audio is sent without a caption").into_owned()
+    } else if total > 1 {
+        fill(crate::i18n::gettext(
+            locale,
+            "Add a caption to attachment {number} of {total}",
+        ))
+    } else {
+        crate::i18n::gettext(locale, "Add a caption").into_owned()
+    };
+    let notice = (!takes_caption && !app.composer.trim().is_empty()).then(|| {
+        crate::i18n::gettext(
+            locale,
+            "Audio is sent without a caption. Erase this text to send.",
+        )
+        .into_owned()
+    });
+    CaptionField {
+        label,
+        hint,
+        notice,
+    }
 }
 
 /// Name a file without exposing its directory.
@@ -89,9 +136,11 @@ fn image(ui: &egui::Ui, staged: &mut Staged) -> Option<egui::Image<'static>> {
 /// Bottom file strip and Send. The composer consumes the click through its normal send path.
 pub fn bar(app: &mut App, ui: &mut egui::Ui) -> bool {
     let palette = app.palette;
-    let selection_key = selection_key(app);
-    let selected = selected(app, ui.ctx());
+    let selected = selected(app);
     let locale = app.locale;
+    // The selected file's caption is the composer's text.
+    let typed = !app.composer.trim().is_empty();
+    let mut pick = None;
     let mut send = false;
     let mut remove = None;
     let mut add = false;
@@ -127,20 +176,26 @@ pub fn bar(app: &mut App, ui: &mut egui::Ui) -> bool {
                             .show(ui, |ui| {
                                 ui.with_layout(Layout::left_to_right(Align::Min), |ui| {
                                     for (index, item) in app.pending.iter_mut().enumerate() {
+                                        let captioned = if index == selected {
+                                            typed
+                                        } else {
+                                            !item.caption.trim().is_empty()
+                                        };
                                         let (clicked, removed) = tile(
                                             ui,
                                             &palette,
                                             item,
                                             index,
-                                            index == selected,
+                                            TileState {
+                                                selected: index == selected,
+                                                captioned,
+                                            },
                                             locale,
                                         );
                                         if removed {
                                             remove = Some(index);
                                         } else if clicked {
-                                            ui.ctx().data_mut(|data| {
-                                                data.insert_temp(selection_key, item.id)
-                                            });
+                                            pick = Some(item.id);
                                         }
                                     }
                                     let button = add_tile(ui, &palette);
@@ -176,6 +231,9 @@ pub fn bar(app: &mut App, ui: &mut egui::Ui) -> bool {
         });
     if let Some(index) = remove {
         app.actions.push(Action::RemovePending(index));
+    }
+    if let Some(id) = pick {
+        app.actions.push(Action::SelectAttachment(id));
     }
     if add {
         app.actions.push(Action::Attach { documents: false });
@@ -216,15 +274,26 @@ fn add_tile(ui: &mut egui::Ui, palette: &theme::Palette) -> egui::Response {
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
+/// What a tile marks besides its file.
+#[derive(Clone, Copy)]
+struct TileState {
+    selected: bool,
+    captioned: bool,
+}
+
 /// A visible tile selects its file; its corner button removes only that file.
 fn tile(
     ui: &mut egui::Ui,
     palette: &theme::Palette,
     item: &mut Staged,
     index: usize,
-    selected: bool,
+    state: TileState,
     locale: crate::i18n::Locale,
 ) -> (bool, bool) {
+    let TileState {
+        selected,
+        captioned,
+    } = state;
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(TILE), Sense::click());
     let response = response.tab_stop(Stop::ReviewFile(index));
     theme::reveal_focus(&response);
@@ -236,6 +305,11 @@ fn tile(
             "{}: {name}",
             crate::i18n::gettext(locale, "Attachment {}").replace("{}", &(index + 1).to_string())
         )
+    };
+    let label = if captioned {
+        crate::i18n::gettext(locale, "{}, with caption").replace("{}", &label)
+    } else {
+        label
     };
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, &label));
     if !ui.is_rect_visible(rect) {
@@ -257,6 +331,17 @@ fn tile(
             Stroke::new(2.0, palette.accent),
             egui::StrokeKind::Inside,
         );
+    }
+    if captioned {
+        // Two short lines of text in a corner the remove button leaves free.
+        let center = rect.left_bottom() + vec2(11.0, -11.0);
+        ui.painter().circle_filled(center, 8.0, palette.accent);
+        for (y, right) in [(-2.0, 4.0), (2.0, 1.0)] {
+            ui.painter().line_segment(
+                [center + vec2(-4.0, y), center + vec2(right, y)],
+                Stroke::new(1.5, palette.on_accent),
+            );
+        }
     }
     let mut removed = false;
     if response.hovered() || response.has_focus() || selected {
@@ -292,7 +377,7 @@ fn tile(
 /// Large selected file, below the chat header and above its existing caption field.
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
-    let selected = selected(app, ui.ctx());
+    let selected = selected(app);
     super::send_quality::panel(app, ui, selected);
     let Some(item) = app.pending.get_mut(selected) else {
         return;

@@ -89,6 +89,32 @@ mod tests {
     }
 
     #[test]
+    fn the_caption_and_mentions_stay_with_the_photo() {
+        let mut image = wa::message::ImageMessage::default();
+        image.caption = Some("Caption fixture".into());
+        image.context_info.get_or_insert_default().mentioned_jid = vec!["1@s.whatsapp.net".into()];
+        let mut photo = wa::Message::default();
+        photo.image_message = MessageField::some(image);
+        let raw = mark_parent(&photo.encode_to_vec()).expect("a photo");
+        let photo = wa::Message::decode_from_slice(&raw).expect("decodes");
+        let image = photo.image_message.as_option().expect("a photo");
+        assert_eq!(image.caption.as_deref(), Some("Caption fixture"));
+        let context = image.context_info.as_option().expect("its context");
+        assert_eq!(context.mentioned_jid, ["1@s.whatsapp.net"]);
+        assert!(context.paired_media_type.is_some());
+
+        let video = wa::message::VideoMessage::default();
+        let (_, child) = clip_of(video, "1@s.whatsapp.net", "photo-id");
+        let video = child
+            .associated_child_message
+            .as_option()
+            .and_then(|wrapper| wrapper.message.as_option())
+            .and_then(|inner| inner.video_message.as_option())
+            .expect("its video");
+        assert_eq!(video.caption, None);
+    }
+
+    #[test]
     fn only_a_photo_can_be_a_motion_photo() {
         assert!(mark_parent(&wa::Message::default().encode_to_vec()).is_err());
     }

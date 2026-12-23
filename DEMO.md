@@ -96,6 +96,12 @@ bar of a voice call answered from the card, `call-bar-devices` with its devices
 open, and `call-later` rings after six seconds, to try the card over another
 program. Screenshots draw the card and the bar as tiles inside the window;
 without `--demo-shot` they are windows of their own.
+`--demo-page sticker-maker` opens the sticker maker on a picture,
+`sticker-maker-video` on a 7.7 second video that waits to be trimmed or sped
+up, `sticker-maker-trim` with a part of it chosen and the sound choices open,
+`sticker-maker-sound` on a picture with a sound over its limit,
+`sticker-maker-recording` while a sound is recorded, and
+`sticker-maker-preview` on the made sticker.
 `--demo-page video` shows a video and round video messages,
 `--demo-page video-expanded` the video playing in the full-window viewer, and
 `video-playing` or `note-playing` starts one of them, silently.
@@ -119,6 +125,11 @@ overview, `communities-list` for the list alone, `communities-chat` for one of
 its groups open beside the list, and `community-chat` for a linked group with
 its chat-list community badge, header switcher, and info panel community card.
 
+Use `--demo-page usernames`, `username-info`, `username-find` or `username-key`
+for people with usernames, `scam-warning` or `scam-report` for a stranger's
+suspicious chat, and `location-request` or `location-share` for someone asking
+where you are.
+
 Use `--demo-page preview` for a photo viewer with three pictures, text between
 the second and third picture. Hover over the photo to show the previous/next
 arrows on it, or use Left/Right arrow keys. Use `--demo-hover 590,450` to
@@ -127,6 +138,10 @@ include the arrows in a screenshot.
 Use `--demo-page shared-contact` for an offline shared-contact card with synthetic
 vCard data, or `--demo-page interactive` for text and button messages, or
 `--demo-page interactive-media` for messages with an image, and
+`--demo-page interactive-document` for PDF and ZIP attachments,
+`--demo-page assistant-reply` and `assistant-reply-end` for the two halves of an
+AI assistant's reply with every kind of part, `--demo-page unsupported` for messages
+with diagnostics to copy,
 `--demo-page interactive-list` for a list message,
 `--demo-page interactive-list-dialog` for its grouped choice dialog, `--demo-page carousel`
 for a scrolling strip or `--demo-page carousel-pair` for two cards, and `--demo-page poll-empty`, `poll-voted`, or `poll-results`

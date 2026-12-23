@@ -561,6 +561,7 @@ impl Worker {
         if std::fs::remove_file(path).is_err() {
             return;
         }
+        let _ = std::fs::remove_file(crate::sticker_draft::sound_file(path));
         match hash {
             Some(hash) => self.favorite_changed_here(hash, false),
             None => self.emit_stickers(),
@@ -753,6 +754,7 @@ impl Worker {
         if !favorite {
             let path = self.dirs.saved_sticker_dir().join(format!("{hash}.webp"));
             if std::fs::remove_file(&path).is_ok() {
+                let _ = std::fs::remove_file(crate::sticker_draft::sound_file(&path));
                 self.emit_stickers();
             }
             return;
@@ -1175,6 +1177,19 @@ impl Worker {
         else {
             return;
         };
+        if pack
+            .stickers
+            .iter()
+            .any(|sticker| crate::sticker_draft::sound_file(sticker).is_file())
+        {
+            self.emit(Event::Info(
+                crate::i18n::gettext(
+                    self.locale,
+                    "A shared pack carries only pictures: its stickers go without their sounds",
+                )
+                .into_owned(),
+            ));
+        }
         let publisher = self.me_name.clone().unwrap_or_default();
         let commands = self.commands.clone();
         let media = self.dirs.media_cache_dir();

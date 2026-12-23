@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use crate::account::Account;
 use crate::audio::{Player, Recorder};
-use crate::backend::{Backend, Command, Event, LinkStatus, Refusal, Unsent, Waker};
+use crate::backend::{Backend, Caption, Command, Event, LinkStatus, Refusal, Unsent, Waker};
 use crate::i18n::Locale;
 use crate::image_preview::PreviewState;
 use crate::model::{
@@ -367,13 +367,16 @@ pub(crate) struct Sweep {
 
 /// Whether a message can join a selection, matching `Worker::forward_job`.
 pub(crate) fn can_select(content: &Content) -> bool {
+    // An assistant's reply goes as its words; other cards have no such form.
+    if let Content::Interactive { card, .. } = content {
+        return card.as_ref().is_some_and(|card| card.is_reply());
+    }
     !matches!(
         content,
         Content::Revoked
             | Content::PhoneOnly { .. }
             | Content::Unsupported { .. }
             | Content::Poll { .. }
-            | Content::Interactive { .. }
             | Content::Call { .. }
             | Content::DisappearingTimer { .. }
     )
@@ -556,6 +559,10 @@ pub struct App {
     pictures_checked: Instant,
     pub composer: String,
     composer_mentions: Vec<ComposerMention>,
+    /// The staged attachment whose caption `composer` holds.
+    captioned: Option<AttachmentId>,
+    /// What `composer` held before the first attachment was staged.
+    before_attaching: (String, Vec<ComposerMention>),
     /// The link preview above the composer.
     pub composer_preview: Option<ComposerPreview>,
     /// egui time of the last composer change, while its pause runs.
@@ -801,7 +808,11 @@ pub struct App {
     /// Text in the "New pack" field.
     pub sticker_pack_name: String,
     /// The picture being made into a sticker.
-    pub sticker_draft: Option<crate::model::StickerDraft>,
+    pub sticker_draft: Option<crate::sticker_draft::StickerDraft>,
+    /// The file for the sticker maker while it is read, or why it cannot be.
+    pub sticker_opening: Option<crate::sticker_draft::Opening>,
+    /// The drafted sticker's sound while the microphone records it.
+    pub sticker_recording: Option<Recorder>,
     /// The camera, while it is open to take a photo.
     pub camera: Option<crate::camera::Viewfinder>,
     /// The account and chat the camera was opened for, the only ones its
@@ -1189,6 +1200,10 @@ pub(crate) struct AttachmentDraft {
     pub(crate) view_once: bool,
     pub(crate) quality: Option<crate::outgoing_media::PhotoQuality>,
     quoting: Option<crate::model::ReplyTarget>,
+    /// The attachment whose caption was in the composer.
+    captioned: Option<AttachmentId>,
+    /// What the composer held before the first attachment was staged.
+    before: (String, Vec<ComposerMention>),
 }
 
 /// Localizes known number-lookup failures while preserving unknown failure details.
@@ -1237,6 +1252,10 @@ pub struct Staged {
     pub item: Pending,
     /// Bounded pixels retained so a replacement window can upload them again.
     pub preview: Option<std::sync::Arc<egui::ColorImage>>,
+    /// This attachment's caption, while another one's is in the composer.
+    pub(crate) caption: String,
+    /// The people picked by name in that caption.
+    pub(crate) mentions: Vec<ComposerMention>,
 }
 
 impl App {
@@ -1245,8 +1264,112 @@ impl App {
     pub fn stage(&mut self, item: Pending) -> AttachmentId {
         let staged = self.prepare_staged(item);
         let id = staged.id;
+        if self.pending.is_empty() {
+            // What is already typed is the first attachment's caption, and
+            // comes back if every attachment goes.
+            self.captioned = Some(id);
+            self.before_attaching = if self.editing.is_none() {
+                (self.composer.clone(), self.composer_mentions.clone())
+            } else {
+                Default::default()
+            };
+        }
         self.pending.push(staged);
         id
+    }
+
+    /// The attachment whose caption the composer holds: the one picked in the
+    /// strip, else the first.
+    pub(crate) fn selected_attachment(&self) -> Option<AttachmentId> {
+        self.captioned
+            .filter(|id| self.staged_at(*id).is_some())
+            .or_else(|| self.pending.first().map(|staged| staged.id))
+    }
+
+    /// Keeps the composer's text with the attachment it captions. While a
+    /// sent message is being edited the field is not a caption.
+    fn stash_caption(&mut self) {
+        if self.editing.is_some() {
+            return;
+        }
+        let Some(at) = self.selected_attachment().and_then(|id| self.staged_at(id)) else {
+            return;
+        };
+        self.pending[at].caption = self.composer.clone();
+        self.pending[at].mentions = self.composer_mentions.clone();
+    }
+
+    /// Shows `id`'s caption in the composer. What was there must already be
+    /// kept.
+    fn load_caption(&mut self, id: AttachmentId) {
+        let Some(at) = self.staged_at(id) else {
+            return;
+        };
+        self.composer = self.pending[at].caption.clone();
+        self.composer_mentions = self.pending[at].mentions.clone();
+        self.emoji_start = None;
+        self.mention_start = None;
+        // Undo must not bring another attachment's words here.
+        if self.captioned.replace(id) != Some(id) {
+            self.invalidate_composer_undo();
+        }
+    }
+
+    /// Puts the selected attachment's caption back after an edit of a sent
+    /// message borrowed the field.
+    fn reload_caption(&mut self) {
+        if let Some(id) = self.selected_attachment() {
+            self.load_caption(id);
+        }
+    }
+
+    /// Moves the caption field to another staged attachment.
+    fn select_attachment(&mut self, ctx: &egui::Context, id: AttachmentId) {
+        if self.editing.is_some()
+            || self.staged_at(id).is_none()
+            || self.selected_attachment() == Some(id)
+        {
+            return;
+        }
+        self.stash_caption();
+        self.load_caption(id);
+        self.set_composer_cursor(ctx, self.composer.chars().count());
+    }
+
+    /// Unstages one attachment. Its caption goes with it.
+    fn remove_pending(&mut self, ctx: &egui::Context, index: usize) {
+        if index >= self.pending.len() {
+            return;
+        }
+        let selected = self.selected_attachment();
+        let removed = self.pending.remove(index).id;
+        self.pending_view_once &= !self.pending.is_empty();
+        if self.pending.is_empty() {
+            self.pending_quality = None;
+            self.return_composer(ctx);
+        } else if selected == Some(removed) && self.editing.is_none() {
+            self.load_caption(self.pending[0].id);
+            self.set_composer_cursor(ctx, self.composer.chars().count());
+        } else {
+            self.captioned = selected;
+        }
+        self.forget_unstaged_pictures();
+    }
+
+    /// Every attachment is gone: the field gets back what it held before the
+    /// first one was staged.
+    fn return_composer(&mut self, ctx: &egui::Context) {
+        self.captioned = None;
+        let (text, mentions) = std::mem::take(&mut self.before_attaching);
+        if self.editing.is_some() {
+            return;
+        }
+        self.composer = text;
+        self.composer_mentions = mentions;
+        self.emoji_start = None;
+        self.mention_start = None;
+        self.invalidate_composer_undo();
+        self.set_composer_cursor(ctx, self.composer.chars().count());
     }
 
     /// Give a new attachment its identity and queue any expensive preview work.
@@ -1272,6 +1395,8 @@ impl App {
             id,
             item,
             preview: None,
+            caption: String::new(),
+            mentions: Vec::new(),
         }
     }
 
@@ -1343,6 +1468,12 @@ impl Pending {
         mime_guess2::from_path(path)
             .first()
             .is_some_and(|mime| mime.type_() == "image")
+    }
+
+    /// Whether WhatsApp can show a caption on this attachment. A file that
+    /// goes as an audio message has nowhere to put one.
+    pub fn accepts_caption(&self) -> bool {
+        !matches!(self, Self::File(path) if crate::backend::sends_as_audio(path))
     }
 
     /// Whether this file can be decoded and sent as a WhatsApp view-once photo.
@@ -1760,6 +1891,8 @@ impl App {
             pictures_checked: Instant::now(),
             composer: String::new(),
             composer_mentions: Vec::new(),
+            captioned: None,
+            before_attaching: Default::default(),
             composer_preview: None,
             preview_typed_at: None,
             preview_seen: None,
@@ -1879,6 +2012,8 @@ impl App {
             sticker_preview: None,
             sticker_preview_pending: false,
             sticker_draft: None,
+            sticker_opening: None,
+            sticker_recording: None,
             camera: None,
             camera_chat: None,
             camera_texture: None,
@@ -2148,11 +2283,7 @@ impl App {
             self.open_draft_priority = self.parked_draft(&id);
             self.composer = self.drafts.remove(&id).unwrap_or_default();
             self.composer_mentions = self.draft_mentions.remove(&id).unwrap_or_default();
-            let attachments = self.attachment_drafts.remove(&id).unwrap_or_default();
-            self.pending = attachments.pending;
-            self.pending_view_once = attachments.view_once;
-            self.pending_quality = attachments.quality;
-            self.reply_to = attachments.quoting;
+            self.reply_to = self.take_attachment_draft(&id);
         } else {
             self.composer.clear();
             self.composer_mentions.clear();
@@ -3211,6 +3342,7 @@ impl App {
                     | Dialog::SendLocation(chat)
                     | Dialog::ConfirmDeleteChat(chat)
                     | Dialog::ConfirmClearChat(chat)
+                    | Dialog::ConfirmReport(chat)
             ) if chat == id
         ) || matches!(
             &self.dialog,
@@ -3497,7 +3629,9 @@ impl App {
                 .filter(|name| !name.is_empty())
                 .unwrap_or_else(|| crate::i18n::gettext(self.locale, "You").into_owned());
         }
-        self.person_name(id, None)
+        // The mention's own `@` stands before the name already.
+        let name = self.person_name(id, None);
+        name.strip_prefix('@').map_or(name.clone(), str::to_owned)
     }
 
     /// Resolves the chat-list title.
@@ -3593,8 +3727,13 @@ impl App {
         let contact = self.contacts.get(id);
         let present = |name: Option<&str>| name.filter(|name| !name.is_empty()).map(str::to_owned);
         let saved = present(contact.and_then(|contact| contact.full_name.as_deref()));
+        let username = self.username(id);
+        let withheld = self.number_withheld(id);
+        // A label the worker made is no profile name: the username itself, or
+        // a number from before its owner hid it.
         let called = present(contact.and_then(|contact| contact.push_name.as_deref()))
-            .or_else(|| present(hint));
+            .or_else(|| present(hint).filter(|hint| Some(hint) != username.as_ref()))
+            .filter(|name| !withheld || !crate::model::is_number_only(name));
         // Saved names first, as WhatsApp does; a profile name wears a tilde.
         if let Some(name) = saved.or_else(|| called.map(|name| format!("~{name}"))) {
             return name;
@@ -3611,10 +3750,16 @@ impl App {
         if let Some(chat) = chat.or_else(|| self.chat(id))
             && !chat.name.is_empty()
             && !number_only(&chat.name)
+            && !(username.is_some() && chat.name.starts_with('@'))
         {
             return chat.name.clone();
         }
+        if let Some(username) = username {
+            return username;
+        }
         match phone {
+            Some(digits) if withheld => crate::util::masked_phone(digits)
+                .unwrap_or_else(|| crate::i18n::gettext(self.locale, "Unknown").into_owned()),
             Some(digits) => crate::util::phone(digits),
             // A bot whose profile has not named it yet (#1243).
             None if crate::model::is_bot(id) => {
@@ -3652,6 +3797,7 @@ impl App {
             let known = digits >= 5
                 && (self.me.as_deref() == Some(id.as_str())
                     || self.contacts.contains_key(&id)
+                    || self.identities.contains_key(&id)
                     || self.chat(&id).is_some());
             if known {
                 out.push_str(&self.mention_name(&id));
@@ -3667,6 +3813,9 @@ impl App {
     /// One-line plain-text message summary with resolved mentions.
     pub fn message_text(&self, message: &Message) -> String {
         match &message.content {
+            Content::Interactive { .. } if message.content.labelled() => {
+                message.summary_in(self.locale)
+            }
             Content::Text { text, .. } | Content::Interactive { text, .. } => {
                 crate::markup::plain(text, &self.mention_list(message))
             }
@@ -3711,7 +3860,7 @@ impl App {
                 named.push((id.clone(), name));
             }
         }
-        named.sort_by_key(|(_, name)| name.trim_start_matches('~').to_lowercase());
+        named.sort_by_key(|(_, name)| name.trim_start_matches(['~', '@']).to_lowercase());
         numbers.sort_by(|a, b| a.1.cmp(&b.1));
         named.extend(numbers);
         if let Some(me) = me
@@ -3747,8 +3896,11 @@ impl App {
                     return true;
                 }
                 // A query of accents alone folds to nothing and must not match everyone.
-                (!needle.is_empty() && self.text_matches(name.trim_start_matches('~'), &needle))
+                (!needle.is_empty()
+                    && self.text_matches(name.trim_start_matches(['~', '@']), &needle))
+                    || self.identity_matches(id, &needle)
                     || (!digits.is_empty()
+                        && !self.number_withheld(id)
                         && id
                             .split('@')
                             .next()
@@ -3787,7 +3939,7 @@ impl App {
                 names.push(self.short_name(id, name.trim_start_matches('~')).to_owned());
             }
         }
-        names.sort_by_key(|name| name.to_lowercase());
+        names.sort_by_key(|name| name.trim_start_matches('@').to_lowercase());
         let mut counted = Vec::new();
         let mut iter = names.into_iter().peekable();
         while let Some(name) = iter.next() {
@@ -3915,7 +4067,7 @@ impl App {
                 (self.locked_folder && !self.chat_lock_authenticated())
                     || needle.is_empty()
                     || self.name_matches(&self.chat_title(chat), &needle)
-                    || chat.phone().is_some_and(|phone| phone.contains(&needle))
+                    || self.identity_matches(&chat.id, &needle)
                     || chat
                         .last
                         .as_ref()
@@ -3973,11 +4125,7 @@ impl App {
                 contact
                     .display_name()
                     .is_some_and(|name| self.name_matches(name, &needle))
-                    || contact
-                        .id
-                        .split('@')
-                        .next()
-                        .is_some_and(|phone| phone.contains(&needle))
+                    || self.identity_matches(&contact.id, &needle)
             })
             .collect();
         contacts
@@ -4885,6 +5033,9 @@ impl App {
                 documents,
             } => {
                 if live && self.open_chat.as_deref() == Some(chat.as_str()) {
+                    // The system's file dialog has no parent window, so
+                    // closing it may hand the keyboard to another program.
+                    self.wants_focus |= !paths.is_empty();
                     if documents {
                         self.stage_documents(paths);
                     } else {
@@ -4892,6 +5043,7 @@ impl App {
                     }
                 }
             }
+            Event::Diagnostics(report) => self.actions.push(Action::CopyText(report)),
             Event::InteractiveReplyState {
                 chat,
                 message,
@@ -5069,6 +5221,22 @@ impl App {
                 for contact in contacts {
                     self.contacts.insert(contact.id.clone(), contact);
                 }
+            }
+            Event::Identities(changed) => {
+                if live {
+                    self.info_members = None;
+                }
+                self.identities.extend(changed);
+            }
+            Event::ScamWarning { chat, reasons } => {
+                if reasons.is_empty() {
+                    self.scam_warnings.remove(&chat);
+                } else {
+                    self.scam_warnings.insert(chat, reasons);
+                }
+            }
+            Event::UsernameLookup { request, answer } => {
+                self.username_answered(request, answer, live);
             }
             Event::Typing {
                 chat,
@@ -5298,6 +5466,12 @@ impl App {
                 None => {}
             },
             Event::UploadEnded { id } => self.uploads.retain(|upload| upload.id != id),
+            Event::SavedToDesktop {
+                chat,
+                message,
+                source,
+                result,
+            } => self.saved_to_desktop(&chat, &message, source, result),
             Event::Motion {
                 chat,
                 message,
@@ -5591,26 +5765,11 @@ impl App {
             Event::ClipboardImage(result) => {
                 self.handle_clipboard_image(result, write_clipboard_image);
             }
-            Event::StickerPicture {
-                path,
-                width,
-                height,
-                transparent,
-            } => {
-                self.sticker_draft = Some(crate::model::StickerDraft {
-                    source: path,
-                    width,
-                    height,
-                    transparent,
-                    crop: crate::model::StickerCrop::centered(width, height),
-                    keep_transparent: transparent,
-                    emojis: String::new(),
-                });
-                if live {
-                    self.picker = None;
-                    self.dialog = Some(Dialog::StickerMaker);
-                }
-            }
+            Event::StickerOpening(token) => self.sticker_opening(token, live),
+            Event::StickerOpened { token, result } => self.sticker_opened(&token, result),
+            Event::StickerSound { token, result } => self.sticker_sound(&token, result),
+            Event::StickerFrame { token, result } => self.sticker_frame(&token, result),
+            Event::StickerMade { token, result } => self.sticker_made(&token, result),
             Event::PicturePreviewReady { target, image } => {
                 // A stable attachment id and this account's drafts prevent a late
                 // preview from landing on another file or account's composer.
@@ -6242,6 +6401,7 @@ impl App {
                 self.editing = None;
                 self.composer.clear();
                 self.composer_mentions.clear();
+                self.reload_caption();
             }
             if reply_gone {
                 self.reply_to = None;
@@ -6617,6 +6777,9 @@ impl App {
         unsent: Unsent,
         reason: Refusal,
     ) {
+        if unsent == Unsent::Sticker && !self.events_hidden {
+            self.sticker_refused();
+        }
         // A private reply quotes another chat, so its recovery needs the
         // destination chat to still exist.
         if quoting.as_ref().is_some_and(|target| target.chat.is_some())
@@ -6672,20 +6835,18 @@ impl App {
                 documents,
                 view_once,
                 quality,
-                caption,
+                captions,
             } => {
                 let pending = if documents {
                     Pending::Document
                 } else {
                     Pending::File
                 };
-                self.restore_attachments(
-                    &chat,
-                    paths.into_iter().map(pending),
-                    quoting,
-                    (view_once, quality),
-                );
-                self.restore_text(&chat, caption.unwrap_or_default());
+                let mut captions = captions.into_iter();
+                let items = paths
+                    .into_iter()
+                    .map(|path| (pending(path), captions.next().flatten()));
+                self.restore_attachments(&chat, items, quoting, (view_once, quality));
             }
             Unsent::Image {
                 width,
@@ -6695,18 +6856,18 @@ impl App {
                 quality,
                 caption,
             } => {
+                let picture = Pending::Picture {
+                    width: width as usize,
+                    height: height as usize,
+                    rgba: std::sync::Arc::new(rgba),
+                    texture: None,
+                };
                 self.restore_attachments(
                     &chat,
-                    [Pending::Picture {
-                        width: width as usize,
-                        height: height as usize,
-                        rgba: std::sync::Arc::new(rgba),
-                        texture: None,
-                    }],
+                    [(picture, caption)],
                     quoting,
                     (view_once, quality),
                 );
-                self.restore_text(&chat, caption.unwrap_or_default());
             }
             Unsent::Sticker | Unsent::Gif => {}
         }
@@ -6730,18 +6891,28 @@ impl App {
         self.toast_error(message.into_owned());
     }
 
-    /// Returns refused attachments to the live composer or their owning account's chat draft.
+    /// Returns refused attachments, each with its caption, to the live composer
+    /// or their owning account's chat draft.
     fn restore_attachments(
         &mut self,
         chat: &str,
-        pending: impl IntoIterator<Item = Pending>,
+        pending: impl IntoIterator<Item = (Pending, Option<String>)>,
         quoting: Option<crate::model::ReplyTarget>,
         (view_once, quality): (bool, crate::outgoing_media::PhotoQuality),
     ) {
         if !self.events_hidden && self.open_chat.as_deref() == Some(chat) {
             let preserve_view_once = self.pending_view_once || view_once;
-            for item in pending {
-                self.stage(item);
+            for (item, caption) in pending {
+                let id = self.stage(item);
+                let Some(caption) = caption else {
+                    continue;
+                };
+                // Text typed since the send keeps the field.
+                if self.editing.is_none() && self.selected_attachment() == Some(id) {
+                    self.restore_text(chat, caption);
+                } else if let Some(at) = self.staged_at(id) {
+                    self.pending[at].caption = caption;
+                }
             }
             // Recovery can merge with a newer draft. Keep the privacy choice;
             // send_pending refuses an unsupported combination until the user
@@ -6753,7 +6924,11 @@ impl App {
             // the attachment rather than handing out a new one later.
             let staged: Vec<Staged> = pending
                 .into_iter()
-                .map(|item| self.prepare_staged(item))
+                .map(|(item, caption)| {
+                    let mut staged = self.prepare_staged(item);
+                    staged.caption = caption.unwrap_or_default();
+                    staged
+                })
                 .collect();
             let draft = self.attachment_drafts.entry(chat.to_owned()).or_default();
             draft.pending.extend(staged);
@@ -6762,6 +6937,9 @@ impl App {
             if draft.quoting.is_none() {
                 draft.quoting = quoting;
             }
+            // The first caption is the chat's draft text, as the only one was.
+            let first = draft.pending.first().map(|staged| staged.caption.clone());
+            self.restore_text(chat, first.unwrap_or_default());
         }
     }
 
@@ -6842,6 +7020,11 @@ impl App {
         card: Option<usize>,
         result: Result<PathBuf, String>,
     ) {
+        // Before anything looks for the message: a save waits for the file
+        // even when the transcript no longer holds it.
+        if card.is_none() {
+            self.desktop_save_arrived(chat, id, &result);
+        }
         // Taken before the message's media is borrowed for the rest.
         let locale = self.locale;
         if card.is_none()
@@ -7246,14 +7429,11 @@ impl App {
             self.composer = self.drafts.remove(&id).unwrap_or_default();
             self.prefilled = None;
             self.composer_mentions = self.draft_mentions.remove(&id).unwrap_or_default();
-            let attachments = self.attachment_drafts.remove(&id).unwrap_or_default();
-            self.pending = attachments.pending;
-            self.pending_view_once = attachments.view_once;
-            self.pending_quality = attachments.quality;
+            let quoting = self.take_attachment_draft(&id);
             // A search belongs to the chat it was typed in.
             self.close_chat_search();
             self.close_info();
-            self.reply_to = attachments.quoting;
+            self.reply_to = quoting;
             self.editing = None;
             // A starred row's pending quote belongs to its own chat too.
             if self
@@ -7645,6 +7825,7 @@ impl App {
                 text,
                 mentions,
             });
+            self.reload_caption();
             return;
         }
         // The text is on its way, so there is nothing left to restore.
@@ -7666,12 +7847,23 @@ impl App {
 
     /// Replaces selected display-name mentions with WhatsApp's `@user`
     /// tokens and returns the JIDs for message context.
-    fn encode_composer_mentions(&mut self, chat: &str, mut text: String) -> (String, Vec<String>) {
+    fn encode_composer_mentions(&mut self, chat: &str, text: String) -> (String, Vec<String>) {
+        let selected = std::mem::take(&mut self.composer_mentions);
+        self.encode_mentions(chat, text, selected)
+    }
+
+    /// [`Self::encode_composer_mentions`] for text whose picked names are
+    /// given.
+    fn encode_mentions(
+        &self,
+        chat: &str,
+        mut text: String,
+        selected: Vec<ComposerMention>,
+    ) -> (String, Vec<String>) {
         let participants = self
             .chat(chat)
             .map(|chat| chat.participants.clone())
             .unwrap_or_default();
-        let selected = std::mem::take(&mut self.composer_mentions);
         let mut mentions = Vec::new();
         for mention in selected {
             if !participants.iter().any(|id| id == &mention.id) {
@@ -7717,6 +7909,17 @@ impl App {
             .reply_to
             .as_ref()
             .is_some_and(|target| target.chat.is_some());
+        self.stash_caption();
+        // The first caption is the chat's draft text, as the only one was: it
+        // is what the callers keep and store.
+        if self.editing.is_none()
+            && let Some(first) = self.pending.first()
+        {
+            self.composer = first.caption.clone();
+            self.composer_mentions = first.mentions.clone();
+        }
+        let captioned = self.captioned.take();
+        let before = std::mem::take(&mut self.before_attaching);
         if self.pending.is_empty() && !private {
             self.attachment_drafts.remove(chat);
         } else {
@@ -7725,11 +7928,36 @@ impl App {
                 view_once: self.pending_view_once,
                 quality: self.pending_quality,
                 quoting: self.reply_to.take(),
+                captioned,
+                before,
             };
             self.attachment_drafts.insert(chat.to_owned(), draft);
         }
         self.pending_view_once = false;
         self.pending_quality = None;
+    }
+
+    /// Brings back a chat's parked attachments once its draft text is in the
+    /// composer, and returns the reply they carry. Text written for the chat
+    /// while it was away (a refused send, or one queued before leaving) is the
+    /// first attachment's caption.
+    fn take_attachment_draft(&mut self, chat: &str) -> Option<crate::model::ReplyTarget> {
+        let draft = self.attachment_drafts.remove(chat).unwrap_or_default();
+        self.pending = draft.pending;
+        self.pending_view_once = draft.view_once;
+        self.pending_quality = draft.quality;
+        self.before_attaching = draft.before;
+        self.captioned = None;
+        if let Some(first) = self.pending.first_mut() {
+            if !self.composer.is_empty() {
+                first.caption = std::mem::take(&mut self.composer);
+                first.mentions = std::mem::take(&mut self.composer_mentions);
+            }
+            let first = first.id;
+            let selected = draft.captioned.filter(|id| self.staged_at(*id).is_some());
+            self.load_caption(selected.unwrap_or(first));
+        }
+        draft.quoting
     }
 
     /// Adds files to the open chat's composer.
@@ -7753,7 +7981,8 @@ impl App {
         self.focus_composer = true;
     }
 
-    /// Sends pending files, attaching the caption to the first.
+    /// Sends pending files, each with its own caption. `caption` and
+    /// `selected` are what the composer held for the selected one.
     fn send_pending(
         &mut self,
         account: AccountId,
@@ -7767,26 +7996,61 @@ impl App {
             return;
         };
         if account != active || target.open_chat.as_deref() != Some(chat.as_str()) {
-            if target
-                .attachment_drafts
-                .get(&chat)
-                .is_some_and(|draft| !draft.pending.is_empty())
+            // The send was queued before the chat was left: its text goes
+            // back to the attachment it was for.
+            if let Some(draft) = target.attachment_drafts.get_mut(&chat)
+                && !draft.pending.is_empty()
                 && !caption.trim().is_empty()
-                && target
-                    .drafts
-                    .get(&chat)
-                    .is_none_or(|text| text.trim().is_empty())
             {
-                target.backend.send(Command::SaveDraft {
-                    chat: chat.clone(),
-                    text: caption.clone(),
-                });
-                target.drafts.insert(chat.clone(), caption);
-                target.draft_mentions.insert(chat, selected);
+                let at = draft
+                    .captioned
+                    .and_then(|id| draft.pending.iter().position(|staged| staged.id == id))
+                    .unwrap_or(0);
+                let staged = &mut draft.pending[at];
+                if staged.caption.trim().is_empty() {
+                    staged.caption = caption.clone();
+                    staged.mentions = selected.clone();
+                }
+                if at == 0
+                    && target
+                        .drafts
+                        .get(&chat)
+                        .is_none_or(|text| text.trim().is_empty())
+                {
+                    target.backend.send(Command::SaveDraft {
+                        chat: chat.clone(),
+                        text: caption.clone(),
+                    });
+                    target.drafts.insert(chat.clone(), caption);
+                    target.draft_mentions.insert(chat, selected);
+                }
             }
             return;
         }
         if self.pending.is_empty() {
+            return;
+        }
+        if let Some(at) = self.selected_attachment().and_then(|id| self.staged_at(id)) {
+            self.pending[at].caption = caption.clone();
+            self.pending[at].mentions = selected.clone();
+        }
+        // Audio has nowhere to carry a caption: say so and keep the text
+        // rather than drop it.
+        let captioned_audio = self
+            .pending
+            .iter()
+            .find(|staged| !staged.item.accepts_caption() && !staged.caption.trim().is_empty())
+            .map(|staged| staged.id);
+        if let Some(id) = captioned_audio {
+            self.load_caption(id);
+            self.focus_composer = true;
+            self.toast_error(
+                crate::i18n::gettext(
+                    self.locale,
+                    "Not sent: audio goes without a caption. Erase the audio’s text and send again.",
+                )
+                .into_owned(),
+            );
             return;
         }
         if self.pending_view_once && !self.pending_supports_view_once() {
@@ -7813,14 +8077,11 @@ impl App {
         self.drafts.remove(&chat);
         self.draft_mentions.remove(&chat);
         self.store_draft(&chat, "");
-        self.composer_mentions = selected;
-        // The reply travels with the first attachment, like the caption.
+        // The reply travels with the first attachment only.
         let mut quoting = self.reply_to.take();
-        let caption = caption.trim().to_owned();
-        let (caption, mentions) = self.encode_composer_mentions(&chat, caption);
-        let caption = Some(caption).filter(|text| !text.is_empty());
-        let mut caption = caption;
-        let mut mentions = mentions;
+        self.captioned = None;
+        self.before_attaching = Default::default();
+        self.composer_mentions.clear();
         self.emoji_start = None;
         self.mention_start = None;
         // Everything goes in the order it was staged, files in runs of one
@@ -7830,14 +8091,22 @@ impl App {
                 width: u32,
                 height: u32,
                 rgba: Vec<u8>,
+                caption: Caption,
             },
             Files {
                 documents: bool,
                 paths: Vec<PathBuf>,
+                captions: Vec<Caption>,
             },
         }
         let mut sends: Vec<Send> = Vec::new();
         for staged in std::mem::take(&mut self.pending) {
+            let (text, mentions) =
+                self.encode_mentions(&chat, staged.caption.trim().to_owned(), staged.mentions);
+            let caption = Caption {
+                text: Some(text).filter(|text| !text.is_empty()),
+                mentions,
+            };
             let (documents, path) = match staged.item {
                 Pending::Picture {
                     width,
@@ -7849,6 +8118,7 @@ impl App {
                         width: width as u32,
                         height: height as u32,
                         rgba: std::sync::Arc::try_unwrap(rgba).unwrap_or_else(|arc| (*arc).clone()),
+                        caption,
                     });
                     continue;
                 }
@@ -7859,23 +8129,27 @@ impl App {
                 Some(Send::Files {
                     documents: kind,
                     paths,
-                }) if *kind == documents => paths.push(path),
+                    captions,
+                }) if *kind == documents => {
+                    paths.push(path);
+                    captions.push(caption);
+                }
                 _ => sends.push(Send::Files {
                     documents,
                     paths: vec![path],
+                    captions: vec![caption],
                 }),
             }
         }
         for send in sends {
             let chat = chat.clone();
-            let caption = caption.take();
-            let mentions = std::mem::take(&mut mentions);
             let quoting = quoting.take();
             self.backend.send(match send {
                 Send::Picture {
                     width,
                     height,
                     rgba,
+                    caption,
                 } => Command::SendImage {
                     chat,
                     width,
@@ -7883,18 +8157,21 @@ impl App {
                     rgba,
                     view_once,
                     quality,
-                    caption,
-                    mentions,
+                    caption: caption.text,
+                    mentions: caption.mentions,
                     quoting,
                 },
-                Send::Files { documents, paths } => Command::SendFiles {
+                Send::Files {
+                    documents,
+                    paths,
+                    captions,
+                } => Command::SendFiles {
                     chat,
                     paths,
                     documents,
                     view_once,
                     quality,
-                    caption,
-                    mentions,
+                    captions,
                     quoting,
                 },
             });
@@ -7929,8 +8206,7 @@ impl App {
             documents: false,
             view_once: false,
             quality: self.settings.photo_quality,
-            caption: None,
-            mentions: Vec::new(),
+            captions: Vec::new(),
             quoting: None,
         });
         self.follow_outgoing();
@@ -8892,8 +9168,13 @@ impl App {
             } => {
                 self.send_location(chat, latitude, longitude, quoting);
                 self.reply_to = None;
+                self.location_request = None;
                 self.location_draft.clear();
                 self.dialog = None;
+            }
+            Action::ShareRequestedLocation { chat, message } => {
+                self.apply(Action::ShowDialog(Dialog::SendLocation(chat)), ctx);
+                self.location_request = Some(message);
             }
             Action::RefreshPoll { chat, message } => {
                 if let Some(row) = self
@@ -9017,6 +9298,9 @@ impl App {
                 }
                 motion.state = MediaState::Downloading;
                 self.backend.send(Command::DownloadMotion { chat, message });
+            }
+            Action::CopyDiagnostics { chat, message } => {
+                self.backend.send(Command::Diagnose { chat, message });
             }
             Action::Download {
                 manual,
@@ -9310,7 +9594,15 @@ impl App {
                 }
             }
             Action::CancelChatExport => self.backend.send(Command::CancelChatExport),
+            Action::SaveToDesktop { chat, message } => self.save_to_desktop(chat, message, ctx),
+            Action::ShowDesktopCopy { chat, message } => self.show_desktop_copy(chat, message),
             Action::SaveAttachmentAs { path, name } => {
+                if self.sticker_has_sound(&path) {
+                    self.toast(crate::i18n::gettext(
+                        self.locale,
+                        "Only the picture is saved, without the sticker's sound",
+                    ));
+                }
                 self.backend
                     .send(Command::SaveAttachmentAs { source: path, name });
             }
@@ -9396,7 +9688,8 @@ impl App {
                     self.composer_mentions.clear();
                     self.emoji_start = None;
                     self.mention_start = None;
-                    self.set_composer_cursor(ctx, 0);
+                    self.reload_caption();
+                    self.set_composer_cursor(ctx, self.composer.chars().count());
                 }
                 self.reply_to = Some(id.clone().into());
                 self.focus_composer = true;
@@ -9697,6 +9990,7 @@ impl App {
                             }
                         });
                 if let Some(text) = text {
+                    self.stash_caption();
                     self.editing = Some(id);
                     self.composer_tools_open = false;
                     self.reply_to = None;
@@ -9715,7 +10009,8 @@ impl App {
                     self.composer_mentions.clear();
                     self.emoji_start = None;
                     self.mention_start = None;
-                    self.set_composer_cursor(ctx, 0);
+                    self.reload_caption();
+                    self.set_composer_cursor(ctx, self.composer.chars().count());
                 }
             }
             Action::DeleteForEveryone { chat, id } => {
@@ -9818,16 +10113,8 @@ impl App {
                 caption,
                 mentions,
             } => self.send_pending(account, chat, caption, mentions),
-            Action::RemovePending(index) => {
-                if index < self.pending.len() {
-                    self.pending.remove(index);
-                    self.pending_view_once &= !self.pending.is_empty();
-                    if self.pending.is_empty() {
-                        self.pending_quality = None;
-                    }
-                    self.forget_unstaged_pictures();
-                }
-            }
+            Action::RemovePending(index) => self.remove_pending(ctx, index),
+            Action::SelectAttachment(id) => self.select_attachment(ctx, id),
             Action::SetSendQuality(quality) => {
                 self.pending_quality = Some(quality);
             }
@@ -9916,7 +10203,10 @@ impl App {
                 self.picture_inspecting = None;
             }
             Action::ClearPending => {
-                self.pending.clear();
+                if !self.pending.is_empty() {
+                    self.pending.clear();
+                    self.return_composer(ctx);
+                }
                 self.pending_view_once = false;
                 self.pending_quality = None;
                 self.forget_unstaged_pictures();
@@ -9969,16 +10259,7 @@ impl App {
                 if self.open_chat.is_some() && self.recording.is_none() {
                     self.picker = None;
                     self.composer_tools_open = false;
-                    // An offline demo never opens the microphone.
-                    #[cfg(any(test, feature = "demo"))]
-                    let recorder = if self.backend.is_offline() {
-                        Recorder::simulated(self.waker.clone())
-                    } else {
-                        Recorder::start(self.waker.clone())
-                    };
-                    #[cfg(not(any(test, feature = "demo")))]
-                    let recorder = Recorder::start(self.waker.clone());
-                    self.recording = Some(recorder);
+                    self.recording = Some(self.new_recorder());
                 }
             }
             Action::CancelRecording => {
@@ -10150,6 +10431,8 @@ impl App {
                     && self.composer.is_char_boundary(end)
                     && mention_at
                 {
+                    // A username is written once, not as `@@name`.
+                    let name = name.trim_start_matches('@').to_owned();
                     let mention = if everyone {
                         format!("@{}", crate::mentions::ALL_USER)
                     } else {
@@ -10219,21 +10502,18 @@ impl App {
             Action::PickStickerPicture => {
                 self.backend.send(Command::PickStickerPicture);
             }
-            Action::MakeSticker { send } => {
-                if let Some(draft) = self.sticker_draft.take() {
-                    let chat = if send { self.open_chat.clone() } else { None };
-                    let quoting = chat.as_ref().and(self.reply_to.clone());
-                    self.backend.send(Command::MakeSticker {
-                        source: draft.source,
-                        crop: draft.crop,
-                        transparent: draft.transparent && draft.keep_transparent,
-                        emojis: crate::sticker_meta::clean_emojis(&draft.emojis),
-                        chat,
-                        quoting,
-                    });
-                }
-                self.dialog = None;
-            }
+            Action::PickStickerSound => self.pick_sticker_sound(),
+            Action::RecordStickerSound => self.record_sticker_sound(),
+            Action::StopStickerSound => self.finish_sticker_recording(),
+            Action::PlayStickerSound => self.play_sticker_sound(),
+            Action::ShowStickerFrame => self.show_sticker_frame(),
+            Action::RenderSticker => self.make_sticker(crate::sticker_draft::JobKind::Preview),
+            Action::CancelStickerJob => self.cancel_sticker_job(),
+            Action::MakeSticker { send } => self.make_sticker(if send {
+                crate::sticker_draft::JobKind::Send
+            } else {
+                crate::sticker_draft::JobKind::Save
+            }),
             Action::AddStickerPack => {
                 if let Some((pack, _)) = &self.sticker_preview {
                     self.backend.send(Command::AddStickerPack {
@@ -10462,6 +10742,7 @@ impl App {
                 if dialog == Dialog::NewChat {
                     self.new_chat_search.clear();
                     self.new_group = None;
+                    self.username_lookup = None;
                 }
                 if let Dialog::AddGroupMembers(chat) = &dialog {
                     let Some(existing) = self
@@ -10481,6 +10762,7 @@ impl App {
                 }
                 if matches!(&dialog, Dialog::SendLocation(_)) {
                     self.location_draft.clear();
+                    self.location_request = None;
                 }
                 if let Dialog::Forward { chat, messages } = &dialog {
                     self.forward_search.clear();
@@ -10529,6 +10811,7 @@ impl App {
                     None
                 };
                 self.invite = None;
+                self.location_request = None;
                 self.forward_search.clear();
                 self.forward_recipients.clear();
                 self.forward_reviewing = false;
@@ -10556,6 +10839,16 @@ impl App {
                     to_phone: self.account().settings.save_contacts_to_phone,
                 });
             }
+            Action::DismissScamWarning(chat) => {
+                self.scam_warnings.remove(&chat);
+                self.backend.send(Command::DismissScamWarning(chat));
+            }
+            Action::ReportSender(chat) => {
+                if self.is_connected() {
+                    self.backend.send(Command::ReportSender(chat));
+                }
+            }
+            Action::FindUsername { username, key } => self.find_username(username, key),
             Action::NewContact {
                 phone,
                 first,
@@ -12132,8 +12425,8 @@ impl App {
         if self.app_lock.is_locked() {
             return;
         }
-        // Recording a voice message is using ZapFast, keys or not.
-        if self.recording.is_some() {
+        // Recording is using ZapFast, keys or not.
+        if self.recording.is_some() || self.sticker_recording.is_some() {
             self.app_lock.note_input();
         }
         let left = self
@@ -12160,6 +12453,7 @@ impl App {
         self.window_focused = false;
         self.flush_open_draft();
         self.recording = None;
+        self.sticker_recording = None;
         self.camera = None;
         self.player.stop();
         self.video.stop();
@@ -12320,6 +12614,7 @@ impl App {
             .is_some_and(|(_, _, since)| since.elapsed() < VOICE_FETCH_HOLD);
         self.settings.pause_other_media
             && (self.recording.is_some()
+                || self.sticker_recording.is_some()
                 || self.call_live()
                 || self.player.is_playing()
                 || fetching_next
@@ -12353,6 +12648,7 @@ impl App {
         if let Some(finished) = self.player.take_finished() {
             self.continue_voice(&finished);
         }
+        self.tick_sticker_maker();
         if let Some(error) = self.recording.as_ref().and_then(Recorder::failure) {
             self.recording = None;
             self.recording_failed(&error);
@@ -12360,10 +12656,11 @@ impl App {
         // The playback bar, the recording light and the waveform only show
         // progress, so they step while a screen reader is attached.
         let stepped = crate::motion::screen_reader_attached(ctx);
-        if let Some(recorder) = &self.recording {
+        for recorder in self.recording.iter().chain(&self.sticker_recording) {
             recorder.set_stepped(stepped);
         }
-        if self.player.is_playing() || self.recording.is_some() {
+        if self.player.is_playing() || self.recording.is_some() || self.sticker_recording.is_some()
+        {
             self.waker.wake_after(if stepped {
                 crate::motion::STEP
             } else {
@@ -13069,6 +13366,15 @@ impl App {
         }
     }
 
+    fn new_recorder(&self) -> Recorder {
+        // An offline demo never opens the microphone.
+        #[cfg(any(test, feature = "demo"))]
+        if self.backend.is_offline() {
+            return Recorder::simulated(self.waker.clone());
+        }
+        Recorder::start(self.waker.clone())
+    }
+
     fn recording_failed(&mut self, error: &str) {
         // Microphone errors name only the device and its stream, never what
         // was said, so the log keeps them for bug reports (#382).
@@ -13480,6 +13786,12 @@ impl App {
         if !dropped.is_empty() && !already_staged {
             ctx.data_mut(|data| data.insert_temp(drop_id, frame));
             self.stage_clipboard(ctx, ClipboardPaste::Files(dropped));
+            // A drop leaves the keyboard with the program the files came
+            // from: Enter there opens the files still selected in the file
+            // manager instead of sending them.
+            if self.open_chat.is_some() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            }
         }
         // A text paste reads the clipboard too, and finding no file or
         // picture there is then nothing to report.
@@ -13655,6 +13967,7 @@ impl App {
         self.save_state();
         self.flush_open_draft();
         self.recording = None;
+        self.leave_sticker_maker();
         self.camera = None;
         // A background resume would die with the process.
         if self.media_hold.take().is_some() {
@@ -14290,7 +14603,9 @@ fn notification_eligible(chat: &Chat, now: i64, message_at: i64) -> bool {
 }
 
 mod calls;
+mod sticker_making;
 pub use calls::{CallLayout, CallPerson};
+mod desktop_save;
 
 /// The composer characters in `start..end`, if the range is a real one.
 fn composer_char_range(text: &str, start: usize, end: usize) -> Option<String> {
@@ -14653,7 +14968,7 @@ mod tests {
         assert_eq!(app.announcer.spoken(), ["", ""]);
     }
 
-    fn app() -> App {
+    pub(super) fn app() -> App {
         let root = std::env::temp_dir().join(format!("zapfast-app-{}", std::process::id()));
         App::headless(AppDirs::under(&root), Settings::default()).0
     }
@@ -15730,8 +16045,10 @@ mod tests {
         let sent: Vec<_> = std::iter::from_fn(|| commands.try_recv().ok()).collect();
         assert!(sent.iter().any(|command| matches!(command, Command::SaveDraft { chat: id, text } if id == chat && text.is_empty())));
         assert!(sent.iter().any(|command| matches!(command,
-            Command::SendFiles { chat: id, caption: Some(caption), mentions, quoting: Some(quote), .. }
-            if id == chat && caption == "Hello @fixture-member" && mentions == &[member] && quote.id == "synthetic-quote")));
+            Command::SendFiles { chat: id, captions, quoting: Some(quote), .. }
+            if id == chat && captions.len() == 1
+                && captions[0].text.as_deref() == Some("Hello @fixture-member")
+                && captions[0].mentions == [member] && quote.id == "synthetic-quote")));
         app.switch_account(&second_id);
         assert!(
             matches!(app.pending.as_slice(), [Staged { item: Pending::File(path), .. }] if path == std::path::Path::new("Second account.pdf"))
@@ -15760,6 +16077,8 @@ mod tests {
                 texture: None,
             },
             preview: None,
+            caption: String::new(),
+            mentions: Vec::new(),
         }];
         assert_eq!(app.draft_preview(chat).as_deref(), Some("Image"));
         app.open_chat(chat.into());
@@ -15813,7 +16132,7 @@ mod tests {
                     documents: false,
                     view_once: false,
                     quality: Default::default(),
-                    caption: Some(caption.into()),
+                    captions: vec![Some(caption.into())],
                 }
             };
             events
@@ -16263,12 +16582,7 @@ mod tests {
             })
             .unwrap();
         events
-            .send(Event::StickerPicture {
-                path: PathBuf::from("synthetic-sticker.png"),
-                width: 32,
-                height: 32,
-                transparent: false,
-            })
+            .send(Event::StickerOpening(crate::sticker_draft::Token::default()))
             .unwrap();
         app.handle_events();
         assert_eq!(app.dialog, Some(Dialog::StickerMaker));
@@ -18924,9 +19238,26 @@ mod tests {
                 }
             },
         );
+        let asks = |commands: &[egui::ViewportCommand]| {
+            commands
+                .iter()
+                .any(|command| matches!(command, egui::ViewportCommand::Focus))
+        };
+        assert!(
+            asks(&output.viewport_output[&egui::ViewportId::ROOT].commands),
+            "the keyboard comes along with the files, so Enter sends them"
+        );
         output.textures_delta.clear();
         assert_eq!(passes, 2);
         assert_eq!(app.pending.len(), 1);
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            app.take_drops_and_pastes(ui.ctx());
+        });
+        assert!(
+            !asks(&output.viewport_output[&egui::ViewportId::ROOT].commands),
+            "only a drop asks for the focus"
+        );
+        output.textures_delta.clear();
     }
 
     #[test]
@@ -24838,6 +25169,8 @@ mod tests {
             id: 1,
             item: Pending::File("a.png".into()),
             preview: None,
+            caption: String::new(),
+            mentions: Vec::new(),
         });
         rest_on(&mut app, "hi https://ex.com/a", 0.0);
         assert!(preview_fetches(&mut commands).is_empty());
@@ -24859,6 +25192,8 @@ mod tests {
             id: 1,
             item: Pending::File("a.png".into()),
             preview: None,
+            caption: String::new(),
+            mentions: Vec::new(),
         });
         app.watch_link_preview(1.0);
         app.watch_link_preview(1.6);
@@ -25113,8 +25448,8 @@ mod tests {
             [
                 Command::SaveDraft { text, .. },
                 Command::SendImage { quoting: Some(id), caption: Some(_), .. },
-                Command::SendFiles { quoting: None, caption: None, .. },
-            ] if id.id == "original" && text.is_empty()
+                Command::SendFiles { quoting: None, captions, .. },
+            ] if id.id == "original" && text.is_empty() && captions == &[Caption::default()]
         ));
         assert!(app.reply_to.is_none());
         assert!(app.pending.is_empty());
@@ -25151,7 +25486,7 @@ mod tests {
                 documents: false,
                 view_once: false,
                 quality: Default::default(),
-                caption: None,
+                captions: vec![None],
             },
             Unsent::Gif,
         ] {
@@ -25261,7 +25596,7 @@ mod tests {
                     documents: false,
                     view_once: true,
                     quality: Default::default(),
-                    caption: Some("Caption fixture".into()),
+                    captions: vec![Some("Caption fixture".into())],
                 },
                 Refusal::Offline,
             );
@@ -25301,7 +25636,7 @@ mod tests {
                     documents: false,
                     view_once: true,
                     quality: Default::default(),
-                    caption: Some("Caption fixture".into()),
+                    captions: vec![Some("Caption fixture".into())],
                 },
                 Refusal::Offline,
             );
@@ -25321,7 +25656,9 @@ mod tests {
             );
             assert_eq!(app.pending.len(), 3);
             assert!(app.pending_view_once);
-            assert_eq!(app.composer, "Caption fixture");
+            // The refused caption stays with its own photo, not the files before it.
+            assert!(app.composer.is_empty());
+            assert_eq!(app.pending[2].caption, "Caption fixture");
             assert!(!error_toasts(&app).is_empty());
 
             // Removing only one extra does not silently clear the choice.
@@ -25335,7 +25672,7 @@ mod tests {
                     Command::SendFiles { .. } | Command::SendImage { .. }
                 ))
             );
-            assert_eq!(app.composer, "Caption fixture");
+            assert_eq!(app.pending[1].caption, "Caption fixture");
             // Once only the original photo remains, it keeps the option.
             app.apply(Action::RemovePending(0), &egui::Context::default());
             let caption = std::mem::take(&mut app.composer);
@@ -25399,7 +25736,9 @@ mod tests {
         );
         let sent: Vec<_> = std::iter::from_fn(|| commands.try_recv().ok())
             .filter_map(|command| match command {
-                Command::SendFiles { paths, caption, .. } => Some((Some(paths), caption)),
+                Command::SendFiles {
+                    paths, captions, ..
+                } => Some((Some(paths), captions[0].text.clone())),
                 Command::SendImage { caption, .. } => Some((None, caption)),
                 _ => None,
             })
@@ -25416,6 +25755,379 @@ mod tests {
                 (Some(vec![PathBuf::from("/fixture/b.png")]), None),
             ]
         );
+    }
+
+    /// Each sent command's captions, in the order sent.
+    fn sent_captions(
+        commands: &mut tokio::sync::mpsc::UnboundedReceiver<Command>,
+    ) -> Vec<(Option<String>, Vec<String>, bool)> {
+        let mut sent = Vec::new();
+        while let Ok(command) = commands.try_recv() {
+            match command {
+                Command::SendImage {
+                    caption,
+                    mentions,
+                    quoting,
+                    ..
+                } => sent.push((caption, mentions, quoting.is_some())),
+                Command::SendFiles {
+                    captions, quoting, ..
+                } => {
+                    for (index, caption) in captions.into_iter().enumerate() {
+                        sent.push((
+                            caption.text,
+                            caption.mentions,
+                            index == 0 && quoting.is_some(),
+                        ));
+                    }
+                }
+                _ => {}
+            }
+        }
+        sent
+    }
+
+    /// Moves the caption field to the attachment at `index` and types there,
+    /// as the reader would.
+    fn caption_at(app: &mut App, ctx: &egui::Context, index: usize, text: &str) {
+        let id = app.pending[index].id;
+        app.apply(Action::SelectAttachment(id), ctx);
+        app.composer = text.into();
+    }
+
+    #[test]
+    fn each_attachment_is_sent_with_its_own_caption_and_mentions() {
+        let root = tempfile::tempdir().unwrap();
+        let (mut app, _) = App::headless(AppDirs::under(root.path()), Settings::default());
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        let ctx = egui::Context::default();
+        let chat = "fixture@g.us";
+        let member = "fixture-member@s.whatsapp.net";
+        let mut group = Chat::new(chat.into(), "Synthetic group".into());
+        group.participants.push(member.into());
+        app.chats.push(group);
+        app.open_chat(chat.into());
+        app.reply_to = Some("original".into());
+        app.composer = "Typed before".into();
+        app.stage(Pending::Picture {
+            width: 1,
+            height: 1,
+            rgba: std::sync::Arc::new(vec![0; 4]),
+            texture: None,
+        });
+        app.stage(Pending::File("/fixture/second.jpg".into()));
+        app.stage(Pending::File("/fixture/third.jpg".into()));
+        app.stage(Pending::File("/fixture/fourth.jpg".into()));
+        assert_eq!(app.composer, "Typed before", "adding keeps the field");
+        caption_at(&mut app, &ctx, 1, "Second @Mira Example 🎉");
+        app.composer_mentions.push(ComposerMention {
+            id: member.into(),
+            name: "Mira Example".into(),
+        });
+        caption_at(&mut app, &ctx, 3, "Fourth");
+        caption_at(&mut app, &ctx, 2, "");
+        app.apply(Action::SelectAttachment(app.pending[0].id), &ctx);
+        assert_eq!(app.composer, "Typed before");
+        assert!(app.composer_mentions.is_empty());
+        app.apply(Action::SelectAttachment(app.pending[1].id), &ctx);
+        assert_eq!(app.composer, "Second @Mira Example 🎉");
+        assert_eq!(app.composer_mentions.len(), 1);
+        // The view takes the field's text before the action is applied.
+        let mentions = app.composer_mentions();
+        let caption = std::mem::take(&mut app.composer);
+        app.apply(
+            Action::SendPending {
+                account: app.account().id.clone(),
+                mentions,
+                chat: chat.into(),
+                caption,
+            },
+            &ctx,
+        );
+        assert_eq!(
+            sent_captions(&mut commands),
+            vec![
+                (Some("Typed before".into()), vec![], true),
+                (
+                    Some("Second @fixture-member 🎉".into()),
+                    vec![member.to_owned()],
+                    false
+                ),
+                (None, vec![], false),
+                (Some("Fourth".into()), vec![], false),
+            ]
+        );
+        assert!(app.pending.is_empty());
+        assert!(app.composer.is_empty());
+    }
+
+    #[test]
+    fn removing_attachments_drops_only_their_captions() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        app.open_chat("fixture".into());
+        app.composer = "Written before attaching".into();
+        app.stage_files(vec!["one.jpg".into(), "two.jpg".into(), "three.jpg".into()]);
+        caption_at(&mut app, &ctx, 1, "Two");
+        caption_at(&mut app, &ctx, 2, "Three");
+        app.stage_files(vec!["four.jpg".into()]);
+        assert_eq!(app.composer, "Three", "adding keeps the selection");
+        assert_eq!(app.selected_attachment(), Some(app.pending[2].id));
+        // Removing another one leaves the field alone.
+        app.apply(Action::RemovePending(0), &ctx);
+        assert_eq!(app.composer, "Three");
+        // Removing the selected one takes its caption with it.
+        app.apply(Action::RemovePending(1), &ctx);
+        assert_eq!(app.composer, "Two");
+        assert!(app.pending.iter().all(|staged| staged.caption != "Three"));
+        app.apply(Action::RemovePending(0), &ctx);
+        assert_eq!(app.composer, "", "the next one had no caption");
+        app.apply(Action::RemovePending(0), &ctx);
+        assert_eq!(app.composer, "Written before attaching");
+
+        // Discarding them all at once does the same.
+        app.stage_files(vec!["one.jpg".into(), "two.jpg".into()]);
+        caption_at(&mut app, &ctx, 0, "Edited");
+        caption_at(&mut app, &ctx, 1, "Two");
+        app.apply(Action::ClearPending, &ctx);
+        assert_eq!(app.composer, "Written before attaching");
+    }
+
+    #[test]
+    fn captions_stay_with_their_chat_and_account() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _) = two_accounts(directory.path());
+        let ctx = egui::Context::default();
+        let chat = "fixture@s.whatsapp.net";
+        let other = "other@s.whatsapp.net";
+        for account in &mut app.accounts {
+            for id in [chat, other] {
+                account.chats.push(Chat::new(id.into(), "Synthetic".into()));
+            }
+        }
+        let first = app.account().id.clone();
+        let second = app.accounts[1].id.clone();
+        app.open_chat(chat.into());
+        app.stage_files(vec!["one.jpg".into(), "two.jpg".into()]);
+        app.composer = "One".into();
+        caption_at(&mut app, &ctx, 1, "Two");
+        app.open_chat(other.into());
+        assert!(app.pending.is_empty());
+        assert!(
+            app.composer.is_empty(),
+            "no caption leaks into another chat"
+        );
+        assert_eq!(app.draft_preview(chat).as_deref(), Some("One"));
+        app.stage_files(vec!["elsewhere.jpg".into()]);
+        assert!(app.composer.is_empty());
+        app.switch_account(&second);
+        app.open_chat(chat.into());
+        assert!(app.pending.is_empty());
+        assert!(
+            app.composer.is_empty(),
+            "no caption leaks into another account"
+        );
+        app.switch_account(&first);
+        app.open_chat(chat.into());
+        assert_eq!(app.composer, "Two", "the selection is remembered");
+        app.apply(Action::SelectAttachment(app.pending[0].id), &ctx);
+        assert_eq!(app.composer, "One");
+        app.apply(Action::SelectAttachment(app.pending[1].id), &ctx);
+        assert_eq!(app.composer, "Two");
+    }
+
+    /// A motion photo, a picture and a video that go as documents: each keeps
+    /// its own caption and the picked quality, sent or given back.
+    #[test]
+    fn each_caption_and_the_quality_survive_a_refused_batch() {
+        use crate::outgoing_media::PhotoQuality;
+        let mut app = app();
+        let ctx = egui::Context::default();
+        let chat = "fixture@s.whatsapp.net";
+        let other = "other@s.whatsapp.net";
+        app.chats.push(Chat::new(chat.into(), "Fixture".into()));
+        app.chats.push(Chat::new(other.into(), "Other".into()));
+        app.open_chat(chat.into());
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        let account = app.account().id.clone();
+        for name in ["moving.jpg", "drawing.png", "clip.mov"] {
+            app.stage(Pending::File(name.into()));
+        }
+        let words = ["One", "Two", "Three"];
+        for (at, text) in words.into_iter().enumerate() {
+            app.apply(Action::SelectAttachment(app.pending[at].id), &ctx);
+            app.composer = text.to_owned();
+        }
+        app.apply(Action::SetSendQuality(PhotoQuality::Original), &ctx);
+        let mut send = |app: &mut App| {
+            let typed = app.composer.clone();
+            app.send_pending(account.clone(), chat.into(), typed, Vec::new());
+            std::iter::from_fn(|| commands.try_recv().ok())
+                .find_map(|command| match command {
+                    Command::SendFiles {
+                        paths,
+                        quality,
+                        captions,
+                        ..
+                    } => Some((paths, quality, captions)),
+                    _ => None,
+                })
+                .expect("the files go out")
+        };
+        let sent = send(&mut app);
+        let (paths, quality, captions) = sent.clone();
+        assert_eq!(quality, PhotoQuality::Original);
+        let texts: Vec<Option<String>> = captions.into_iter().map(|caption| caption.text).collect();
+        assert_eq!(texts, words.map(|text| Some(text.to_owned())));
+
+        app.send_refused(
+            chat.into(),
+            None,
+            Unsent::Files {
+                paths,
+                documents: false,
+                view_once: false,
+                quality,
+                captions: texts,
+            },
+            Refusal::Offline,
+        );
+        // Leaving the chat and coming back keeps both.
+        app.open_chat(other.into());
+        app.open_chat(chat.into());
+        assert_eq!(app.pending_quality, Some(PhotoQuality::Original));
+        for (at, text) in words.into_iter().enumerate() {
+            app.apply(Action::SelectAttachment(app.pending[at].id), &ctx);
+            assert_eq!(app.composer, text);
+        }
+        assert_eq!(send(&mut app), sent);
+
+        app.stage(Pending::File("moving.jpg".into()));
+        app.apply(Action::SetSendQuality(PhotoQuality::Original), &ctx);
+        app.apply(Action::RemovePending(0), &ctx);
+        assert_eq!(app.pending_quality, None, "the choice goes with the files");
+    }
+
+    #[test]
+    fn a_refused_send_returns_each_caption_to_its_attachment() {
+        for away in [false, true] {
+            let mut app = app();
+            let ctx = egui::Context::default();
+            let chat = "fixture@s.whatsapp.net";
+            let other = "other@s.whatsapp.net";
+            app.chats.push(Chat::new(chat.into(), "Fixture".into()));
+            app.chats.push(Chat::new(other.into(), "Other".into()));
+            app.open_chat(if away { other } else { chat }.into());
+            app.send_refused(
+                chat.into(),
+                None,
+                Unsent::Files {
+                    paths: vec!["one.jpg".into(), "two.jpg".into(), "three.jpg".into()],
+                    documents: false,
+                    view_once: false,
+                    quality: Default::default(),
+                    captions: vec![Some("One".into()), None, Some("Three".into())],
+                },
+                Refusal::Offline,
+            );
+            if away {
+                app.open_chat(chat.into());
+            }
+            assert_eq!(app.pending.len(), 3);
+            assert_eq!(app.composer, "One", "away: {away}");
+            app.apply(Action::SelectAttachment(app.pending[2].id), &ctx);
+            assert_eq!(app.composer, "Three", "away: {away}");
+            app.apply(Action::SelectAttachment(app.pending[1].id), &ctx);
+            assert_eq!(app.composer, "", "away: {away}");
+        }
+    }
+
+    #[test]
+    fn audio_keeps_its_text_and_says_it_cannot_carry_it() {
+        let mut app = app();
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        let ctx = egui::Context::default();
+        app.open_chat("fixture".into());
+        app.stage_files(vec!["photo.jpg".into(), "song.mp3".into()]);
+        app.composer = "Photo".into();
+        caption_at(&mut app, &ctx, 1, "Lost words");
+        app.apply(Action::SelectAttachment(app.pending[0].id), &ctx);
+        let caption = std::mem::take(&mut app.composer);
+        let account = app.account().id.clone();
+        app.send_pending(account.clone(), "fixture".into(), caption, vec![]);
+        assert!(sent_captions(&mut commands).is_empty(), "nothing is sent");
+        assert_eq!(app.pending.len(), 2);
+        assert_eq!(app.composer, "Lost words", "the audio is selected");
+        assert!(!error_toasts(&app).is_empty());
+        // Without its text it goes, and so does the photo's caption.
+        app.composer.clear();
+        app.send_pending(account, "fixture".into(), String::new(), vec![]);
+        assert_eq!(
+            sent_captions(&mut commands),
+            vec![(Some("Photo".into()), vec![], false), (None, vec![], false)]
+        );
+        assert!(!Pending::File("song.mp3".into()).accepts_caption());
+        // The same file as a document has a place for one.
+        assert!(Pending::Document("song.mp3".into()).accepts_caption());
+        assert!(Pending::File("clip.mp4".into()).accepts_caption());
+    }
+
+    #[test]
+    fn editing_a_sent_message_leaves_the_captions_alone() {
+        let mut app = app();
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        let ctx = egui::Context::default();
+        app.open_chat("fixture".into());
+        app.conversations
+            .entry("fixture".into())
+            .or_default()
+            .messages
+            .push(message("fixture", "Sent before", 1));
+        app.stage_files(vec!["one.jpg".into(), "two.jpg".into()]);
+        app.composer = "One".into();
+        caption_at(&mut app, &ctx, 1, "Two");
+        app.apply(Action::Edit("Sent before".into()), &ctx);
+        assert_eq!(app.composer, "Sent before");
+        app.apply(Action::CancelEdit, &ctx);
+        assert_eq!(app.composer, "Two");
+        app.apply(Action::Edit("Sent before".into()), &ctx);
+        app.composer.clear();
+        app.apply(
+            Action::SendText {
+                chat: "fixture".into(),
+                text: "Sent again".into(),
+                quoting: None,
+            },
+            &ctx,
+        );
+        assert!(app.editing.is_none());
+        assert_eq!(app.composer, "Two");
+        assert_eq!(app.pending.len(), 2);
+        assert!(sent_captions(&mut commands).is_empty(), "no file went");
+    }
+
+    #[test]
+    fn a_cropped_picture_keeps_its_caption() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        app.open_chat("fixture".into());
+        app.stage_files(vec!["one.jpg".into(), "two.jpg".into()]);
+        caption_at(&mut app, &ctx, 1, "Two");
+        let target = app.pending[1].id;
+        app.apply_backend_event(
+            Event::PictureEdited {
+                target,
+                result: Ok("cropped.jpg".into()),
+            },
+            true,
+        );
+        assert_eq!(app.composer, "Two");
+        app.apply(Action::SelectAttachment(app.pending[0].id), &ctx);
+        assert_eq!(app.pending[1].caption, "Two");
     }
 
     #[test]
@@ -25463,9 +26175,16 @@ mod tests {
                 Command::SendFiles {
                     paths,
                     documents,
-                    caption,
+                    captions,
                     ..
-                } => Some((paths, documents, caption)),
+                } => Some((
+                    paths,
+                    documents,
+                    captions
+                        .into_iter()
+                        .map(|caption| caption.text)
+                        .collect::<Vec<_>>(),
+                )),
                 _ => None,
             })
             .collect();
@@ -25476,7 +26195,7 @@ mod tests {
                 (
                     vec![PathBuf::from("/fixture/a.png")],
                     false,
-                    Some("Caption fixture".to_owned())
+                    vec![Some("Caption fixture".to_owned())]
                 ),
                 (
                     vec![
@@ -25484,9 +26203,9 @@ mod tests {
                         PathBuf::from("/fixture/c.pdf")
                     ],
                     true,
-                    None
+                    vec![None, None]
                 ),
-                (vec![PathBuf::from("/fixture/d.png")], false, None),
+                (vec![PathBuf::from("/fixture/d.png")], false, vec![None]),
             ]
         );
         // A refused document comes back as a document.
@@ -25499,7 +26218,7 @@ mod tests {
                     documents: true,
                     view_once: false,
                     quality: Default::default(),
-                    caption: None,
+                    captions: Vec::new(),
                 },
                 Refusal::Offline,
             ))
@@ -25970,6 +26689,7 @@ mod tests {
                     view_once: false,
                     quality: None,
                     quoting: Some(quote.clone()),
+                    ..Default::default()
                 },
             );
             if delete {
@@ -26244,15 +26964,12 @@ mod tests {
                         Action::SendRecording
                     }
                     _ => {
-                        app.sticker_draft = Some(crate::model::StickerDraft {
-                            source: PathBuf::from("synthetic-sticker.png"),
-                            width: 1,
-                            height: 1,
-                            transparent: false,
-                            crop: crate::model::StickerCrop::centered(1, 1),
-                            keep_transparent: false,
-                            emojis: String::new(),
-                        });
+                        app.sticker_draft = Some(crate::sticker_draft::StickerDraft::still(
+                            PathBuf::from("synthetic-sticker.png"),
+                            1,
+                            1,
+                            false,
+                        ));
                         Action::MakeSticker { send: true }
                     }
                 };
@@ -26265,7 +26982,10 @@ mod tests {
                             Command::SendFiles { quoting: Some(quote), .. } |
                             Command::SendSticker { quoting: Some(quote), .. } |
                             Command::SendGif { quoting: Some(quote), .. } |
-                            Command::MakeSticker { quoting: Some(quote), .. } |
+                            Command::MakeSticker {
+                                then: crate::backend::StickerUse::Send { quoting: Some(quote), .. },
+                                ..
+                            } |
                             Command::SendVoice { quoting: Some(quote), .. } if quote == &target
                         )),
                         "kind {kind}"
@@ -29570,7 +30290,7 @@ mod name_tests {
     use super::*;
     use crate::model::{Contact, Content, Delivery, MentionRef};
 
-    fn app() -> App {
+    pub(super) fn app() -> App {
         let root = std::env::temp_dir().join(format!("zapfast-names-{}", std::process::id()));
         let (mut app, _events) = App::headless(AppDirs::under(&root), Settings::default());
         app.me = Some("15550001111@s.whatsapp.net".into());

@@ -1139,6 +1139,45 @@ fn spawn_decoder(path: &Path, from: Duration, side: u32, waker: Waker) -> Receiv
     receiver
 }
 
+/// Decodes `path` from `from` and hands `each` its upright frames, at most
+/// `side` pixels on the longest side, with their times, until it returns
+/// false. Returns the movie's length, or why it cannot be decoded here.
+pub(crate) fn each_frame(
+    path: &Path,
+    from: Duration,
+    side: u32,
+    mut each: impl FnMut(Duration, ColorImage) -> bool,
+) -> Result<Duration, String> {
+    let frames = spawn_decoder(path, from, side, Waker::default());
+    let mut length = Duration::ZERO;
+    loop {
+        match frames.recv().map_err(|_| "the decoder stopped")? {
+            Delivery::Length(known) => length = known,
+            Delivery::Frame(at, image) => {
+                if !each(at, image) {
+                    return Ok(length);
+                }
+            }
+            Delivery::End => return Ok(length),
+            Delivery::Unsupported(reason) => return Err(reason),
+        }
+    }
+}
+
+/// The sound track of an MP4 as mono samples at [`crate::voice::RATE`], or
+/// `None` when it has none. Fails for a track that is not decoded here, one
+/// longer than `longest`, and once `cancelled`.
+pub(crate) fn sound_samples(
+    path: &Path,
+    longest: Duration,
+    cancelled: &std::sync::atomic::AtomicBool,
+) -> Result<Option<Vec<f32>>, String> {
+    if sound_codec(path).is_none() {
+        return Ok(None);
+    }
+    crate::audio::collect_mono(AacTrack::open(path, Duration::ZERO)?, longest, cancelled).map(Some)
+}
+
 /// A video's frames in order, decoded a few ahead on their own thread, for
 /// the demo's call tiles. Waits for the decoder when it is behind, so a
 /// frame-by-frame capture always gets the picture its time asks for.

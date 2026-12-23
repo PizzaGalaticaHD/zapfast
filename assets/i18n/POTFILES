@@ -5,13 +5,16 @@ src/model.rs
 src/util.rs
 src/ui/chats.rs
 src/ui/conversation.rs
+src/ui/conversation/reply_blocks.rs
 src/ui/dialogs.rs
 src/ui/locations.rs
 src/ui/settings.rs
+src/ui/sticker_maker.rs
 src/ui/updates.rs
 src/ui/call.rs
 src/ui/calls.rs
 src/app/calls.rs
+src/app/sticker_making.rs
 src/ui/widgets.rs
 src/ui/message_info.rs
 src/app.rs
@@ -35,6 +38,7 @@ src/backend/worker/interactive/replies.rs
 src/backend/worker/new_group.rs
 src/backend/worker/polls.rs
 src/backend/worker/statuses.rs
+src/backend/worker/sticker_making.rs
 src/backend/worker/stickers.rs
 src/opener.rs
 src/outgoing_media.rs
@@ -56,3 +60,10 @@ src/ui/chat_export.rs
 src/ui/communities.rs
 src/ui/voice_bar.rs
 src/ui/viewfinder.rs
+src/scam.rs
+src/ui/scam.rs
+src/ui/usernames.rs
+src/backend/worker/scam.rs
+src/desktop_save.rs
+src/app/desktop_save.rs
+src/ui/desktop_save.rs

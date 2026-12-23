@@ -89,6 +89,8 @@ pub struct Account {
     /// How far each downloading attachment has got, by chat and message, as
     /// the worker last said.
     pub download_progress: HashMap<ChatId, HashMap<String, u8>>,
+    /// Documents this session saved, or is saving, to the Desktop.
+    pub desktop_saves: crate::desktop_save::Saves,
     /// Files going out, oldest first, for the strip above the composer.
     pub uploads: Vec<crate::model::Upload>,
     pub stickers: Vec<PathBuf>,
@@ -101,6 +103,8 @@ pub struct Account {
     pub poll_draft: PollDraft,
     /// What the location dialog has to read, cleared when it opens.
     pub location_draft: String,
+    /// The message asking for our location that the open dialog answers.
+    pub location_request: Option<String>,
     pub poll_creating: bool,
     pub poll_voting: HashSet<(ChatId, String)>,
     pub contact_edit: Option<(String, String)>,
@@ -140,6 +144,13 @@ pub struct Account {
     pub reply_when_loaded: Option<(ChatId, String)>,
     pub account_privacy: crate::privacy::Snapshot,
     pub blocklist: crate::blocking::Blocklist,
+    /// Usernames, and whose number is ours to see.
+    pub identities: crate::usernames::Identities,
+    /// Strangers' conversations that look like a scam, and why.
+    pub scam_warnings: HashMap<ChatId, Vec<crate::scam::Reason>>,
+    /// The username being looked up in the New chat dialog.
+    pub username_lookup: Option<crate::usernames::Lookup>,
+    pub(crate) username_sequence: u64,
     pub interactive_sending: HashSet<(ChatId, String)>,
     pub group_saving: HashSet<ChatId>,
     /// Chats whose disappearing-timer change is on its way to WhatsApp. The
@@ -285,6 +296,7 @@ impl Account {
             avatar_revalidations: HashMap::new(),
             played_told: HashSet::new(),
             download_progress: HashMap::new(),
+            desktop_saves: Default::default(),
             uploads: Vec::new(),
             stickers: Vec::new(),
             stickers_received: Vec::new(),
@@ -295,6 +307,7 @@ impl Account {
             sticker_link: String::new(),
             poll_draft: Default::default(),
             location_draft: String::new(),
+            location_request: None,
             poll_creating: false,
             poll_voting: HashSet::new(),
             contact_edit: None,
@@ -321,6 +334,10 @@ impl Account {
             reply_when_loaded: None,
             account_privacy: crate::privacy::Snapshot::default(),
             blocklist: Default::default(),
+            identities: Default::default(),
+            scam_warnings: HashMap::new(),
+            username_lookup: None,
+            username_sequence: 0,
             interactive_sending: HashSet::new(),
             group_saving: HashSet::new(),
             timer_saving: HashSet::new(),

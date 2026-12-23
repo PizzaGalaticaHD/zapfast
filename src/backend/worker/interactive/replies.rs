@@ -564,6 +564,27 @@ mod tests {
         }
     }
 
+    /// A location request offers its button and nothing the worker would send
+    /// by itself, from a person and from a business alike.
+    #[test]
+    fn a_location_request_only_offers_to_share() {
+        let mut person = wa::Message::default();
+        person.request_location_message =
+            MessageField::some(wa::message::RequestLocationMessage::default());
+        for request in [person, native_request("send_location", "{}")] {
+            let Some(Content::Interactive {
+                card: Some(card), ..
+            }) = super::super::super::classify(&request)
+            else {
+                panic!("a location request is an interactive message");
+            };
+            assert_eq!(card.buttons.len(), 1);
+            assert_eq!(card.buttons[0].action, InteractiveAction::ShareLocation);
+            assert!(!card.needs_phone);
+            assert!(response(&request, 0, None).is_none());
+        }
+    }
+
     #[test]
     fn existing_cards_gain_actions_without_losing_downloads() {
         let (mut worker, _, _, _) = worker();
@@ -608,7 +629,7 @@ mod tests {
         assert_eq!(worker.archive.raw(PEER, "original").unwrap(), Some(raw));
         assert_eq!(
             worker.archive.meta("interactive_text").unwrap().as_deref(),
-            Some("4")
+            Some("5")
         );
     }
 

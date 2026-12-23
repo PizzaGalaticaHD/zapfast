@@ -64,17 +64,20 @@ mod new_group;
 mod poll_history;
 mod polls;
 mod prefetch;
+mod scam;
 mod star_recovery;
 mod statuses;
+mod sticker_making;
 mod sticker_pace;
 mod stickers;
+mod usernames;
 mod wasa_recovery;
 #[cfg(test)]
 mod write_batching;
 
 use super::{
-    Command, Event, GroupEdit, LinkStatus, MessageRemovalOutcome, Refusal, SendTurn, Unsent, Waker,
-    read_sync::ReadSync,
+    Caption, Command, Event, GroupEdit, LinkStatus, MessageRemovalOutcome, Refusal, SendTurn,
+    Unsent, Waker, read_sync::ReadSync,
 };
 use crate::app::PAGE;
 use crate::archive::Archive;
@@ -154,6 +157,44 @@ fn sticker_failure(locale: crate::i18n::Locale, failure: &str) -> String {
         "This picture could not be read" => {
             crate::i18n::gettext(locale, "This picture could not be read")
         }
+        "This picture is too large. Choose one of up to 64 MB" => crate::i18n::gettext(
+            locale,
+            "This picture is too large. Choose one of up to 64 MB",
+        ),
+        "This video is too large. Choose one of up to 1 GB" => crate::i18n::gettext(
+            locale,
+            "This video is too large. Choose one of up to 1 GB",
+        ),
+        "This video is too long. Choose one of up to 5 minutes" => crate::i18n::gettext(
+            locale,
+            "This video is too long. Choose one of up to 5 minutes",
+        ),
+        "This video's format cannot be read here. Use an MP4 with H.264 video, or install ffmpeg" => {
+            crate::i18n::gettext(
+                locale,
+                "This video's format cannot be read here. Use an MP4 with H.264 video, or install ffmpeg",
+            )
+        }
+        "This video could not be read to its end" => {
+            crate::i18n::gettext(locale, "This video could not be read to its end")
+        }
+        "This video has too much detail for a sticker. Choose another part of it" => {
+            crate::i18n::gettext(
+                locale,
+                "This video has too much detail for a sticker. Choose another part of it",
+            )
+        }
+        "This sound is too long. Choose one of up to 5 minutes" => crate::i18n::gettext(
+            locale,
+            "This sound is too long. Choose one of up to 5 minutes",
+        ),
+        "This sound could not be read. Use an MP3, M4A, WAV, OGG, or MP4 file" => {
+            crate::i18n::gettext(
+                locale,
+                "This sound could not be read. Use an MP3, M4A, WAV, OGG, or MP4 file",
+            )
+        }
+        "This file has no sound" => crate::i18n::gettext(locale, "This file has no sound"),
         "A pack needs a name" => crate::i18n::gettext(locale, "A pack needs a name"),
         "Missing pack_id. Copy the full signal.art link" => {
             crate::i18n::gettext(locale, "Missing pack_id. Copy the full signal.art link")
@@ -1398,6 +1439,7 @@ pub async fn run(
         me_name: None,
         me_about: None,
         lid_to_pn: HashMap::new(),
+        identities: HashMap::new(),
         contacts: HashMap::new(),
         status: LinkStatus::Starting,
         pairing_phone: None,
@@ -2004,6 +2046,8 @@ struct Worker {
     /// Privacy-id user part to phone-number user part.
     lid_to_pn: HashMap<String, String>,
     contacts: HashMap<String, Contact>,
+    /// Usernames, and whose number is ours to see, by chat id.
+    identities: crate::usernames::Identities,
     status: LinkStatus,
     pairing_phone: Option<String>,
     pair_code: Option<String>,
@@ -2258,6 +2302,8 @@ struct ParsedHistory {
     chats: Vec<ParsedChat>,
     push_names: Vec<(String, String)>,
     lids: Vec<(String, String)>,
+    /// Usernames and hidden numbers the chunk names.
+    identities: Vec<(String, crate::usernames::News)>,
     /// Recent phone stickers included with history sync.
     stickers: Vec<wa::StickerMetadata>,
 }
@@ -2506,6 +2552,8 @@ impl Worker {
                     | Event::MessageUpdated(_)
                     | Event::Incoming { .. }
                     | Event::Contacts(_)
+                    | Event::Identities(_)
+                    | Event::ScamWarning { .. }
                     | Event::SearchHits { .. }
                     | Event::Labels(_)
                     | Event::Communities(_)
@@ -2676,6 +2724,7 @@ impl Worker {
         );
         if revoked {
             self.drop_cached_media(&files);
+            bot_replies::forget_revoked(&self.archive, chat, id);
         }
         revoked
     }
@@ -3358,6 +3407,11 @@ impl Worker {
         }
         self.emit(Event::LinkPreviewsDisabled(self.link_previews_disabled));
         self.emit(Event::Contacts(self.contacts.values().cloned().collect()));
+        // Before the chats, so no number shows while its owner hides it.
+        self.identities = self.archive.identities().unwrap_or_default();
+        self.emit(Event::Identities(
+            self.identities.clone().into_iter().collect(),
+        ));
         self.emit_chats();
     }
 
@@ -3867,59 +3921,6 @@ impl Worker {
         self.remove_archived_unsupported("hd_copies", hd_copy, "HD copies");
     }
 
-    /// Recovers previously stored unedited `"Unsupported: Meta AI reply"` rows
-    /// whose protobuf payload is now decodable (#948).
-    pub(super) fn backfill_bot_replies(&mut self) {
-        const KEY: &str = "bot_replies_text";
-        if self.archive.meta(KEY).ok().flatten().as_deref() == Some("1") {
-            return;
-        }
-        let rows = match self.archive.bot_reply_placeholders() {
-            Ok(rows) => rows,
-            Err(error) => {
-                log::warn!("could not read archived bot replies: {error}");
-                return;
-            }
-        };
-        let mut updated = 0;
-        let mut failed = false;
-        for (chat, id, raw) in rows {
-            let Ok(message) = wa::Message::decode_from_slice(&raw) else {
-                continue;
-            };
-            let base = message.base_message();
-            let Some(mut content) = classify(base) else {
-                continue;
-            };
-            if matches!(content, Content::Unsupported { .. }) {
-                continue;
-            }
-            if let Ok(Some(old)) = self.archive.message(&chat, &id) {
-                content.keep_local_paths(&old.content);
-            }
-            if let Err(error) = self.archive.set_derived(
-                &chat,
-                &id,
-                &content,
-                &self.mentions_of(&recorded_mention_ids(base)),
-                thumbnail_of(base).as_deref(),
-                forwarded_of(base),
-            ) {
-                log::warn!("could not recover an archived bot reply: {error}");
-                failed = true;
-                continue;
-            }
-            updated += 1;
-        }
-        if !failed {
-            let _ = self.archive.set_meta(KEY, "1");
-        }
-        if updated > 0 {
-            log::info!("recovered text for {updated} archived bot replies");
-            self.emit_chats();
-        }
-    }
-
     /// Removes the notices that someone mentioned a group in their status,
     /// filed as unsupported messages before they were recognised (#595).
     fn backfill_group_status_mentions(&mut self) {
@@ -4348,6 +4349,7 @@ impl Worker {
         self.lid_to_pn.insert(lid.to_owned(), pn.to_owned());
         let chat = format!("{pn}@s.whatsapp.net");
         let lid_chat = format!("{lid}@lid");
+        self.rekey_identity(&lid_chat, &chat);
         let blocks_changed = self.blocklist.ids.as_mut().is_some_and(|ids| {
             let removed = ids.remove(&lid_chat);
             if removed {
@@ -4359,6 +4361,7 @@ impl Worker {
             // Separate events could expose either the old or the new id
             // without its lock for one frame. Apply both snapshots together.
             self.emit_chats_mapped(Some((lid_chat.clone(), chat.clone())));
+            self.review_sender(&chat);
         }
         if statuses_moved {
             self.emit_statuses();
@@ -4589,7 +4592,7 @@ impl Worker {
         if let Some(name) = self.contact_name(id) {
             return Some(name);
         }
-        crate::model::phone_of(id).map(crate::util::phone)
+        self.address_label(id)
     }
 
     /// The name each person `base` mentions goes by here, keyed by the user
@@ -4604,7 +4607,11 @@ impl Worker {
             .filter_map(|jid| {
                 let user = jid.split('@').next().filter(|user| !user.is_empty())?;
                 let id = self.canonical_str(&jid);
-                let phone = || crate::model::phone_of(&id).map(crate::util::phone);
+                // Without the username's own `@`: the token already has one.
+                let phone = || {
+                    self.address_label(&id)
+                        .map(|label| label.trim_start_matches('@').to_owned())
+                };
                 let name = if id == self.me() || self.is_me(&id) {
                     nonempty(&self.me_name).or_else(phone)
                 } else {
@@ -4633,8 +4640,10 @@ impl Worker {
         {
             return name;
         }
-        if let Some(digits) = crate::model::phone_of(id) {
-            return crate::util::phone(digits);
+        if crate::model::phone_of(id).is_some()
+            && let Some(label) = self.address_label(id)
+        {
+            return label;
         }
         if let Some(name) = push_name
             .filter(|name| !name.is_empty())
@@ -4642,7 +4651,7 @@ impl Worker {
         {
             return format!("~{name}");
         }
-        fallback_name(id)
+        self.address_label(id).unwrap_or_else(|| fallback_name(id))
     }
 
     fn remember_push_name(&mut self, id: &str, push_name: &str) {
@@ -4875,6 +4884,9 @@ impl Worker {
                     if !numbers.is_empty() {
                         let _ = commands.send(Command::LearnNumbers(numbers));
                     }
+                    let _ = commands.send(Command::LearnIdentities(usernames::member_news(
+                        &metadata.participants,
+                    )));
                     let _ = commands.send(Command::GroupCommunityMeta {
                         chat: chat.clone(),
                         request_generation,
@@ -5671,6 +5683,7 @@ impl Worker {
             .set_meta(wasa_recovery::WASA_ROOTS_RECOVERED, "complete");
         self.lid_to_pn.clear();
         self.contacts.clear();
+        self.identities.clear();
         self.group_info_requested.clear();
         self.group_info_queue.clear();
         self.group_info_tries.clear();
@@ -5755,6 +5768,18 @@ impl Worker {
             self.learn_pair(&lid, &pn);
         }
         let id = self.canonical(&update.jid);
+        if let Some(username) = update
+            .action
+            .username
+            .as_deref()
+            .and_then(crate::usernames::clean)
+        {
+            let news = crate::usernames::News {
+                username: Some(Some(username)),
+                number: None,
+            };
+            self.learn_identities(vec![(id.clone(), news)]);
+        }
         let name = update
             .action
             .full_name
@@ -6339,6 +6364,13 @@ impl Worker {
                                 .archive
                                 .set_edited_content(&chat, &target, &content, &mentions)
                             {
+                                let payload = bot_replies::edited_payload(edited);
+                                if let Err(error) =
+                                    self.archive
+                                        .set_edited_raw(&chat, &target, payload.as_deref())
+                                {
+                                    log::warn!("could not keep an edited reply: {error}");
+                                }
                                 self.emit_message(&chat, &target);
                                 self.emit_chat(&chat);
                                 self.media_changed(
@@ -7160,6 +7192,7 @@ impl Worker {
             message.content.keep_local_paths(&existing.content);
             keep_live_location_notice(&mut message.content, existing);
         }
+        let raw = raw.map(bot_replies::capped);
         if let Err(error) = self.archive.insert_message(&message, raw.as_deref()) {
             log::warn!("could not store a message: {error}");
             return;
@@ -7247,6 +7280,9 @@ impl Worker {
             self.prefetch.touch();
         }
         self.emit_chat(&chat);
+        if incoming.is_some() {
+            self.review_sender(&chat);
+        }
         if let Some(message) = incoming {
             self.emit(Event::Incoming {
                 chat,
@@ -7788,8 +7824,10 @@ impl Worker {
                     thumbnail: message.thumbnail,
                 };
                 let mut poll_history_received = false;
-                let raw =
-                    ensure_message_secret(message.raw, secrets.get(&row.id).map(Vec::as_slice));
+                let raw = bot_replies::capped(ensure_message_secret(
+                    message.raw,
+                    secrets.get(&row.id).map(Vec::as_slice),
+                ));
                 if matches!(row.content, Content::Poll { .. }) {
                     if let Ok(raw) = wa::Message::decode_from_slice(&raw) {
                         self.remember_poll(
@@ -7836,9 +7874,16 @@ impl Worker {
                     // nor an older chunk a streamed bot reply's final one,
                     // which is not marked edited. A placeholder for a reply
                     // this device could not open may still be replaced.
-                    let bot_reply = !existing.from_me
-                        && (crate::model::is_bot(&id) || crate::model::is_bot(&existing.sender))
-                        && !existing.content.is_placeholder();
+                    let from_bot = !existing.from_me
+                        && (crate::model::is_bot(&id) || crate::model::is_bot(&existing.sender));
+                    let bot_reply = from_bot && !existing.content.is_placeholder();
+                    // An edited reply nothing here could read takes the
+                    // phone's copy, and stays edited.
+                    let unreadable_edit = from_bot
+                        && existing.edited
+                        && existing.content.is_placeholder()
+                        && !row.content.is_placeholder();
+                    row.edited |= unreadable_edit;
                     if (existing.edited && !row.edited)
                         || (bot_reply && !row.edited)
                         || matches!(existing.content, Content::Revoked)
@@ -8013,6 +8058,9 @@ impl Worker {
         for (id, _, _) in &filed {
             self.emit_chat(id);
         }
+        // After the messages: a number whose chat came with them was ours
+        // before its owner's username was.
+        self.learn_identities(parsed.identities);
         for chat in media_changed_in {
             self.emit(Event::ChatSharedChanged(chat));
         }
@@ -8484,7 +8532,8 @@ impl Worker {
             | Command::EditText { chat, .. }
             | Command::SendStickerPack { chat, .. }
             | Command::StickerMade {
-                chat: Some(chat), ..
+                then: super::StickerUse::Send { chat, .. },
+                ..
             } if self.blocklist.contains(&self.canonical_str(chat)) => Some(chat),
             _ => None,
         };
@@ -8958,8 +9007,7 @@ impl Worker {
                 documents,
                 view_once,
                 quality,
-                caption,
-                mentions,
+                captions,
                 quoting,
             } => {
                 self.send_files(
@@ -8970,8 +9018,7 @@ impl Worker {
                         view_once,
                         quality,
                     },
-                    caption,
-                    mentions,
+                    captions,
                     quoting,
                 );
             }
@@ -9018,7 +9065,9 @@ impl Worker {
                 chat,
                 path,
                 quoting,
-            } => self.send_sticker(chat, path, quoting),
+            } => {
+                self.send_sticker(chat, path, quoting, None);
+            }
             Command::SaveSticker { path } => self.favorite_sticker(&path),
             Command::RemoveRecentSticker { path } => self.remove_recent_sticker(&path),
             Command::ForgetSticker { path } => self.unfavorite_sticker(&path),
@@ -9431,6 +9480,26 @@ impl Worker {
                     }
                 });
             }
+            Command::SaveToDesktop {
+                chat,
+                message,
+                source,
+                name,
+            } => {
+                let events = self.events.clone();
+                let waker = self.waker.clone();
+                tokio::task::spawn_blocking(move || {
+                    let folder = crate::desktop_save::desktop_folder();
+                    let result = crate::desktop_save::save(&source, &name, folder.as_deref());
+                    let _ = events.send(Event::SavedToDesktop {
+                        chat,
+                        message,
+                        source,
+                        result,
+                    });
+                    waker.wake();
+                });
+            }
             Command::SaveAttachments { files } => {
                 let events = self.events.clone();
                 let waker = self.waker.clone();
@@ -9496,86 +9565,25 @@ impl Worker {
                     waker.wake();
                 });
             }
-            Command::PickStickerPicture => {
-                let commands = self.commands.clone();
-                let locale = self.locale;
-
-                tokio::task::spawn_blocking(move || {
-                    let result = match rfd::FileDialog::new()
-                        .set_title(crate::i18n::gettext(locale, "Make a sticker"))
-                        .add_filter(
-                            crate::i18n::gettext(locale, "Pictures"),
-                            &["png", "jpg", "jpeg", "webp", "gif"],
-                        )
-                        .pick_file()
-                    {
-                        Some(path) => std::fs::read(&path)
-                            .map_err(|error| error.to_string())
-                            .and_then(|bytes| super::sticker_maker::inspect(&bytes))
-                            .map(|(width, height, transparent)| (path, width, height, transparent)),
-                        // Ignore file-picker cancellation.
-                        None => Err(String::new()),
-                    };
-                    let _ = commands.send(Command::StickerPicturePicked { result });
-                });
-            }
-            Command::StickerPicturePicked { result } => match result {
-                Ok((path, width, height, transparent)) => self.emit(Event::StickerPicture {
-                    path,
-                    width,
-                    height,
-                    transparent,
-                }),
-                Err(error) if error.is_empty() => {}
-                Err(error) => self.emit(Event::Error(sticker_failure(self.locale, &error))),
-            },
-            Command::MakeSticker {
+            Command::PickStickerPicture => self.pick_sticker_source(),
+            Command::PickStickerSound { token } => self.pick_sticker_sound(token),
+            Command::StickerFrame {
                 source,
-                crop,
-                transparent,
-                emojis,
-                chat,
-                quoting,
-            } => {
-                let commands = self.commands.clone();
-                let dir = self.dirs.sticker_cache_dir().join("made");
-                tokio::task::spawn_blocking(move || {
-                    let result = std::fs::read(&source)
-                        .map_err(|error| error.to_string())
-                        .and_then(|bytes| {
-                            super::sticker_maker::make(&bytes, crop, transparent, &emojis)
-                        })
-                        .and_then(|sticker| {
-                            std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
-                            let hash = super::sticker_store::content_hash(&sticker);
-                            let path = dir.join(format!("{hash}.webp"));
-                            std::fs::write(&path, sticker).map_err(|error| error.to_string())?;
-                            Ok(path)
-                        });
-                    let _ = commands.send(Command::StickerMade {
-                        result,
-                        chat,
-                        quoting,
-                    });
-                });
-            }
+                at,
+                files,
+                token,
+            } => self.draw_sticker_frame(source, at, files, token),
+            Command::MakeSticker {
+                recipe,
+                made,
+                then,
+                token,
+            } => self.make_sticker(recipe, made, then, token),
             Command::StickerMade {
                 result,
-                chat,
-                quoting,
-            } => match (result, chat) {
-                (Ok(path), Some(chat)) => self.send_sticker(chat, path, quoting),
-                (Ok(path), None) => {
-                    self.favorite_sticker(&path);
-                    self.emit(Event::Info(
-                        crate::i18n::gettext(self.locale, "Added to favorites").into_owned(),
-                    ));
-                }
-                (Err(error), _) => self.emit(Event::Error(
-                    crate::i18n::gettext(self.locale, "Could not make the sticker: {error}")
-                        .replace("{error}", &sticker_failure(self.locale, &error)),
-                )),
-            },
+                then,
+                token,
+            } => self.sticker_made(result, then, token),
             Command::PreparePicturePreview {
                 target,
                 width,
@@ -9774,6 +9782,16 @@ impl Worker {
                     log::info!("the number typed is registered on WhatsApp in another form");
                 }
                 let id = format!("{number}@s.whatsapp.net");
+                // The reader typed the number, so it is theirs to see.
+                if self.identities.contains_key(&id) {
+                    self.learn_identities(vec![(
+                        id.clone(),
+                        crate::usernames::News {
+                            username: None,
+                            number: Some(crate::usernames::Disclosure::Shown),
+                        },
+                    )]);
+                }
                 if let Some(full_name) = full_name.clone() {
                     self.save_contact(id.clone(), full_name, first_name, to_phone);
                 }
@@ -10558,6 +10576,7 @@ impl Worker {
                 result,
             } => self.downloaded(chat, id, card, result),
             Command::DownloadMotion { chat, message } => self.download_motion(chat, message),
+            Command::Diagnose { chat, message } => self.diagnose(&chat, &message),
             Command::MotionDownloaded { chat, id, result } => {
                 let result = result
                     .and_then(|path| {
@@ -10580,6 +10599,20 @@ impl Worker {
                 force,
                 attempt,
             } => self.avatar_failed(id, full, force, attempt),
+            Command::LearnIdentities(news) => self.learn_identities(news),
+            Command::DismissScamWarning(chat) => self.dismiss_scam_warning(&chat),
+            Command::ReportSender(chat) => self.report_sender(&chat),
+            Command::FindUsername {
+                request,
+                username,
+                key,
+            } => self.find_username(request, username, key),
+            Command::UsernameFound {
+                generation,
+                request,
+                username,
+                found,
+            } => self.username_found(generation, request, username, found.map(|found| *found)),
             Command::LearnNumbers(numbers) => {
                 for (lid, pn) in numbers {
                     self.learn_lid(&lid, &pn);
@@ -11679,9 +11712,10 @@ impl Worker {
                 | Content::Unsupported { .. }
                 | Content::PhoneOnly { .. }
                 | Content::Poll { .. }
-                | Content::Interactive { .. }
                 | Content::DisappearingTimer { .. }
-        ) {
+        ) || matches!(&source.content, Content::Interactive { card, .. }
+            if !card.as_ref().is_some_and(|card| card.is_reply()))
+        {
             self.emit(Event::Error(
                 crate::i18n::gettext(self.locale, "This message cannot be forwarded").into_owned(),
             ));
@@ -11704,6 +11738,8 @@ impl Worker {
             ));
             return None;
         };
+        let mut source = source;
+        let original = bot_replies::forwardable(&original, &mut source.content).unwrap_or(original);
         // whatsapp-rust owns the forwarding rules: unwrap transient wrappers,
         // strip quote chains and secrets, and retain reusable media metadata.
         // Our own words are not marked forwarded, as on the phone, unless
@@ -11716,7 +11752,6 @@ impl Worker {
         // both would show a bare number or privacy id (#1048).
         let names = self.forward_mention_names(original.base_message());
         spell_out_body(&mut message, &names);
-        let mut source = source;
         spell_out_content(&mut source.content, &names);
         let client = self.client.clone()?;
         let id = client.generate_message_id().into_string();
@@ -11904,6 +11939,7 @@ impl Worker {
         }
         if before.is_none() {
             self.emit_pins(&chat);
+            self.review_sender(&chat);
         }
         if before.is_none() && ChatKind::from_id(&chat) == ChatKind::Group {
             // Force group metadata when opening a group.
@@ -11948,7 +11984,7 @@ impl Worker {
             );
             return;
         };
-        let raw = self.archive.raw(&chat, &id).ok().flatten();
+        let raw = self.archive.current_raw(&chat, &id).ok().flatten();
         let Some(message) = raw.and_then(|raw| wa::Message::decode_from_slice(&raw).ok()) else {
             self.downloaded(
                 chat,
@@ -11962,25 +11998,17 @@ impl Worker {
             return;
         };
         let original = message.base_message();
-        let base = match interactive::image_at(original, card) {
-            Some(image) => {
-                let mut proto = wa::Message::default();
-                proto.image_message = MessageField::some(image.clone());
-                proto
-            }
-            None if card.is_none() => original.clone(),
-            None => {
-                self.downloaded(
-                    chat,
-                    id,
-                    card,
-                    Err(
-                        crate::i18n::gettext(self.locale, "This card has no downloadable image")
-                            .into_owned(),
-                    ),
-                );
-                return;
-            }
+        let Some(base) = interactive::download_base(original, card) else {
+            self.downloaded(
+                chat,
+                id,
+                card,
+                Err(
+                    crate::i18n::gettext(self.locale, "This card has no downloadable image")
+                        .into_owned(),
+                ),
+            );
+            return;
         };
         let (downloadable, mime, file_name): (Box<dyn Downloadable>, String, Option<String>) =
             if let Some(image) = base.image_message.as_option() {
@@ -13395,14 +13423,14 @@ impl Worker {
         (self.send_turns.insert(chat.clone(), next), turn)
     }
 
-    /// Dispatches selected files with the first attachment carrying the caption and quote.
+    /// Dispatches selected files, each with its own caption; the first also
+    /// carries the quote.
     fn send_files(
         &mut self,
         chat: ChatId,
         paths: Vec<PathBuf>,
         options: FileSendOptions,
-        caption: Option<String>,
-        mentions: Vec<String>,
+        mut captions: Vec<Caption>,
         quoting: Option<crate::model::ReplyTarget>,
     ) {
         let FileSendOptions {
@@ -13410,12 +13438,12 @@ impl Worker {
             view_once,
             quality,
         } = options;
-        let unsent = |paths, caption| Unsent::Files {
+        let unsent = |paths, captions: Vec<Caption>| Unsent::Files {
             paths,
             documents,
             view_once,
             quality,
-            caption,
+            captions: captions.into_iter().map(|caption| caption.text).collect(),
         };
         if view_once
             && (documents
@@ -13427,7 +13455,7 @@ impl Worker {
             self.refuse(
                 chat,
                 quoting,
-                unsent(paths, caption),
+                unsent(paths, captions),
                 Refusal::UnsupportedViewOnce,
             );
             return;
@@ -13435,36 +13463,36 @@ impl Worker {
         let mut quote = match self.quote_target(&chat, quoting.as_ref()) {
             Ok(quote) => quote,
             Err(reason) => {
-                self.refuse(chat, quoting, unsent(paths, caption), reason);
+                self.refuse(chat, quoting, unsent(paths, captions), reason);
                 return;
             }
         };
         let Some(client) = self.connected_client() else {
-            self.refuse(chat, quoting, unsent(paths, caption), Refusal::Offline);
+            self.refuse(chat, quoting, unsent(paths, captions), Refusal::Offline);
             return;
         };
-        let mut mentions = mentions;
-        if caption
-            .as_deref()
-            .is_some_and(|text| self.wants_mention_all(&chat, text))
-        {
-            crate::mentions::push_everyone_id(&mut mentions);
+        for caption in &mut captions {
+            if caption
+                .text
+                .as_deref()
+                .is_some_and(|text| self.wants_mention_all(&chat, text))
+            {
+                crate::mentions::push_everyone_id(&mut caption.mentions);
+            }
         }
-        for (index, path) in paths.into_iter().enumerate() {
+        let mut captions = captions.into_iter();
+        for path in paths {
             let client = client.clone();
-            // Like the caption, the reply belongs to the first file.
+            // The reply belongs to the first file.
             let quote = quote.take();
             let commands = self.commands.clone();
             let chat = chat.clone();
             let dir = self.dirs.media_cache_dir();
             let me = self.me();
-            // Attach the caption to the first file.
-            let caption = if index == 0 { caption.clone() } else { None };
-            let mentions = if index == 0 {
-                mentions.clone()
-            } else {
-                Vec::new()
-            };
+            let Caption {
+                text: caption,
+                mentions,
+            } = captions.next().unwrap_or_default();
             let (previous, turn) = self.send_turn(&chat);
             let name = path
                 .file_name()
@@ -13858,22 +13886,25 @@ impl Worker {
     }
 
     /// Dispatches a sticker with its explicit quote and returns both on refusal.
+    /// `files` holds a sticker just made until it has been read. Returns
+    /// whether it is on its way.
     fn send_sticker(
         &mut self,
         chat: ChatId,
         path: PathBuf,
         quoting: Option<crate::model::ReplyTarget>,
-    ) {
+        files: Option<crate::sticker_draft::Scratch>,
+    ) -> bool {
         let quote = match self.quote_target(&chat, quoting.as_ref()) {
             Ok(quote) => quote,
             Err(reason) => {
                 self.refuse(chat, quoting, Unsent::Sticker, reason);
-                return;
+                return false;
             }
         };
         let Some(client) = self.connected_client() else {
             self.refuse(chat, quoting, Unsent::Sticker, Refusal::Offline);
-            return;
+            return false;
         };
         let commands = self.commands.clone();
         let dir = self.dirs.media_cache_dir();
@@ -13886,11 +13917,27 @@ impl Worker {
                 let bytes = tokio::fs::read(&path)
                     .await
                     .map_err(|error| error.to_string())?;
+                // A sticker made here that was never sent has its sound beside
+                // it; one from a chat has it on WhatsApp's servers.
+                let sound = match sound {
+                    Some(sound) => Some(sound),
+                    None => match tokio::fs::read(crate::sticker_draft::sound_file(&path)).await {
+                        Ok(sound) => Some(upload_sticker_sound(&client, sound).await?),
+                        Err(_) => None,
+                    },
+                };
+                drop(files);
                 let mut prepared = prepare_sticker(&client, bytes).await?;
+                // The library attaches a reply to the sticker itself, not
+                // through the wrapper its sound puts around it.
+                let shown = attach_quote(&mut prepared.message, quote)?;
                 if let Some(audio) = sound {
                     with_sticker_sound(&mut prepared, audio);
                 }
-                quoted_outbound(&client, &chat, &me, &dir, prepared, None, Vec::new(), quote).await
+                let (mut row, raw) =
+                    file_outbound(&client, &chat, &me, &dir, prepared, None, Vec::new()).await?;
+                row.quoted = shown;
+                Ok::<_, String>((row, raw))
             }
             .await;
             match outcome {
@@ -13914,6 +13961,7 @@ impl Worker {
                 }
             }
         });
+        true
     }
 
     /// The sound of the audio sticker the picker listed this file from, so
@@ -14317,6 +14365,17 @@ fn spell_out_content(content: &mut Content, names: &[(String, String)]) {
 
 fn apply_ephemeral_expiration(message: &mut wa::Message, expiration: Option<u32>) -> Option<u32> {
     let expiration = expiration.filter(|expiration| *expiration > 0)?;
+    // An audio sticker's context is on the sticker inside its wrapper, where
+    // the library does not look.
+    let wrapped = message
+        .audio_sticker_message
+        .as_option_mut()
+        .and_then(|wrapper| wrapper.message.as_option_mut());
+    if let Some(sticker) = wrapped {
+        return sticker
+            .set_ephemeral_expiration(expiration)
+            .then_some(expiration);
+    }
     message
         .set_ephemeral_expiration(expiration)
         .then_some(expiration)
@@ -14727,6 +14786,22 @@ fn media(
     }
 }
 
+fn document_attachment(
+    document: &wa::message::DocumentMessage,
+) -> crate::model::InteractiveDocument {
+    crate::model::InteractiveDocument {
+        media: media(document.mimetype.as_ref(), document.file_length, None, None),
+        file_name: non_empty(&document.file_name)
+            .or_else(|| non_empty(&document.title))
+            .map_or_else(
+                || "Document".to_owned(),
+                |name| crate::safety::plain_file_name(&name),
+            ),
+        // Archives and other files without pages arrive with a count of 0.
+        pages: document.page_count.filter(|&pages| pages > 0),
+    }
+}
+
 fn non_empty(text: &Option<String>) -> Option<String> {
     text.clone().filter(|text| !text.trim().is_empty())
 }
@@ -14881,6 +14956,9 @@ fn context_of(base: &wa::Message) -> Option<&wa::ContextInfo> {
     if let Some(poll) = polls::definition(base) {
         return poll.context_info.as_option();
     }
+    if let Some(request) = base.request_location_message.as_option() {
+        return request.context_info.as_option();
+    }
     interactive::context(base)
 }
 
@@ -14935,7 +15013,11 @@ fn thumbnail_of(base: &wa::Message) -> Option<Vec<u8>> {
     } else if let Some(text) = base.extended_text_message.as_option() {
         text.jpeg_thumbnail.clone()
     } else {
-        interactive::image(base).and_then(|image| image.jpeg_thumbnail.clone())
+        interactive::image(base)
+            .and_then(|image| image.jpeg_thumbnail.clone())
+            .or_else(|| {
+                interactive::document(base).and_then(|document| document.jpeg_thumbnail.clone())
+            })
     };
     bytes.filter(|bytes| !bytes.is_empty())
 }
@@ -15224,18 +15306,13 @@ fn classify_base(base: &wa::Message) -> Option<Content> {
         });
     }
     if let Some(document) = base.document_message.as_option() {
-        let file_name = non_empty(&document.file_name)
-            .or_else(|| non_empty(&document.title))
-            .map_or_else(
-                || "Document".to_owned(),
-                |name| crate::safety::plain_file_name(&name),
-            );
+        let caption = non_empty(&document.caption);
+        let document = document_attachment(document);
         return Some(Content::Document {
-            media: media(document.mimetype.as_ref(), document.file_length, None, None),
-            file_name,
-            caption: non_empty(&document.caption),
-            // Archives and other files without pages arrive with a count of 0.
-            pages: document.page_count.filter(|&pages| pages > 0),
+            media: document.media,
+            file_name: document.file_name,
+            caption,
+            pages: document.pages,
         });
     }
     if let Some(sticker) = sticker_of(base) {
@@ -15315,7 +15392,7 @@ fn classify_base(base: &wa::Message) -> Option<Content> {
         });
     }
     if let Some(reply) = base.rich_response_message.as_option() {
-        return Some(bot_replies::content(reply));
+        return Some(bot_replies::content(base, reply));
     }
     let unsupported = |what: &str| {
         Some(Content::Unsupported {
@@ -15337,6 +15414,9 @@ fn classify_base(base: &wa::Message) -> Option<Content> {
     }
     if let Some(pack) = base.sticker_pack_message.as_option() {
         return Some(stickers::sticker_pack_content(pack));
+    }
+    if base.request_location_message.is_set() {
+        return Some(interactive::location_request());
     }
     if let Some(content) = interactive::classify(base) {
         return Some(content);
@@ -15821,6 +15901,17 @@ fn whatsapp_audio_mime(mime: &str) -> Option<&'static str> {
     }
 }
 
+/// Whether an attached file goes as an audio message, which carries no
+/// caption.
+pub(crate) fn sends_as_audio(path: &Path) -> bool {
+    whatsapp_audio_mime(
+        mime_guess2::from_path(path)
+            .first_or_octet_stream()
+            .as_ref(),
+    )
+    .is_some()
+}
+
 /// Whether an attached video goes as a video message. Phones play only MP4
 /// inline, and WhatsApp drops a video message in another container (a
 /// QuickTime `.mov`, WebM, MKV, AVI) without telling either side, so the
@@ -16062,6 +16153,41 @@ async fn prepare_sticker(client: &Client, bytes: Vec<u8>) -> Result<Prepared, St
         mime: "image/webp".to_owned(),
         file_name: None,
     })
+}
+
+/// Uploads the OGG/Opus sound of a sticker made here and describes it as
+/// WhatsApp describes an audio sticker's.
+async fn upload_sticker_sound(
+    client: &Client,
+    bytes: Vec<u8>,
+) -> Result<wa::message::AudioMessage, String> {
+    let (bytes, options) = tokio::task::spawn_blocking(move || {
+        sticker_sound_options(&bytes).map(|options| (bytes, options))
+    })
+    .await
+    .map_err(|error| error.to_string())??;
+    let upload = client
+        .upload(bytes, MediaType::Audio, UploadOptions::default())
+        .await
+        .map_err(|error| error.to_string())?;
+    audio_message(upload, options)
+        .audio_message
+        .take()
+        .ok_or_else(|| "Could not encode the sticker".to_owned())
+}
+
+/// The length and waveform of a sticker's sound. Not push-to-talk: it is no
+/// voice message.
+fn sticker_sound_options(bytes: &[u8]) -> Result<AudioOptions, String> {
+    let samples = crate::voice::decode(bytes)?;
+    let seconds = (samples.len() as f64 / f64::from(crate::voice::RATE))
+        .round()
+        .max(1.0) as u32;
+    Ok(AudioOptions::default()
+        .with_mimetype("audio/ogg; codecs=opus".to_owned())
+        .with_duration_seconds(seconds)
+        .with_ptt(false)
+        .with_waveform(crate::voice::waveform(&samples)))
 }
 
 /// Turns a prepared sticker into an audio sticker carrying `audio`, the way
@@ -16513,12 +16639,24 @@ pub(super) async fn file_outbound(
 fn parse_history(compressed: &[u8]) -> Result<ParsedHistory, String> {
     let mut stream = HistorySyncStream::new(compressed, MAX_DECOMPRESSED);
     let mut chats = Vec::new();
+    let mut identities = Vec::new();
     loop {
         let conversation = match stream.next_conversation() {
             Ok(Some(conversation)) => conversation,
             Ok(None) => break,
             Err(error) => return Err(error.to_string()),
         };
+        if let Some(username) = conversation
+            .username
+            .as_deref()
+            .and_then(crate::usernames::clean)
+        {
+            let news = crate::usernames::News {
+                username: Some(Some(username)),
+                number: None,
+            };
+            identities.push((conversation.id.clone(), news));
+        }
         chats.push(parse_conversation(conversation));
     }
     let remainder = stream.remainder().map_err(|error| error.to_string())?;
@@ -16532,10 +16670,12 @@ fn parse_history(compressed: &[u8]) -> Result<ParsedHistory, String> {
         .iter()
         .filter_map(|entry| Some((entry.lid_jid.clone()?, entry.pn_jid.clone()?)))
         .collect();
+    identities.extend(usernames::account_news(&remainder.accounts));
     Ok(ParsedHistory {
         chats,
         push_names,
         lids,
+        identities,
         stickers: remainder.recent_stickers,
     })
 }
@@ -19140,6 +19280,7 @@ mod tests {
                     })],
                     push_names: Vec::new(),
                     lids: Vec::new(),
+                    identities: Vec::new(),
                     stickers: Vec::new(),
                 },
                 true,
@@ -20521,6 +20662,10 @@ mod tests {
             include_str!("../archive/encryption.rs"),
             include_str!("sticker_import.rs"),
             include_str!("sticker_maker.rs"),
+            include_str!("sticker_clip.rs")
+                .split("#[cfg(test)]")
+                .next()
+                .unwrap(),
             include_str!("picture_edit.rs"),
             include_str!("sticker_store.rs"),
         ] {
@@ -23404,6 +23549,7 @@ mod receipt_tests {
             me_name: None,
             me_about: None,
             lid_to_pn: HashMap::new(),
+            identities: HashMap::new(),
             contacts: HashMap::new(),
             status: LinkStatus::Connected,
             pairing_phone: None,
@@ -23890,6 +24036,7 @@ mod receipt_tests {
                 chats: vec![parsed],
                 push_names: Vec::new(),
                 lids: Vec::new(),
+                identities: Vec::new(),
                 stickers: Vec::new(),
             },
             true,
@@ -23940,6 +24087,7 @@ mod receipt_tests {
                 chats: vec![parsed],
                 push_names: Vec::new(),
                 lids: Vec::new(),
+                identities: Vec::new(),
                 stickers: Vec::new(),
             },
             true,
@@ -24301,6 +24449,7 @@ mod receipt_tests {
                 chats: vec![parsed],
                 push_names: Vec::new(),
                 lids: Vec::new(),
+                identities: Vec::new(),
                 stickers: Vec::new(),
             },
             true,
@@ -24335,6 +24484,7 @@ mod receipt_tests {
                 })],
                 push_names: Vec::new(),
                 lids: Vec::new(),
+                identities: Vec::new(),
                 stickers: Vec::new(),
             },
             false,
@@ -25368,6 +25518,7 @@ mod receipt_tests {
                 chats: vec![history],
                 push_names: Vec::new(),
                 lids: Vec::new(),
+                identities: Vec::new(),
                 stickers: Vec::new(),
             },
             false,
@@ -25932,6 +26083,7 @@ mod receipt_tests {
                 ],
                 push_names: Vec::new(),
                 lids: Vec::new(),
+                identities: Vec::new(),
                 stickers: Vec::new(),
             },
             true,
@@ -26000,6 +26152,7 @@ mod receipt_tests {
                 chats,
                 push_names: Vec::new(),
                 lids: Vec::new(),
+                identities: Vec::new(),
                 stickers: Vec::new(),
             },
             true,
@@ -26203,6 +26356,7 @@ mod receipt_tests {
                 chats: vec![history],
                 push_names: Vec::new(),
                 lids: Vec::new(),
+                identities: Vec::new(),
                 stickers: Vec::new(),
             },
             false,
@@ -26269,6 +26423,7 @@ mod receipt_tests {
             })],
             push_names: Vec::new(),
             lids: Vec::new(),
+            identities: Vec::new(),
             stickers: Vec::new(),
         }
     }
@@ -26331,6 +26486,7 @@ mod receipt_tests {
             })],
             push_names: Vec::new(),
             lids: Vec::new(),
+            identities: Vec::new(),
             stickers: Vec::new(),
         };
         worker.apply_history(replay, true);
@@ -27727,8 +27883,10 @@ mod receipt_tests {
                     documents,
                     view_once: true,
                     quality: Default::default(),
-                    caption: caption.clone(),
-                    mentions: vec![],
+                    captions: vec![Caption {
+                        text: caption.clone(),
+                        mentions: vec![],
+                    }],
                     quoting: None,
                 })
                 .await;
@@ -27741,7 +27899,7 @@ mod receipt_tests {
                 documents,
                 view_once: true,
                 quality: Default::default(),
-                caption,
+                captions: vec![caption],
             };
             assert!(matches!(refused.as_slice(),
                 [Event::SendRefused { unsent, reason: actual, .. }]
@@ -27804,8 +27962,10 @@ mod receipt_tests {
                     documents: false,
                     view_once: false,
                     quality: Default::default(),
-                    caption: Some("Caption fixture".into()),
-                    mentions: Vec::new(),
+                    captions: vec![Caption {
+                        text: Some("Caption fixture".into()),
+                        mentions: Vec::new(),
+                    }],
                     quoting: quoting.clone(),
                 },
                 Unsent::Files {
@@ -27813,7 +27973,7 @@ mod receipt_tests {
                     documents: false,
                     view_once: false,
                     quality: Default::default(),
-                    caption: Some("Caption fixture".into()),
+                    captions: vec![Some("Caption fixture".into())],
                 },
             ),
             (
@@ -27823,8 +27983,7 @@ mod receipt_tests {
                     documents: true,
                     view_once: false,
                     quality: Default::default(),
-                    caption: None,
-                    mentions: Vec::new(),
+                    captions: Vec::new(),
                     quoting: quoting.clone(),
                 },
                 Unsent::Files {
@@ -27832,7 +27991,7 @@ mod receipt_tests {
                     documents: true,
                     view_once: false,
                     quality: Default::default(),
-                    caption: None,
+                    captions: Vec::new(),
                 },
             ),
             (
@@ -27866,9 +28025,15 @@ mod receipt_tests {
             ),
             (
                 Command::StickerMade {
-                    result: Ok("/fixture/made-sticker.webp".into()),
-                    chat: Some(PEER.into()),
-                    quoting: quoting.clone(),
+                    result: Ok(crate::sticker_draft::Made {
+                        path: "/fixture/made-sticker.webp".into(),
+                        files: Arc::new(tempfile::tempdir().unwrap()),
+                    }),
+                    then: crate::backend::StickerUse::Send {
+                        chat: PEER.into(),
+                        quoting: quoting.clone(),
+                    },
+                    token: Default::default(),
                 },
                 Unsent::Sticker,
             ),
@@ -28335,6 +28500,7 @@ mod receipt_tests {
                 chats: vec![parsed],
                 push_names: Vec::new(),
                 lids: Vec::new(),
+                identities: Vec::new(),
                 stickers: Vec::new(),
             },
             true,
@@ -29705,6 +29871,7 @@ mod chat_removal_tests {
             }],
             push_names: Vec::new(),
             lids: Vec::new(),
+            identities: Vec::new(),
             stickers: Vec::new(),
         }
     }
@@ -31565,7 +31732,7 @@ mod bot_stream_tests {
     }
 
     #[test]
-    fn backfill_bot_replies_upgrades_unedited_rows_and_skips_edited_ones() {
+    fn backfill_bot_replies_recovers_placeholders_and_says_which_may_be_older() {
         let (mut worker, _events, _inbox, _wa) = worker();
         worker.ensure_chat(BOT, Some("Muse"));
 
@@ -31618,13 +31785,166 @@ mod bot_stream_tests {
             .unwrap();
         assert_eq!(upgraded.content, Content::text("Recovered answer"));
 
-        let skipped = worker.archive.message(BOT, "BOT-EDITED").unwrap().unwrap();
+        let recovered = worker.archive.message(BOT, "BOT-EDITED").unwrap().unwrap();
+        assert!(recovered.edited);
         assert_eq!(
-            skipped.content,
-            Content::Unsupported {
-                what: "Meta AI reply".into()
-            }
+            reply_blocks(&recovered),
+            [
+                crate::model::ReplyBlock::Outdated,
+                crate::model::ReplyBlock::Text {
+                    text: "Stale original before edit".into(),
+                },
+            ]
         );
+    }
+
+    fn reply_blocks(message: &Message) -> Vec<crate::model::ReplyBlock> {
+        match &message.content {
+            Content::Interactive {
+                card: Some(card), ..
+            } => card.reply.clone(),
+            other => panic!("not a reply with parts: {other:?}"),
+        }
+    }
+
+    /// An archive from a build before edits kept their payload: a readable
+    /// edited row is never replaced by the older version its message holds.
+    #[test]
+    fn backfill_bot_replies_never_undoes_a_readable_edit() {
+        let (mut worker, _events, _inbox, _wa) = worker();
+        worker.archive.ensure_chat(BOT, "Muse").unwrap();
+        worker.ingest(
+            &Arc::new(unified_bot_message("First")),
+            &bot_info_stanza("answer", 100, None, None),
+        );
+        worker
+            .archive
+            .set_edited_content(BOT, "answer", &Content::text("Second"), &[])
+            .unwrap();
+        worker.backfill_bot_replies();
+        let stored = worker.archive.message(BOT, "answer").unwrap().unwrap();
+        assert_eq!(stored.content, Content::text("Second"));
+        assert!(stored.edited);
+    }
+
+    fn rich_edit(target: &str, edited: wa::Message) -> Arc<wa::Message> {
+        let mut message = (*edit_protocol_message(Some(target), "")).clone();
+        message
+            .protocol_message
+            .as_option_mut()
+            .unwrap()
+            .edited_message = MessageField::some(edited);
+        Arc::new(message)
+    }
+
+    #[test]
+    fn an_edited_reply_changes_in_place_and_keeps_its_new_payload_until_deleted() {
+        let (mut worker, _events, _inbox, _wa) = worker();
+        worker.archive.ensure_chat(BOT, "Muse").unwrap();
+        worker.ingest(
+            &Arc::new(unified_bot_message("First")),
+            &bot_info_stanza("answer", 100, None, None),
+        );
+        let original = worker.archive.raw(BOT, "answer").unwrap().unwrap();
+        worker.ingest(
+            &rich_edit("answer", unified_bot_message("| A |\n|---|\n| 1 |")),
+            &bot_info_stanza("edit-1", 200, None, None),
+        );
+        let rows = worker.archive.messages(BOT, None, 10).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!((rows[0].id.as_str(), rows[0].edited), ("answer", true));
+        assert_eq!(rows[0].timestamp, 100);
+        let edited = rows[0].content.clone();
+        assert!(matches!(
+            reply_blocks(&rows[0])[..],
+            [crate::model::ReplyBlock::Table { .. }]
+        ));
+        // The original stays as it came, and the edit is what is read again.
+        assert_eq!(
+            worker.archive.raw(BOT, "answer").unwrap().unwrap(),
+            original
+        );
+        worker
+            .archive
+            .set_content(
+                BOT,
+                "answer",
+                &Content::Unsupported {
+                    what: "Meta AI reply".into(),
+                },
+                true,
+            )
+            .unwrap();
+        worker.backfill_bot_replies();
+        let stored = worker.archive.message(BOT, "answer").unwrap().unwrap();
+        assert_eq!(stored.content, edited);
+        assert!(stored.edited);
+        // Plain text edits leave no payload of an earlier edit behind.
+        worker.ingest(
+            &edit_protocol_message(Some("answer"), "Third"),
+            &bot_info_stanza("edit-2", 300, None, None),
+        );
+        assert_eq!(
+            worker.archive.current_raw(BOT, "answer").unwrap().unwrap(),
+            original
+        );
+        // A deletion takes every copy of the payload with it.
+        worker.ingest(
+            &rich_edit("answer", unified_bot_message("Fourth")),
+            &bot_info_stanza("edit-3", 400, None, None),
+        );
+        worker.ingest(
+            &revoke_protocol_message("answer"),
+            &bot_info_stanza("revoke-1", 500, None, None),
+        );
+        let stored = worker.archive.message(BOT, "answer").unwrap().unwrap();
+        assert_eq!(stored.content, Content::Revoked);
+        assert_eq!(worker.archive.current_raw(BOT, "answer").unwrap(), None);
+    }
+
+    #[test]
+    fn phone_history_fills_an_edited_reply_nothing_here_could_read() {
+        let (mut worker, _events, _inbox, _wa) = worker();
+        worker.archive.ensure_chat(BOT, "Muse").unwrap();
+        worker.ingest(
+            &Arc::new(unified_bot_message("")),
+            &bot_info_stanza("answer", 100, None, None),
+        );
+        worker
+            .archive
+            .set_edited_content(
+                BOT,
+                "answer",
+                &Content::Unsupported {
+                    what: "Meta AI reply".into(),
+                },
+                &[],
+            )
+            .unwrap();
+        phone_history(&mut worker, "answer", "The final answer");
+        let stored = worker.archive.message(BOT, "answer").unwrap().unwrap();
+        assert_eq!(stored.content, Content::text("The final answer"));
+        assert!(stored.edited);
+    }
+
+    #[test]
+    fn diagnosing_a_message_answers_with_its_kind_alone() {
+        let (mut worker, events, _inbox, _wa) = worker();
+        worker.archive.ensure_chat(BOT, "Muse").unwrap();
+        worker.ingest(
+            &Arc::new(unified_bot_message("")),
+            &bot_info_stanza("answer", 100, None, None),
+        );
+        while events.try_recv().is_ok() {}
+        worker.diagnose(BOT, "answer");
+        let Ok(Event::Diagnostics(report)) = events.try_recv() else {
+            panic!("no report");
+        };
+        assert!(report.contains("type: Meta AI reply"), "{report}");
+        assert!(report.contains("GenAIMarkdownTextUXPrimitive"), "{report}");
+        for private in ["Muse", "1807", "answer", "@"] {
+            assert!(!report.contains(private), "{private}: {report}");
+        }
     }
 
     #[test]
@@ -31973,6 +32293,7 @@ mod bot_stream_tests {
                 chats: vec![parsed],
                 push_names: Vec::new(),
                 lids: Vec::new(),
+                identities: Vec::new(),
                 stickers: Vec::new(),
             },
             true,

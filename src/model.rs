@@ -1079,6 +1079,9 @@ pub struct InteractiveCard {
     pub body: String,
     pub buttons: Vec<InteractiveButton>,
     pub image: Option<Media>,
+    /// The message's own document; carousel cards remain image-only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub document: Option<InteractiveDocument>,
     /// Unrenderable attachments, forms, or missing message text.
     pub needs_phone: bool,
     /// Independent carousel cards, in wire order. No protocol ids or keys.
@@ -1086,6 +1089,71 @@ pub struct InteractiveCard {
     pub carousel: Vec<InteractiveCard>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thumbnail: Option<Vec<u8>>,
+    /// An assistant's reply, part by part. Its downloadable pictures are the
+    /// `carousel`, which is not drawn as one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reply: Vec<ReplyBlock>,
+}
+
+impl InteractiveCard {
+    /// Whether this is an assistant's reply rather than a business message.
+    pub fn is_reply(&self) -> bool {
+        !self.reply.is_empty()
+    }
+
+    /// Whether its cards draw side by side.
+    pub fn is_carousel(&self) -> bool {
+        !self.carousel.is_empty() && !self.is_reply()
+    }
+}
+
+/// One part of an assistant's reply, in the order it was sent.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "block", rename_all = "snake_case")]
+pub enum ReplyBlock {
+    /// Text in WhatsApp's markup, code included.
+    Text { text: String },
+    Table {
+        title: Option<String>,
+        /// Whether the first row is a heading.
+        header: bool,
+        rows: Vec<Vec<String>>,
+    },
+    /// A picture: one WhatsApp stores, by its place in the card's `carousel`,
+    /// or one that is only an address on the web, or neither.
+    Image {
+        caption: Option<String>,
+        url: Option<String>,
+        card: Option<usize>,
+    },
+    /// A file, which replies only ever give an address for.
+    File { name: String, url: Option<String> },
+    Links {
+        /// The reply's numbered sources, rather than links within it.
+        sources: bool,
+        links: Vec<ReplyLink>,
+    },
+    /// Suggested questions. Picking one only writes it in the message box.
+    Options { options: Vec<String> },
+    /// A part with nothing in it to show here.
+    Unavailable,
+    /// The reply was edited, and this may be an earlier version of it.
+    Outdated,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ReplyLink {
+    pub title: String,
+    /// Always an HTTP(S) address.
+    pub url: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct InteractiveDocument {
+    pub media: Media,
+    pub file_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pages: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1105,6 +1173,30 @@ pub enum InteractiveAction {
     Reply,
     Copy(String),
     Select(Vec<InteractiveOption>),
+    /// Asks for our location. The click only opens the dialog that sends one.
+    ShareLocation,
+}
+
+impl InteractiveCard {
+    /// Whether the message asks for our location in no words of its own.
+    pub fn asks_location(&self) -> bool {
+        self.body.is_empty()
+            && matches!(
+                self.buttons.first().map(|button| &button.action),
+                Some(InteractiveAction::ShareLocation)
+            )
+    }
+}
+
+impl InteractiveButton {
+    /// The button as drawn: what sharing a location does is said in our own
+    /// words, never the sender's.
+    pub fn shown(&self, locale: crate::i18n::Locale) -> std::borrow::Cow<'_, str> {
+        match self.action {
+            InteractiveAction::ShareLocation => crate::i18n::gettext(locale, "Send location"),
+            _ => std::borrow::Cow::Borrowed(&self.label),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1403,7 +1495,10 @@ impl Content {
     /// a preview is built from the same set.
     fn searchable_fields(&self) -> Vec<&str> {
         match self {
-            Self::Text { text, .. } | Self::Interactive { text, .. } => vec![text],
+            Self::Text { text, .. } => vec![text],
+            Self::Interactive { text, .. } => std::iter::once(text.as_str())
+                .chain(self.document_name())
+                .collect(),
             Self::Image { caption, .. } | Self::Video { caption, .. } => {
                 caption.as_deref().into_iter().collect()
             }
@@ -1419,6 +1514,20 @@ impl Content {
             Self::Contact { display_name, .. } => vec![display_name],
             Self::Location { name, .. } => name.as_deref().into_iter().collect(),
             _ => Vec::new(),
+        }
+    }
+
+    /// The sender's name for a standalone or interactive document.
+    pub fn document_name(&self) -> Option<&str> {
+        match self {
+            Self::Document { file_name, .. } => Some(file_name),
+            Self::Interactive {
+                card: Some(card), ..
+            } => card
+                .document
+                .as_ref()
+                .map(|document| document.file_name.as_str()),
+            _ => None,
         }
     }
 
@@ -1481,7 +1590,14 @@ impl Content {
     /// Whether [`Self::summary`] starts with a content label such as "Photo"
     /// rather than the message's own text.
     pub fn labelled(&self) -> bool {
-        !matches!(self, Self::Text { .. } | Self::Interactive { .. })
+        match self {
+            Self::Text { .. } => false,
+            Self::Interactive { card, .. } => card.as_ref().is_some_and(|card| {
+                card.asks_location()
+                    || card.document.is_some() && card.body.is_empty() && card.buttons.is_empty()
+            }),
+            _ => true,
+        }
     }
 
     /// [`Self::summary`] with its content label in `locale`.
@@ -1621,7 +1737,10 @@ impl Content {
             | Self::Sticker { media, .. } => Some(media),
             Self::Interactive {
                 card: Some(card), ..
-            } => card.image.as_ref(),
+            } => card
+                .image
+                .as_ref()
+                .or_else(|| card.document.as_ref().map(|document| &document.media)),
             _ => None,
         }
     }
@@ -1812,7 +1931,10 @@ impl Content {
             | Self::Sticker { media, .. } => Some(media),
             Self::Interactive {
                 card: Some(card), ..
-            } => card.image.as_mut(),
+            } => card
+                .image
+                .as_mut()
+                .or_else(|| card.document.as_mut().map(|document| &mut document.media)),
             _ => None,
         }
     }
@@ -1853,7 +1975,7 @@ fn video_label(gif: bool, note: bool) -> &'static str {
 /// The labels a summary of content other than text starts with. Summaries
 /// are made in English where the archive and the worker build them, and
 /// [`localized_summary`] translates the label when one is shown.
-const SUMMARY_LABELS: [&str; 26] = [
+const SUMMARY_LABELS: [&str; 27] = [
     "Photo",
     "Video",
     "GIF",
@@ -1866,6 +1988,7 @@ const SUMMARY_LABELS: [&str; 26] = [
     "Location",
     "Live location",
     "Live location ended",
+    "Location request",
     "Contact",
     "Poll",
     "This message was deleted",
@@ -1901,6 +2024,7 @@ fn summary_label(
         "Location" => gettext(locale, "Location"),
         "Live location" => gettext(locale, "Live location"),
         "Live location ended" => gettext(locale, "Live location ended"),
+        "Location request" => gettext(locale, "Location request"),
         "Contact" => gettext(locale, "Contact"),
         "Poll" => gettext(locale, "Poll"),
         "This message was deleted" => gettext(locale, "This message was deleted"),
@@ -1943,6 +2067,7 @@ pub fn unsupported_kind(locale: crate::i18n::Locale, what: &str) -> std::borrow:
             "Waiting for this message. Open WhatsApp on your phone",
         ),
         "edited message" => crate::i18n::gettext(locale, "edited message"),
+        "Meta AI reply" => crate::i18n::gettext(locale, "Meta AI reply"),
         other => std::borrow::Cow::Borrowed(other),
     }
 }
@@ -2620,21 +2745,6 @@ pub struct PictureOrigin {
     pub turns: u8,
 }
 
-/// A picture on its way to becoming a sticker.
-#[derive(Clone, Debug, PartialEq)]
-pub struct StickerDraft {
-    pub source: PathBuf,
-    pub width: u32,
-    pub height: u32,
-    /// The picture has see-through pixels.
-    pub transparent: bool,
-    pub crop: StickerCrop,
-    /// Keep see-through pixels instead of filling them with white.
-    pub keep_transparent: bool,
-    /// Emojis typed for search, WhatsApp's suggestions, or both.
-    pub emojis: String,
-}
-
 /// Sticker pack stored as a folder of WebP files, imported or made here.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StickerPack {
@@ -2741,6 +2851,8 @@ pub enum Dialog {
     UnlockLockedChats,
     ConfirmLockChat(ChatId),
     BlockedContacts,
+    /// Asks before reporting a stranger to WhatsApp.
+    ConfirmReport(ChatId),
     ConfirmBlock {
         chat: ChatId,
         blocked: bool,
@@ -3121,6 +3233,12 @@ pub enum Action {
         /// Quoted message, in this chat or, for a private reply, in its group.
         quoting: Option<ReplyTarget>,
     },
+    /// Opens the location dialog as the answer to a message that asked for
+    /// ours. Nothing is sent before Send is pressed there.
+    ShareRequestedLocation {
+        chat: ChatId,
+        message: String,
+    },
     ReplyInteractive {
         chat: ChatId,
         message: String,
@@ -3177,6 +3295,11 @@ pub enum Action {
         chat: ChatId,
         message: String,
         path: PathBuf,
+    },
+    /// Copies what a bug report needs about a message ZapFast cannot show.
+    CopyDiagnostics {
+        chat: ChatId,
+        message: String,
     },
     /// Downloads a motion photo's clip.
     DownloadMotion {
@@ -3278,6 +3401,16 @@ pub enum Action {
         chat: ChatId,
         message: String,
         path: PathBuf,
+    },
+    /// Copies a document to the Desktop, downloading it first when needed.
+    SaveToDesktop {
+        chat: ChatId,
+        message: String,
+    },
+    /// Shows a document's copy on the Desktop in its folder.
+    ShowDesktopCopy {
+        chat: ChatId,
+        message: String,
     },
     /// Saves a copy of a downloaded attachment where the person chooses.
     ExportChat {
@@ -3439,8 +3572,22 @@ pub enum Action {
     AddStickerPack,
     /// Sends a pack to the open chat as a WhatsApp sticker pack.
     ShareStickerPack(PathBuf),
-    /// Chooses a picture for the sticker maker.
+    /// Chooses a picture or video for the sticker maker.
     PickStickerPicture,
+    /// Chooses a sound file for the drafted sticker.
+    PickStickerSound,
+    /// Records the drafted sticker's sound with the microphone.
+    RecordStickerSound,
+    /// Stops recording and keeps what was recorded.
+    StopStickerSound,
+    /// Plays or stops the drafted sticker's sound as it will be sent.
+    PlayStickerSound,
+    /// Draws the video frame the chosen part starts with.
+    ShowStickerFrame,
+    /// Makes the drafted sticker to look at it before sending.
+    RenderSticker,
+    /// Stops what the sticker maker is waiting for.
+    CancelStickerJob,
     /// Makes the drafted sticker, then sends it to the open chat or adds it
     /// to favorites.
     MakeSticker {
@@ -3468,6 +3615,16 @@ pub enum Action {
     /// Checks a number, optionally saves it, and opens its chat.
     /// `to_phone` is the dialog's "Save to phone" choice; `None` uses the
     /// last one.
+    /// Keeps the scam warning over a conversation away.
+    DismissScamWarning(ChatId),
+    /// Reports a stranger to WhatsApp; only the confirmation pushes it.
+    ReportSender(ChatId),
+    /// Looks up who has a username, to open their chat. The key goes along
+    /// once WhatsApp asked for one.
+    FindUsername {
+        username: String,
+        key: Option<crate::usernames::Key>,
+    },
     NewContact {
         phone: String,
         first: String,
@@ -3825,6 +3982,8 @@ pub enum Action {
     SetPendingViewOnce(bool),
     /// Opens the cropper on a staged picture.
     EditPicture(crate::app::AttachmentId),
+    /// Moves the caption field to another staged attachment.
+    SelectAttachment(crate::app::AttachmentId),
     /// Keeps the crop and the turn, replacing the staged picture.
     ApplyPictureEdit,
     /// Closes the cropper, leaving the staged picture as it was.

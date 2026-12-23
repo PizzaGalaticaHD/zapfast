@@ -14,16 +14,31 @@ use crate::model::{
     StatusUpdate, StickerPack, StorageStats,
 };
 use crate::paths::AccountDirs;
+use crate::sticker_draft::{Made, Opened, Recipe, Samples, Scratch, Token};
 
 pub(crate) mod picture_edit;
 
 // Re-exported so the picker can detect pasted Signal pack links.
 mod read_sync;
+pub(crate) mod sticker_clip;
 pub(crate) mod sticker_import;
 mod sticker_maker;
 pub(crate) mod sticker_store;
 mod worker;
+pub(crate) use worker::sends_as_audio;
 pub use worker::{PINNED_CHATS, PLUS_PINNED_CHATS, host_owned_presence};
+
+/// What a sticker made here is for.
+#[derive(Clone, Debug, PartialEq)]
+pub enum StickerUse {
+    /// To look at in the maker.
+    Preview,
+    Favorite,
+    Send {
+        chat: ChatId,
+        quoting: Option<crate::model::ReplyTarget>,
+    },
+}
 
 /// Result of a deletion request, without protocol errors crossing the bridge.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -353,6 +368,12 @@ pub enum Command {
         chat: ChatId,
         message: String,
     },
+    /// Describes a message ZapFast cannot show, answered with
+    /// [`Event::Diagnostics`].
+    Diagnose {
+        chat: ChatId,
+        message: String,
+    },
     /// Downloads a motion photo's clip.
     DownloadMotion {
         chat: ChatId,
@@ -494,7 +515,7 @@ pub enum Command {
         chat: ChatId,
         documents: bool,
     },
-    /// Sends files with the caption on the first.
+    /// Sends files in order, each with its own caption.
     SendFiles {
         chat: ChatId,
         paths: Vec<PathBuf>,
@@ -505,8 +526,9 @@ pub enum Command {
         view_once: bool,
         /// How its photos go out.
         quality: crate::outgoing_media::PhotoQuality,
-        caption: Option<String>,
-        mentions: Vec<String>,
+        /// Each file's caption, by its place in `paths`; a file past the end
+        /// has none.
+        captions: Vec<Caption>,
         /// The message the first file replies to.
         quoting: Option<crate::model::ReplyTarget>,
     },
@@ -882,6 +904,14 @@ pub enum Command {
         message: String,
         path: PathBuf,
     },
+    /// Copies a downloaded document to the Desktop without replacing anything
+    /// there; `name` is the one "Save as…" would suggest.
+    SaveToDesktop {
+        chat: ChatId,
+        message: String,
+        source: PathBuf,
+        name: String,
+    },
     /// Asks for one folder, then saves every named attachment into it.
     SaveAttachments {
         files: Vec<(std::path::PathBuf, String)>,
@@ -915,28 +945,32 @@ pub enum Command {
         chat: ChatId,
         dir: PathBuf,
     },
-    /// Chooses a picture to make a sticker from.
+    /// Chooses a picture or video to make a sticker from, and reads it.
     PickStickerPicture,
-    /// Internal: the chosen picture, its size, and whether it has see-through
-    /// pixels; or an empty error when the choice was cancelled.
-    StickerPicturePicked {
-        result: Result<(PathBuf, u32, u32, bool), String>,
+    /// Chooses a sound file for the sticker being made, and reads it.
+    PickStickerSound {
+        token: Token,
     },
-    /// Makes a sticker from a picture, then adds it to favorites or, with a
-    /// chat, sends it there.
-    MakeSticker {
+    /// Draws the video frame shown `at` seconds in, for the sticker maker.
+    StickerFrame {
         source: PathBuf,
-        crop: crate::model::StickerCrop,
-        transparent: bool,
-        emojis: Vec<String>,
-        chat: Option<ChatId>,
-        quoting: Option<crate::model::ReplyTarget>,
+        at: f64,
+        files: Scratch,
+        token: Token,
     },
-    /// Internal: a made sticker, and where it goes.
+    /// Makes a sticker, unless `made` already is that one, then does what
+    /// `then` says with it.
+    MakeSticker {
+        recipe: Recipe,
+        made: Option<Made>,
+        then: StickerUse,
+        token: Token,
+    },
+    /// Internal: a made sticker, and what it is for.
     StickerMade {
-        result: Result<PathBuf, String>,
-        chat: Option<ChatId>,
-        quoting: Option<crate::model::ReplyTarget>,
+        result: Result<Made, String>,
+        then: StickerUse,
+        token: Token,
     },
     /// Builds a bounded pasted-picture preview away from the UI thread.
     PreparePicturePreview {
@@ -1228,6 +1262,25 @@ pub enum Command {
     },
     /// Phone numbers a group's metadata named, as (privacy id, number).
     LearnNumbers(Vec<(String, String)>),
+    /// Internal: usernames and disclosed numbers a group's metadata named.
+    LearnIdentities(Vec<(String, crate::usernames::News)>),
+    /// Keeps the scam warning over a conversation away.
+    DismissScamWarning(ChatId),
+    /// Reports a stranger to WhatsApp, after the reader confirmed it.
+    ReportSender(ChatId),
+    /// Asks WhatsApp who has a username, with its key once one was asked for.
+    FindUsername {
+        request: u64,
+        username: String,
+        key: Option<crate::usernames::Key>,
+    },
+    /// Internal username-lookup result; `None` when it failed.
+    UsernameFound {
+        generation: u64,
+        request: u64,
+        username: String,
+        found: Option<Box<whatsapp_rust::UsernameLookup>>,
+    },
     /// Internal send audience. The sender waits for it to be archived.
     GroupRecipients {
         chat: ChatId,
@@ -1365,6 +1418,13 @@ pub enum Command {
 
 #[derive(Debug)]
 pub enum Event {
+    /// A document's copy on the Desktop, or why there is none.
+    SavedToDesktop {
+        chat: ChatId,
+        message: String,
+        source: PathBuf,
+        result: Result<PathBuf, crate::desktop_save::SaveError>,
+    },
     Blocklist {
         state: crate::blocking::Blocklist,
         error: Option<crate::blocking::Failure>,
@@ -1383,6 +1443,9 @@ pub enum Event {
         url: String,
         preview: Option<crate::model::ComposedPreview>,
     },
+    /// The report a click on Copy diagnostics asked for. It names no person,
+    /// chat or content.
+    Diagnostics(String),
     InteractiveReplyState {
         chat: ChatId,
         message: String,
@@ -1534,6 +1597,18 @@ pub enum Event {
         notify: bool,
     },
     Contacts(Vec<Contact>),
+    /// Usernames and hidden numbers learned; each replaces what was known.
+    Identities(Vec<(ChatId, crate::usernames::Identity)>),
+    /// Why a stranger's conversation looks like a scam; empty when it does not.
+    ScamWarning {
+        chat: ChatId,
+        reasons: Vec<crate::scam::Reason>,
+    },
+    /// The answer to `Command::FindUsername`.
+    UsernameLookup {
+        request: u64,
+        answer: crate::usernames::Answer,
+    },
     /// Message search results with their query, newest first.
     SearchHits {
         query: String,
@@ -1579,13 +1654,28 @@ pub enum Event {
         id: String,
         path: Option<PathBuf>,
     },
-    /// A picture chosen for the sticker maker: its file, size, and whether it
-    /// has see-through pixels.
-    StickerPicture {
-        path: PathBuf,
-        width: u32,
-        height: u32,
-        transparent: bool,
+    /// A picture or video was chosen for the sticker maker and is being read.
+    StickerOpening(Token),
+    /// The picture or video for the sticker maker, or why it cannot be used.
+    StickerOpened {
+        token: Token,
+        result: Result<Box<Opened>, String>,
+    },
+    /// The sound file chosen for the sticker being made, by name, or `None`
+    /// when none was.
+    StickerSound {
+        token: Token,
+        result: Result<Option<(String, Samples)>, String>,
+    },
+    /// The video frame asked for by the sticker maker.
+    StickerFrame {
+        token: Token,
+        result: Result<PathBuf, String>,
+    },
+    /// The sticker was made: to look at, or `None` once it was sent or saved.
+    StickerMade {
+        token: Token,
+        result: Result<Option<Made>, String>,
     },
     /// Bounded preview pixels; only the UI uploads the texture.
     PicturePreviewReady {
@@ -1930,6 +2020,13 @@ pub enum Refusal {
     UnsupportedViewOnce,
 }
 
+/// One attachment's caption, in wire form, and the people it mentions.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Caption {
+    pub text: Option<String>,
+    pub mentions: Vec<String>,
+}
+
 /// The content of a refused send.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Unsent {
@@ -1946,7 +2043,8 @@ pub enum Unsent {
         documents: bool,
         view_once: bool,
         quality: crate::outgoing_media::PhotoQuality,
-        caption: Option<String>,
+        /// Each file's caption, by its place in `paths`.
+        captions: Vec<Option<String>>,
     },
     Image {
         width: u32,
