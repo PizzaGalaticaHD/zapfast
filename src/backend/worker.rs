@@ -31305,10 +31305,10 @@ mod extended_poll_tests {
 
 #[cfg(test)]
 mod bot_stream_tests {
-    use whatsapp_rust::waproto::whatsapp::{AIRichResponseMessage, AIRichResponseUnifiedResponse};
     use super::receipt_tests::worker;
     use super::*;
     use whatsapp_rust::types::message::MsgBotInfo;
+    use whatsapp_rust::waproto::whatsapp::{AIRichResponseMessage, AIRichResponseUnifiedResponse};
 
     const BOT: &str = "1807000000000001@bot";
 
