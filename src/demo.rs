@@ -15551,6 +15551,48 @@ mod tests {
         assert!(new_ctx.tex_manager().read().meta(texture.id()).is_some());
     }
 
+    /// Clicking a file under review leaves Enter sending every file at once.
+    #[test]
+    fn enter_sends_the_files_after_one_is_clicked() {
+        use crate::ui::focus::{self, Stop};
+        let mut app = app();
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        apply_flags(&mut app, Some("staged"));
+        for staged in &mut app.pending {
+            staged.item = crate::app::Pending::Document("report.pdf".into());
+        }
+        render(&mut app, &ctx);
+        render(&mut app, &ctx);
+        let tile = focus::control(&ctx, Stop::ReviewFile(1)).expect("the second file");
+        let at = ctx.read_response(tile).expect("drawn").rect.center();
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        for events in [
+            vec![egui::Event::PointerMoved(at)],
+            vec![button(true)],
+            vec![button(false)],
+            Vec::new(),
+            Vec::new(),
+        ] {
+            frame_sized(&mut app, &ctx, 780.0, events);
+        }
+        assert!(!app.pending.is_empty());
+        assert!(ctx.memory(|memory| memory.has_focus(egui::Id::unique("composer-text"))));
+        frame_sized(
+            &mut app,
+            &ctx,
+            780.0,
+            vec![key(egui::Key::Enter, egui::Modifiers::NONE)],
+        );
+        render(&mut app, &ctx);
+        assert!(app.pending.is_empty(), "Enter sent the files");
+    }
+
     /// Tab reaches review controls and Space activates the focused close button.
     #[test]
     fn attachment_review_controls_join_the_keyboard_cycle() {

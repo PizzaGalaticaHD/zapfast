@@ -1711,6 +1711,19 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
             app.prepare_composer_undo(ui.ctx());
             let id = composer_id();
             let has_focus = ui.memory(|memory| memory.has_focus(id));
+            // Clicking a file under review takes the focus from the caption
+            // and gives it to nothing. It comes back, so Enter still sends.
+            if review_send.is_some()
+                && app.dialog.is_none()
+                && app.picker.is_none()
+                && app.reaction_target.is_none()
+                && app.camera.is_none()
+                && !egui::Popup::is_any_open(ui.ctx())
+                && ui.memory(|memory| memory.focused().is_none())
+                && !ui.input(|input| input.pointer.any_down())
+            {
+                app.focus_composer = true;
+            }
             let enter_sends = app.settings.enter_sends;
             let (typed_colon, typed_at) = ui.input(|input| {
                 let typed = |needle: &str| {

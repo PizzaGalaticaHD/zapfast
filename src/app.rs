@@ -4876,6 +4876,9 @@ impl App {
                 documents,
             } => {
                 if live && self.open_chat.as_deref() == Some(chat.as_str()) {
+                    // The system's file dialog has no parent window, so
+                    // closing it may hand the keyboard to another program.
+                    self.wants_focus |= !paths.is_empty();
                     if documents {
                         self.stage_documents(paths);
                     } else {
@@ -13379,6 +13382,12 @@ impl App {
         if !dropped.is_empty() && !already_staged {
             ctx.data_mut(|data| data.insert_temp(drop_id, frame));
             self.stage_clipboard(ctx, ClipboardPaste::Files(dropped));
+            // A drop leaves the keyboard with the program the files came
+            // from: Enter there opens the files still selected in the file
+            // manager instead of sending them.
+            if self.open_chat.is_some() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            }
         }
         // A text paste reads the clipboard too, and finding no file or
         // picture there is then nothing to report.
@@ -18817,9 +18826,26 @@ mod tests {
                 }
             },
         );
+        let asks = |commands: &[egui::ViewportCommand]| {
+            commands
+                .iter()
+                .any(|command| matches!(command, egui::ViewportCommand::Focus))
+        };
+        assert!(
+            asks(&output.viewport_output[&egui::ViewportId::ROOT].commands),
+            "the keyboard comes along with the files, so Enter sends them"
+        );
         output.textures_delta.clear();
         assert_eq!(passes, 2);
         assert_eq!(app.pending.len(), 1);
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            app.take_drops_and_pastes(ui.ctx());
+        });
+        assert!(
+            !asks(&output.viewport_output[&egui::ViewportId::ROOT].commands),
+            "only a drop asks for the focus"
+        );
+        output.textures_delta.clear();
     }
 
     #[test]
