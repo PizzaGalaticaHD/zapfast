@@ -538,9 +538,8 @@ msgid "System sound"
 msgstr "Sistema"
 
 #: src/ui/chats.rs:2264
-#, fuzzy
 msgid "No sound"
-msgstr "Som de menção"
+msgstr "Sem som"
 
 #: src/ui/chats.rs:2274
 msgid "Custom"
@@ -3012,15 +3011,15 @@ msgstr "Crie as suas"
 
 #: src/ui/picker.rs:1537
 msgid ""
-"Start a pack, then right-click any sticker to add it. Or turn a picture into "
-"a sticker."
+"Start a pack, then right-click any sticker to add it. Or make a sticker from "
+"a picture or video."
 msgstr ""
 "Crie um pacote e depois clique com o botão direito em qualquer figurinha "
-"para adicioná-la. Ou transforme uma imagem em figurinha."
+"para adicioná-la. Ou crie uma figurinha a partir de uma imagem ou vídeo."
 
 #: src/ui/picker.rs:1549
-msgid "Make a sticker from a picture…"
-msgstr "Criar figurinha a partir de uma imagem…"
+msgid "Make a sticker from a picture or video…"
+msgstr "Criar figurinha a partir de uma imagem ou vídeo…"
 
 #: src/ui/picker.rs:1564
 msgid "Create pack"
@@ -4144,6 +4143,166 @@ msgstr "Quer mudar para vídeo"
 #: src/app/calls.rs
 msgid "ZapFast call"
 msgstr "Chamada do ZapFast"
+
+#: src/ui/sticker_maker.rs
+msgid "This video's own sound could not be read. You can add another one."
+msgstr "Não foi possível ler o som deste vídeo. Você pode adicionar outro."
+
+#: src/ui/sticker_maker.rs
+msgid "Reading the file…"
+msgstr "Lendo o arquivo…"
+
+#: src/ui/sticker_maker.rs
+msgid "Choose another file"
+msgstr "Escolher outro arquivo"
+
+#: src/ui/sticker_maker.rs
+msgid "An animated sticker, and its sound, can last up to 5 seconds."
+msgstr "Uma figurinha animada, com o som dela, pode durar até 5 segundos."
+
+#: src/ui/sticker_maker.rs
+msgid "The sound of a still sticker can last up to 10 seconds."
+msgstr "O som de uma figurinha parada pode durar até 10 segundos."
+
+#: src/ui/sticker_maker.rs
+msgid "Video's sound"
+msgstr "Som do vídeo"
+
+#: src/ui/sticker_maker.rs
+msgid "Recording"
+msgstr "Gravação"
+
+#: src/ui/sticker_maker.rs
+msgid "Choose the sticker's sound"
+msgstr "Escolher o som da figurinha"
+
+#: src/ui/sticker_maker.rs
+msgid "Stop the sound"
+msgstr "Parar o som"
+
+#: src/ui/sticker_maker.rs
+msgid "Play the sound"
+msgstr "Ouvir o som"
+
+#: src/ui/sticker_maker.rs
+msgid "Preview"
+msgstr "Prévia"
+
+#: src/ui/sticker_maker.rs
+msgid "Record"
+msgstr "Gravar"
+
+#: src/ui/sticker_maker.rs
+msgid "Recording: {elapsed} of {limit} s"
+msgstr "Gravando: {elapsed} de {limit} s"
+
+#: src/ui/sticker_maker.rs
+msgid "Use it"
+msgstr "Usar"
+
+#: src/ui/sticker_maker.rs
+msgid "Discard the recording"
+msgstr "Descartar a gravação"
+
+#: src/ui/sticker_maker.rs
+msgid "This video lasts {length} s, over the limit of {limit} s. Choose how to make it fit:"
+msgstr "Este vídeo tem {length} s e passa do limite de {limit} s. Escolha como fazer caber:"
+
+#: src/ui/sticker_maker.rs
+msgid "This sound lasts {length} s, over the limit of {limit} s. Choose how to make it fit:"
+msgstr "Este som tem {length} s e passa do limite de {limit} s. Escolha como fazer caber:"
+
+#: src/ui/sticker_maker.rs
+msgid "Choose a part"
+msgstr "Escolher um trecho"
+
+#: src/ui/sticker_maker.rs
+msgid "Speed up {speed}×"
+msgstr "Acelerar {speed}×"
+
+#: src/ui/sticker_maker.rs
+msgid "It is too long to be sped up."
+msgstr "É longo demais para acelerar."
+
+#: src/ui/sticker_maker.rs
+msgid "From {start} s to {end} s"
+msgstr "De {start} s a {end} s"
+
+#: src/ui/sticker_maker.rs
+msgid "Making the sticker…"
+msgstr "Criando a figurinha…"
+
+#: src/ui/sticker_maker.rs
+msgid "Stop"
+msgstr "Parar"
+
+#: src/app/sticker_making.rs
+msgid "Could not record: {error}"
+msgstr "Não foi possível gravar: {error}"
+
+#: src/app.rs
+msgid "Only the picture is saved, without the sticker's sound"
+msgstr "Só a imagem é salva, sem o som da figurinha"
+
+#: src/backend/worker/sticker_making.rs
+msgid "Pictures and videos"
+msgstr "Imagens e vídeos"
+
+#: src/backend/worker/sticker_making.rs
+msgid "Choose a sound"
+msgstr "Escolher um som"
+
+#: src/backend/worker/sticker_making.rs
+msgid "Sounds and videos"
+msgstr "Sons e vídeos"
+
+#: src/backend/worker/sticker_making.rs
+msgid "Could not make the sticker: {error}"
+msgstr "Não foi possível criar a figurinha: {error}"
+
+#: src/backend/worker.rs
+msgid "This picture is too large. Choose one of up to 64 MB"
+msgstr "Esta imagem é grande demais. Escolha uma de até 64 MB"
+
+#: src/backend/worker.rs
+msgid "This video is too large. Choose one of up to 1 GB"
+msgstr "Este vídeo é grande demais. Escolha um de até 1 GB"
+
+#: src/backend/worker.rs
+msgid "This video is too long. Choose one of up to 5 minutes"
+msgstr "Este vídeo é longo demais. Escolha um de até 5 minutos"
+
+#: src/backend/worker.rs
+msgid "This video's format cannot be read here. Use an MP4 with H.264 video, or install ffmpeg"
+msgstr "O formato deste vídeo não pode ser lido aqui. Use um MP4 com vídeo H.264 ou instale o ffmpeg"
+
+#: src/backend/worker.rs
+msgid "This video could not be read to its end"
+msgstr "Não foi possível ler este vídeo até o fim"
+
+#: src/backend/worker.rs
+msgid "This video has too much detail for a sticker. Choose another part of it"
+msgstr "Este vídeo tem detalhes demais para uma figurinha. Escolha outro trecho"
+
+#: src/backend/worker.rs
+msgid "This sound is too long. Choose one of up to 5 minutes"
+msgstr "Este som é longo demais. Escolha um de até 5 minutos"
+
+#: src/backend/worker.rs
+msgid "This sound could not be read. Use an MP3, M4A, WAV, OGG, or MP4 file"
+msgstr "Não foi possível ler este som. Use um arquivo MP3, M4A, WAV, OGG ou MP4"
+
+#: src/backend/worker.rs
+msgid "This file has no sound"
+msgstr "Este arquivo não tem som"
+
+#: src/backend/worker.rs
+msgid "This picture could not be read"
+msgstr "Não foi possível ler esta imagem"
+
+#: src/backend/worker/stickers.rs
+msgid "A shared pack carries only pictures: its stickers go without their sounds"
+msgstr "Um pacote compartilhado leva só as imagens: as figurinhas vão sem os sons"
 
 #~ msgid "Back to the chats"
 #~ msgstr "Voltar para as conversas"
