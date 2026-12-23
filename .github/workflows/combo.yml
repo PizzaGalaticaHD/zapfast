@@ -83,6 +83,7 @@ jobs:
   # A build to try by hand, with the demo so a call can be tried without an
   # account. A workflow artifact only, never a release.
   windows-exe:
+    if: github.ref == 'refs/heads/combo/melhorias'
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
