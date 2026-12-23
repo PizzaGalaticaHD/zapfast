@@ -24,6 +24,9 @@ On Linux:
 | The run before's log | `~/.local/state/zapfast/zapfast.previous.log` | Kept for one more start |
 | Crash log | `~/.local/state/zapfast/panic.log` | Safe to delete |
 
+The archive also holds what exists only here, such as drafts and [reminders to
+send](/using-zapfast/#reminders-to-send).
+
 Back up the archive if you need its history. WhatsApp sends only recent
 history to a new device, although ZapFast can request some older messages from
 the phone. Clearing the media cache makes ZapFast download attachments again.

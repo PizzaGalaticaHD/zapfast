@@ -8,6 +8,9 @@ src/ui/conversation.rs
 src/ui/conversation/reply_blocks.rs
 src/ui/dialogs.rs
 src/ui/locations.rs
+src/reminders.rs
+src/app/reminders.rs
+src/ui/reminders.rs
 src/ui/settings.rs
 src/ui/sticker_maker.rs
 src/ui/updates.rs

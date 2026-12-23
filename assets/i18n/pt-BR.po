@@ -4455,6 +4455,260 @@ msgstr "Chave do nome de usuário"
 msgid "Find"
 msgstr "Buscar"
 
+#: src/reminders.rs
+msgid "In 30 minutes"
+msgstr "Em 30 minutos"
+
+#: src/reminders.rs
+msgid "In 1 hour"
+msgstr "Em 1 hora"
+
+#: src/reminders.rs
+msgid "In 3 hours"
+msgstr "Em 3 horas"
+
+#: src/reminders.rs
+msgid "This evening"
+msgstr "Hoje à noite"
+
+#: src/reminders.rs
+msgid "Tomorrow morning"
+msgstr "Amanhã de manhã"
+
+#: src/reminders.rs
+msgid "Monday morning"
+msgstr "Segunda de manhã"
+
+#: src/reminders.rs
+msgid "Type a time such as 18:30."
+msgstr "Digite um horário, como 18:30."
+
+#: src/reminders.rs
+msgid "Choose a time at least 10 minutes from now."
+msgstr "Escolha um horário daqui a pelo menos 10 minutos."
+
+#: src/reminders.rs
+msgid "Choose a time within the next 14 days."
+msgstr "Escolha um horário nos próximos 14 dias."
+
+#: src/app/reminders.rs
+msgid "Overdue reminder to send: {name}"
+msgstr "Lembrete de envio atrasado: {name}"
+
+#: src/app/reminders.rs
+msgid "Reminder to send: {name}"
+msgstr "Lembrete de envio: {name}"
+
+#: src/app/reminders.rs
+msgid "Reminders to send"
+msgstr "Lembretes de envio"
+
+#: src/app/reminders.rs
+msgid "The reminder could not be saved. Its text is back in the chat."
+msgstr "Não foi possível salvar o lembrete. O texto voltou para a conversa."
+
+#: src/app/reminders.rs
+msgid "The reminder could not be changed."
+msgstr "Não foi possível alterar o lembrete."
+
+#: src/app/reminders.rs
+msgid "You cannot write in this chat."
+msgstr "Você não pode escrever nesta conversa."
+
+#: src/app/reminders.rs
+msgid "Finish or cancel the edit before setting a reminder."
+msgstr "Conclua ou cancele a edição antes de criar um lembrete."
+
+#: src/app/reminders.rs
+msgid "Reminder set: {when}"
+msgstr "Lembrete marcado: {when}"
+
+#: src/app/reminders.rs
+msgid "This reminder is no longer on the list."
+msgstr "Este lembrete não está mais na lista."
+
+#: src/ui/reminders.rs
+msgid "ZapFast never sends it for you: at the time it reminds you, and you press Enter."
+msgstr "O ZapFast nunca envia por você: na hora ele avisa, e você aperta Enter."
+
+#: src/ui/reminders.rs
+msgid "Reminders exist only on this computer, not on your phone or in WhatsApp. ZapFast must be running then, in the window or in the tray. If it is not, the reminder shows as overdue when you come back."
+msgstr "Os lembretes existem só neste computador, não no celular nem no WhatsApp. O ZapFast precisa estar aberto na hora, na janela ou na bandeja. Se não estiver, o lembrete aparece como atrasado quando você voltar."
+
+#: src/ui/reminders.rs
+msgid "No reminders. Write a text in a chat, open the + menu and choose Remind me to send."
+msgstr "Nenhum lembrete. Escreva um texto em uma conversa, abra o menu + e escolha Lembrar de enviar."
+
+#: src/ui/reminders.rs
+msgid "Pending, not sent"
+msgstr "Pendente, não enviado"
+
+#: src/ui/reminders.rs
+msgid "Due now, not sent"
+msgstr "Chegou a hora, não enviado"
+
+#: src/ui/reminders.rs
+msgid "Overdue, not sent"
+msgstr "Atrasado, não enviado"
+
+#: src/ui/reminders.rs
+msgid "The time zone changed since this was set. It is due at the same moment, shown in the time here."
+msgstr "O fuso horário mudou desde que ele foi criado. O momento é o mesmo, mostrado no horário daqui."
+
+#: src/ui/reminders.rs
+msgid "Open the locked chats to see it."
+msgstr "Abra as conversas trancadas para ver."
+
+#: src/ui/reminders.rs
+msgid "Go to the text"
+msgstr "Ir para o texto"
+
+#: src/ui/reminders.rs
+msgid "Write it in the chat"
+msgstr "Escrever na conversa"
+
+#: src/ui/reminders.rs
+msgid "Reschedule"
+msgstr "Reagendar"
+
+#: src/ui/reminders.rs
+msgid "Cancel reminder"
+msgstr "Cancelar lembrete"
+
+#: src/ui/reminders.rs
+msgid "Remind me to send"
+msgstr "Lembrar de enviar"
+
+#: src/ui/reminders.rs
+msgid "Change the reminder"
+msgstr "Alterar o lembrete"
+
+#: src/ui/reminders.rs
+msgid "Save reminder"
+msgstr "Salvar lembrete"
+
+#: src/ui/reminders.rs
+msgid "To: {name}"
+msgstr "Para: {name}"
+
+#: src/ui/reminders.rs
+msgid "Text to send"
+msgstr "Texto a enviar"
+
+#: src/ui/reminders.rs
+msgid "A reminder keeps only text. The attached files stay in the message field."
+msgstr "O lembrete guarda só texto. Os arquivos anexados ficam no campo da conversa."
+
+#: src/ui/reminders.rs
+msgid "A reminder keeps only text. The reply stays in the message field."
+msgstr "O lembrete guarda só texto. A resposta fica no campo da conversa."
+
+#: src/ui/reminders.rs
+msgid "When"
+msgstr "Quando"
+
+#: src/ui/reminders.rs
+msgid "Or a day and a time, up to 14 days ahead"
+msgstr "Ou um dia e um horário, até 14 dias à frente"
+
+#: src/ui/reminders.rs
+msgid "Time"
+msgstr "Horário"
+
+#: src/ui/reminders.rs
+msgid "Reminds you: {when}"
+msgstr "Avisa você: {when}"
+
+#: src/ui/reminders.rs
+msgid "The clocks go forward over that time, so it moves to the time above."
+msgstr "O relógio adianta nesse horário, então ele passa para o horário acima."
+
+#: src/ui/reminders.rs
+msgid "You already have a draft"
+msgstr "Você já tem um rascunho"
+
+#: src/ui/reminders.rs
+msgid "You are editing a message to {name}. Choose what to do with the reminder's text."
+msgstr "Você está editando uma mensagem para {name}. Escolha o que fazer com o texto do lembrete."
+
+#: src/ui/reminders.rs
+msgid "The message field for {name} is not empty. Choose what to do with the reminder's text."
+msgstr "O campo da conversa com {name} não está vazio. Escolha o que fazer com o texto do lembrete."
+
+#: src/ui/reminders.rs
+msgid "Nothing is sent until you press Enter."
+msgstr "Nada é enviado até você apertar Enter."
+
+#: src/ui/reminders.rs
+msgid "Keep my draft"
+msgstr "Manter meu rascunho"
+
+#: src/ui/reminders.rs
+msgid "Add below my draft"
+msgstr "Pôr abaixo do meu rascunho"
+
+#: src/ui/reminders.rs
+msgid "Cancel the edit and use the reminder"
+msgstr "Cancelar a edição e usar o lembrete"
+
+#: src/ui/reminders.rs
+msgid "Replace my draft"
+msgstr "Substituir meu rascunho"
+
+#: src/ui/reminders.rs
+msgid "Reminder text ready. Press Enter to send it."
+msgstr "Texto do lembrete pronto. Aperte Enter para enviar."
+
+#: src/ui/reminders.rs
+msgid "Reminder to send: {when}"
+msgstr "Lembrete de envio: {when}"
+
+#: src/ui/reminders.rs
+msgid "Reminder to send, due: {when}"
+msgstr "Lembrete de envio, na hora: {when}"
+
+#: src/ui/reminders.rs
+msgid "Reminder to send, overdue: {when}"
+msgstr "Lembrete de envio, atrasado: {when}"
+
+#: src/ui/reminders.rs
+msgid "See reminders"
+msgstr "Ver lembretes"
+
+#: src/ui/reminders.rs
+msgid "Write it"
+msgstr "Escrever"
+
+#: src/util.rs
+msgid "Today at {time}"
+msgstr "Hoje às {time}"
+
+#: src/util.rs
+msgid "Tomorrow at {time}"
+msgstr "Amanhã às {time}"
+
+#: src/util.rs
+msgid "Tomorrow"
+msgstr "Amanhã"
+
+#: src/ui/keys.rs
+msgid "Remind me to send this text, or list reminders"
+msgstr "Lembrar de enviar este texto ou listar os lembretes"
+
+#. Translators: the body of a notification that hides who the
+#. reminder is for and what it says.
+#: src/app/reminders.rs
+msgctxt "notification"
+msgid "You have a reminder"
+msgstr "Você tem um lembrete"
+
+#: src/app/reminders.rs
+#, rust-format
+msgid "{} reminder is due"
+msgid_plural "{} reminders are due"
+msgstr[0] "Chegou a hora de {} lembrete"
+msgstr[1] "Chegou a hora de {} lembretes"
+
 #~ msgid "Back to the chats"
 #~ msgstr "Voltar para as conversas"
 

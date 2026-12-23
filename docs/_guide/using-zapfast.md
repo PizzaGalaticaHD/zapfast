@@ -470,6 +470,48 @@ A location shows in a chat as a card with the place name and address when the
 sender's phone sent them (otherwise its coordinates), and a link that opens in
 your browser's map.
 
+## Reminders to send
+
+To write something now and send it later, write it in the message field, open
+the plus menu and choose **Remind me to send**, or press `Ctrl+Shift+R`
+(Command+Shift+R on macOS). Pick one of the quick times, or a day and a time of
+your own, from 10 minutes to 14 days ahead. The dialog shows the time together
+with the time zone it is in. Saving moves the text from the message field to the
+reminder.
+
+**ZapFast never sends it for you.** At that time it shows a notification and
+nothing else: the window does not come up and nothing goes out. Click the
+notification to open the chat, in the right account, with the text in the
+message field, then press Enter. WhatsApp forbids automated sending and bans
+accounts for it, so ZapFast has no scheduled messages and this is not one. If the
+message field already holds a draft, an attachment, a reply or an edit, ZapFast
+asks first: keep your draft, add the text below it, or replace it.
+
+A reminder lives only on this computer, in the encrypted archive of its account.
+Neither your phone nor WhatsApp knows about it. ZapFast has to be running at that
+time, in the window or in the tray. If it was closed or the computer was asleep,
+the reminder shows as overdue when you are back, and is announced once. While the
+display is off, the notification waits for it to come back on.
+
+A line above the message field shows the open chat's next reminder, and the clock
+in the rail on the left opens the list of every account's, with the number due
+(it is there while you have reminders). `Ctrl+Shift+R` with nothing written opens
+the list too. From it you can write the text in its chat, edit, reschedule, or
+cancel. Reminders are never shown among the messages. One leaves the list when
+you send its text or dismiss it, and goes with its chat when you delete the chat
+or unlink the account.
+
+A reminder is for one moment: in another time zone, or after the clocks change,
+it is due at that same moment, shown in the time where you are. It keeps text and
+mentions only, so attached files and the message you were replying to stay in the
+message field.
+
+The notification hides the name and the text where a message's would: with
+notification content off, behind the app lock, and for locked chats, whose
+reminders say only **Locked chat** in the list until their folder is open. An
+account whose notifications are off gets none, and its reminders show as due in
+the app.
+
 ## Interactive messages
 
 Business templates and button messages show their image or document above the
