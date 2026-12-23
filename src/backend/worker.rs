@@ -13774,6 +13774,7 @@ impl Worker {
                 }
             }
         });
+        true
     }
 
     /// The sound of the audio sticker the picker listed this file from, so
