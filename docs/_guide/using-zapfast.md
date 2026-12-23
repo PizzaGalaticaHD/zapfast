@@ -411,8 +411,8 @@ already there: a taken name becomes `name (2).pdf`. The button then reads
 **Show in folder** and selects the copy in your file manager; it offers to save
 again once the copy is moved, renamed or deleted, or after ZapFast restarts.
 Saving never opens the file. Downloads made by automatic download stay in
-ZapFast; only the button writes to the Desktop. Tab reaches the button, and
-Enter or Space presses it. If there is no Desktop folder, or it cannot be
+ZapFast; only the button writes to the Desktop. Tab reaches the buttons on
+screen, and Enter or Space presses one. If there is no Desktop folder, or it cannot be
 written to, ZapFast says so; **Save as…** in the message menu still works.
 
 Incoming attachments up to 64 MiB download when they enter view if automatic

@@ -1,6 +1,7 @@
 //! Deliberate Tab navigation for the main chat view. Message text and chat rows
-//! remain pointer/accessibility targets; phone links join the primary cycle, and
-//! the message list as a whole is one stop.
+//! remain pointer/accessibility targets; phone links and the documents' Save to
+//! Desktop buttons join the primary cycle, and the message list as a whole is
+//! one stop.
 
 use egui::{Context, FocusDirection, Id, Response};
 
@@ -18,6 +19,8 @@ pub enum Stop {
     ReviewEdit,
     ReviewClose,
     PhoneLink(u32),
+    /// A document's Save to Desktop button, while it shows whole.
+    DocumentButton(u32),
     /// The chat header's Search, then the search pane's controls in reading
     /// order. The arrows walk its results from the field.
     ChatSearch,
@@ -111,18 +114,33 @@ impl TabStop for Response {
 /// Register each phone link in draw order so Tab can reach every link,
 /// including multiple wrapped hit regions in a conversation.
 pub(crate) fn phone_link(response: Response) -> Response {
+    in_draw_order(response, Stop::PhoneLink)
+}
+
+/// Register each document's button in draw order. Only one that shows whole
+/// is registered, so Tab never scrolls the conversation to reach another.
+pub(crate) fn document_button(response: Response) -> Response {
+    in_draw_order(response, Stop::DocumentButton)
+}
+
+fn in_draw_order(response: Response, stop: fn(u32) -> Stop) -> Response {
+    let kind = std::mem::discriminant(&stop(0));
     let index = response.ctx.data_mut(|data| {
         data.get_temp_mut_or_default::<Order>(order_id())
             .controls
             .iter()
-            .filter_map(|(stop, _)| match stop {
-                Stop::PhoneLink(index) => Some(*index),
+            .filter_map(|(known, _)| match known {
+                Stop::PhoneLink(index) | Stop::DocumentButton(index)
+                    if std::mem::discriminant(known) == kind =>
+                {
+                    Some(*index)
+                }
                 _ => None,
             })
             .max()
             .map_or(0, |index| index.saturating_add(1))
     });
-    response.tab_stop(Stop::PhoneLink(index))
+    response.tab_stop(stop(index))
 }
 
 /// The widget last registered for `stop`, such as an icon button without

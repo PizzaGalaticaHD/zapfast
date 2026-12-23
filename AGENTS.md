@@ -590,7 +590,9 @@ protocol. These notes are for coding agents and new contributors.
   Desktop comes from `directories` and is never created; tests write only to
   temporary folders. What was saved is remembered per account while ZapFast
   runs only: the copy is the person's to move or delete, so a stored record
-  would need a migration and could still be wrong. Only documents have the
+  would need a migration and could still be wrong. Its button is a Tab stop
+  (`focus::document_button`) only while it shows whole, so Tab never scrolls
+  the conversation. Only documents have the
   button (view-once and unavailable messages are never documents).
 - History sync can bring a chat with a name and no messages at all; a
   history request for such a chat is anchored at the present with an

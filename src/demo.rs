@@ -27358,6 +27358,8 @@ mod tests {
                 Stop::Send,
                 Stop::Attach,
                 Stop::Emoji,
+                // The copied chat's document, on screen with its button.
+                Stop::DocumentButton(0),
                 Stop::ChatSearch,
                 Stop::Messages,
                 Stop::Chats,
@@ -27477,6 +27479,8 @@ mod tests {
                         Stop::Send,
                         Stop::Attach,
                         Stop::Emoji,
+                        // Ada's document, on screen with its button.
+                        Stop::DocumentButton(0),
                         Stop::ChatSearch,
                         Stop::Messages,
                         Stop::Chats,

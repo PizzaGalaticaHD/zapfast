@@ -164,8 +164,13 @@ pub(crate) fn button(ui: &mut egui::Ui, row: Row<'_>, width: f32, actions: &mut 
     if !enabled {
         return;
     }
-    // In draw order with the phone links, so Tab reaches every message's.
-    let response = focus::phone_link(response);
+    // Tab reaches the buttons on screen; one scrolled out of sight is left
+    // out, so moving the focus never scrolls the conversation.
+    let response = if ui.clip_rect().contains_rect(rect) {
+        focus::document_button(response)
+    } else {
+        response
+    };
     if response.clicked() {
         let chat = chat.to_owned();
         let message = message.id.clone();
