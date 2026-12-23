@@ -31,6 +31,7 @@ pub mod picker;
 pub mod polls;
 pub mod rail;
 pub mod settings;
+mod sticker_maker;
 pub mod update;
 pub mod updates;
 mod viewfinder;

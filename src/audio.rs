@@ -537,15 +537,35 @@ impl Player {
     }
 
     fn load(&mut self, message: &str, path: &Path, start: f32) -> Result<(), String> {
+        let path = path.to_owned();
+        self.load_with(message, start, move || decode_file(&path))
+    }
+
+    /// Plays the samples `make` returns, mono at [`voice::RATE`], as they are.
+    /// `make` runs on a thread of its own.
+    pub fn play_samples(
+        &mut self,
+        message: &str,
+        make: impl FnOnce() -> Result<Vec<f32>, String> + Send + 'static,
+    ) -> Result<(), String> {
+        self.set_speed(SPEEDS[0]);
+        self.load_with(message, 0.0, make)
+    }
+
+    fn load_with(
+        &mut self,
+        message: &str,
+        start: f32,
+        make: impl FnOnce() -> Result<Vec<f32>, String> + Send + 'static,
+    ) -> Result<(), String> {
         self.stop();
         let slot: Decoded = Default::default();
-        let path = path.to_owned();
         let waker = self.waker.clone();
         let thread_slot = Arc::clone(&slot);
         let spawned = std::thread::Builder::new()
             .name("voice-decode".to_owned())
             .spawn(move || {
-                let result = decode_file(&path);
+                let result = make();
                 *thread_slot.lock().unwrap_or_else(|p| p.into_inner()) = Some(result);
                 waker.wake();
             });
@@ -639,6 +659,88 @@ fn decode_file(path: &Path) -> Result<Vec<f32>, String> {
         return Err("Could not decode the audio: it is too long to play".to_owned());
     }
     Ok(voice::mono_at_rate(&interleaved, channels, rate))
+}
+
+/// Decodes a sound file to mono samples at [`voice::RATE`], refusing one
+/// longer than `longest`. The sound of an MP4 video counts too.
+pub(crate) fn decode_clip(
+    path: &Path,
+    longest: Duration,
+    cancelled: &AtomicBool,
+) -> Result<Vec<f32>, String> {
+    use std::io::Read;
+    let open =
+        || std::fs::File::open(path).map_err(|error| format!("Could not read the audio: {error}"));
+    let mut head = Vec::new();
+    open()?
+        .take(4)
+        .read_to_end(&mut head)
+        .map_err(|error| format!("Could not read the audio: {error}"))?;
+    if head == b"OggS" {
+        let mut bytes = Vec::new();
+        open()?
+            .take(LARGEST_OGG + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|error| format!("Could not read the audio: {error}"))?;
+        if bytes.len() as u64 > LARGEST_OGG {
+            return Err(TOO_LONG.to_owned());
+        }
+        let limit = (longest.as_secs_f64() * f64::from(voice::RATE)) as usize;
+        match voice::decode_at_most(&bytes, limit) {
+            Ok(samples) => return Ok(samples),
+            Err(error) if error == "the audio is too long to play" => {
+                return Err(TOO_LONG.to_owned());
+            }
+            // Vorbis, which rodio reads.
+            Err(_) => {}
+        }
+    }
+    // rodio refuses the sound of WhatsApp's own videos; see `video`.
+    match crate::video::sound_samples(path, longest, cancelled) {
+        Ok(Some(samples)) => return Ok(samples),
+        Err(error) if error == TOO_LONG || cancelled.load(Ordering::Relaxed) => return Err(error),
+        _ => {}
+    }
+    let decoder = rodio::Decoder::try_from(open()?)
+        .map_err(|error| format!("Could not decode the audio: {error}"))?;
+    collect_mono(decoder, longest, cancelled)
+}
+
+/// The largest Ogg file [`decode_clip`] reads into memory.
+const LARGEST_OGG: u64 = 32 * 1024 * 1024;
+
+/// What [`collect_mono`] and [`decode_clip`] say of a sound past the length asked for.
+pub(crate) const TOO_LONG: &str = "the sound is too long";
+
+/// Mixes `source` to mono as it is read, so a long stereo sound never sits in
+/// memory twice over, and resamples it to [`voice::RATE`].
+pub(crate) fn collect_mono(
+    mut source: impl Source,
+    longest: Duration,
+    cancelled: &AtomicBool,
+) -> Result<Vec<f32>, String> {
+    let channels = usize::from(source.channels().get());
+    let rate = source.sample_rate().get();
+    let limit = (longest.as_secs_f64() * f64::from(rate)) as usize;
+    let mut mono = Vec::new();
+    loop {
+        let (mut sum, mut read) = (0.0, 0);
+        for sample in source.by_ref().take(channels) {
+            sum += sample;
+            read += 1;
+        }
+        if read < channels {
+            break;
+        }
+        if mono.len() >= limit {
+            return Err(TOO_LONG.to_owned());
+        }
+        if mono.len().is_multiple_of(1 << 16) && cancelled.load(Ordering::Relaxed) {
+            return Err("cancelled".to_owned());
+        }
+        mono.push(sum / channels as f32);
+    }
+    Ok(voice::mono_at_rate(&mono, 1, rate))
 }
 
 /// Whether `samples` interleaved over `channels` at `rate` last longer than

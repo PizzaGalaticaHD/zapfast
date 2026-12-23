@@ -65,6 +65,7 @@ mod polls;
 mod prefetch;
 mod star_recovery;
 mod statuses;
+mod sticker_making;
 mod sticker_pace;
 mod stickers;
 mod wasa_recovery;
@@ -153,6 +154,44 @@ fn sticker_failure(locale: crate::i18n::Locale, failure: &str) -> String {
         "This picture could not be read" => {
             crate::i18n::gettext(locale, "This picture could not be read")
         }
+        "This picture is too large. Choose one of up to 64 MB" => crate::i18n::gettext(
+            locale,
+            "This picture is too large. Choose one of up to 64 MB",
+        ),
+        "This video is too large. Choose one of up to 1 GB" => crate::i18n::gettext(
+            locale,
+            "This video is too large. Choose one of up to 1 GB",
+        ),
+        "This video is too long. Choose one of up to 5 minutes" => crate::i18n::gettext(
+            locale,
+            "This video is too long. Choose one of up to 5 minutes",
+        ),
+        "This video's format cannot be read here. Use an MP4 with H.264 video, or install ffmpeg" => {
+            crate::i18n::gettext(
+                locale,
+                "This video's format cannot be read here. Use an MP4 with H.264 video, or install ffmpeg",
+            )
+        }
+        "This video could not be read to its end" => {
+            crate::i18n::gettext(locale, "This video could not be read to its end")
+        }
+        "This video has too much detail for a sticker. Choose another part of it" => {
+            crate::i18n::gettext(
+                locale,
+                "This video has too much detail for a sticker. Choose another part of it",
+            )
+        }
+        "This sound is too long. Choose one of up to 5 minutes" => crate::i18n::gettext(
+            locale,
+            "This sound is too long. Choose one of up to 5 minutes",
+        ),
+        "This sound could not be read. Use an MP3, M4A, WAV, OGG, or MP4 file" => {
+            crate::i18n::gettext(
+                locale,
+                "This sound could not be read. Use an MP3, M4A, WAV, OGG, or MP4 file",
+            )
+        }
+        "This file has no sound" => crate::i18n::gettext(locale, "This file has no sound"),
         "A pack needs a name" => crate::i18n::gettext(locale, "A pack needs a name"),
         "Missing pack_id. Copy the full signal.art link" => {
             crate::i18n::gettext(locale, "Missing pack_id. Copy the full signal.art link")
@@ -8978,7 +9017,7 @@ impl Worker {
                 chat,
                 path,
                 quoting,
-            } => self.send_sticker(chat, path, quoting),
+            } => self.send_sticker(chat, path, quoting, None),
             Command::SaveSticker { path } => self.favorite_sticker(&path),
             Command::RemoveRecentSticker { path } => self.remove_recent_sticker(&path),
             Command::ForgetSticker { path } => self.unfavorite_sticker(&path),
@@ -9455,86 +9494,25 @@ impl Worker {
                     waker.wake();
                 });
             }
-            Command::PickStickerPicture => {
-                let commands = self.commands.clone();
-                let locale = self.locale;
-
-                tokio::task::spawn_blocking(move || {
-                    let result = match rfd::FileDialog::new()
-                        .set_title(crate::i18n::gettext(locale, "Make a sticker"))
-                        .add_filter(
-                            crate::i18n::gettext(locale, "Pictures"),
-                            &["png", "jpg", "jpeg", "webp", "gif"],
-                        )
-                        .pick_file()
-                    {
-                        Some(path) => std::fs::read(&path)
-                            .map_err(|error| error.to_string())
-                            .and_then(|bytes| super::sticker_maker::inspect(&bytes))
-                            .map(|(width, height, transparent)| (path, width, height, transparent)),
-                        // Ignore file-picker cancellation.
-                        None => Err(String::new()),
-                    };
-                    let _ = commands.send(Command::StickerPicturePicked { result });
-                });
-            }
-            Command::StickerPicturePicked { result } => match result {
-                Ok((path, width, height, transparent)) => self.emit(Event::StickerPicture {
-                    path,
-                    width,
-                    height,
-                    transparent,
-                }),
-                Err(error) if error.is_empty() => {}
-                Err(error) => self.emit(Event::Error(sticker_failure(self.locale, &error))),
-            },
-            Command::MakeSticker {
+            Command::PickStickerPicture => self.pick_sticker_source(),
+            Command::PickStickerSound { token } => self.pick_sticker_sound(token),
+            Command::StickerFrame {
                 source,
-                crop,
-                transparent,
-                emojis,
-                chat,
-                quoting,
-            } => {
-                let commands = self.commands.clone();
-                let dir = self.dirs.sticker_cache_dir().join("made");
-                tokio::task::spawn_blocking(move || {
-                    let result = std::fs::read(&source)
-                        .map_err(|error| error.to_string())
-                        .and_then(|bytes| {
-                            super::sticker_maker::make(&bytes, crop, transparent, &emojis)
-                        })
-                        .and_then(|sticker| {
-                            std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
-                            let hash = super::sticker_store::content_hash(&sticker);
-                            let path = dir.join(format!("{hash}.webp"));
-                            std::fs::write(&path, sticker).map_err(|error| error.to_string())?;
-                            Ok(path)
-                        });
-                    let _ = commands.send(Command::StickerMade {
-                        result,
-                        chat,
-                        quoting,
-                    });
-                });
-            }
+                at,
+                files,
+                token,
+            } => self.draw_sticker_frame(source, at, files, token),
+            Command::MakeSticker {
+                recipe,
+                made,
+                then,
+                token,
+            } => self.make_sticker(recipe, made, then, token),
             Command::StickerMade {
                 result,
-                chat,
-                quoting,
-            } => match (result, chat) {
-                (Ok(path), Some(chat)) => self.send_sticker(chat, path, quoting),
-                (Ok(path), None) => {
-                    self.favorite_sticker(&path);
-                    self.emit(Event::Info(
-                        crate::i18n::gettext(self.locale, "Added to favorites").into_owned(),
-                    ));
-                }
-                (Err(error), _) => self.emit(Event::Error(
-                    crate::i18n::gettext(self.locale, "Could not make the sticker: {error}")
-                        .replace("{error}", &sticker_failure(self.locale, &error)),
-                )),
-            },
+                then,
+                token,
+            } => self.sticker_made(result, then, token),
             Command::PreparePicturePreview {
                 target,
                 width,
@@ -13718,11 +13696,13 @@ impl Worker {
     }
 
     /// Dispatches a sticker with its explicit quote and returns both on refusal.
+    /// `files` holds a sticker just made until it has been read.
     fn send_sticker(
         &mut self,
         chat: ChatId,
         path: PathBuf,
         quoting: Option<crate::model::ReplyTarget>,
+        files: Option<crate::sticker_draft::Scratch>,
     ) {
         let quote = match self.quote_target(&chat, quoting.as_ref()) {
             Ok(quote) => quote,
@@ -13746,11 +13726,27 @@ impl Worker {
                 let bytes = tokio::fs::read(&path)
                     .await
                     .map_err(|error| error.to_string())?;
+                // A sticker made here that was never sent has its sound beside
+                // it; one from a chat has it on WhatsApp's servers.
+                let sound = match sound {
+                    Some(sound) => Some(sound),
+                    None => match tokio::fs::read(crate::sticker_draft::sound_file(&path)).await {
+                        Ok(sound) => Some(upload_sticker_sound(&client, sound).await?),
+                        Err(_) => None,
+                    },
+                };
+                drop(files);
                 let mut prepared = prepare_sticker(&client, bytes).await?;
+                // The library attaches a reply to the sticker itself, not
+                // through the wrapper its sound puts around it.
+                let shown = attach_quote(&mut prepared.message, quote)?;
                 if let Some(audio) = sound {
                     with_sticker_sound(&mut prepared, audio);
                 }
-                quoted_outbound(&client, &chat, &me, &dir, prepared, None, Vec::new(), quote).await
+                let (mut row, raw) =
+                    file_outbound(&client, &chat, &me, &dir, prepared, None, Vec::new()).await?;
+                row.quoted = shown;
+                Ok::<_, String>((row, raw))
             }
             .await;
             match outcome {
@@ -14158,6 +14154,17 @@ fn spell_out_content(content: &mut Content, names: &[(String, String)]) {
 
 fn apply_ephemeral_expiration(message: &mut wa::Message, expiration: Option<u32>) -> Option<u32> {
     let expiration = expiration.filter(|expiration| *expiration > 0)?;
+    // An audio sticker's context is on the sticker inside its wrapper, where
+    // the library does not look.
+    let wrapped = message
+        .audio_sticker_message
+        .as_option_mut()
+        .and_then(|wrapper| wrapper.message.as_option_mut());
+    if let Some(sticker) = wrapped {
+        return sticker
+            .set_ephemeral_expiration(expiration)
+            .then_some(expiration);
+    }
     message
         .set_ephemeral_expiration(expiration)
         .then_some(expiration)
@@ -15887,6 +15894,41 @@ async fn prepare_sticker(client: &Client, bytes: Vec<u8>) -> Result<Prepared, St
         mime: "image/webp".to_owned(),
         file_name: None,
     })
+}
+
+/// Uploads the OGG/Opus sound of a sticker made here and describes it as
+/// WhatsApp describes an audio sticker's.
+async fn upload_sticker_sound(
+    client: &Client,
+    bytes: Vec<u8>,
+) -> Result<wa::message::AudioMessage, String> {
+    let (bytes, options) = tokio::task::spawn_blocking(move || {
+        sticker_sound_options(&bytes).map(|options| (bytes, options))
+    })
+    .await
+    .map_err(|error| error.to_string())??;
+    let upload = client
+        .upload(bytes, MediaType::Audio, UploadOptions::default())
+        .await
+        .map_err(|error| error.to_string())?;
+    audio_message(upload, options)
+        .audio_message
+        .take()
+        .ok_or_else(|| "Could not encode the sticker".to_owned())
+}
+
+/// The length and waveform of a sticker's sound. Not push-to-talk: it is no
+/// voice message.
+fn sticker_sound_options(bytes: &[u8]) -> Result<AudioOptions, String> {
+    let samples = crate::voice::decode(bytes)?;
+    let seconds = (samples.len() as f64 / f64::from(crate::voice::RATE))
+        .round()
+        .max(1.0) as u32;
+    Ok(AudioOptions::default()
+        .with_mimetype("audio/ogg; codecs=opus".to_owned())
+        .with_duration_seconds(seconds)
+        .with_ptt(false)
+        .with_waveform(crate::voice::waveform(&samples)))
 }
 
 /// Turns a prepared sticker into an audio sticker carrying `audio`, the way
@@ -20346,6 +20388,10 @@ mod tests {
             include_str!("../archive/encryption.rs"),
             include_str!("sticker_import.rs"),
             include_str!("sticker_maker.rs"),
+            include_str!("sticker_clip.rs")
+                .split("#[cfg(test)]")
+                .next()
+                .unwrap(),
             include_str!("picture_edit.rs"),
             include_str!("sticker_store.rs"),
         ] {

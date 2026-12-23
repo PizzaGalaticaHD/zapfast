@@ -440,7 +440,7 @@ pub fn can_play_video() -> bool {
 }
 
 /// Whether `ffmpeg` is available for other MP4 codecs.
-fn ffmpeg_present() -> bool {
+pub(crate) fn ffmpeg_present() -> bool {
     static KNOWN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *KNOWN.get_or_init(|| {
         Command::new("ffmpeg")

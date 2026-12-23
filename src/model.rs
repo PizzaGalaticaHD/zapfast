@@ -2619,21 +2619,6 @@ pub struct PictureOrigin {
     pub turns: u8,
 }
 
-/// A picture on its way to becoming a sticker.
-#[derive(Clone, Debug, PartialEq)]
-pub struct StickerDraft {
-    pub source: PathBuf,
-    pub width: u32,
-    pub height: u32,
-    /// The picture has see-through pixels.
-    pub transparent: bool,
-    pub crop: StickerCrop,
-    /// Keep see-through pixels instead of filling them with white.
-    pub keep_transparent: bool,
-    /// Emojis typed for search, WhatsApp's suggestions, or both.
-    pub emojis: String,
-}
-
 /// Sticker pack stored as a folder of WebP files, imported or made here.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StickerPack {
@@ -3438,8 +3423,22 @@ pub enum Action {
     AddStickerPack,
     /// Sends a pack to the open chat as a WhatsApp sticker pack.
     ShareStickerPack(PathBuf),
-    /// Chooses a picture for the sticker maker.
+    /// Chooses a picture or video for the sticker maker.
     PickStickerPicture,
+    /// Chooses a sound file for the drafted sticker.
+    PickStickerSound,
+    /// Records the drafted sticker's sound with the microphone.
+    RecordStickerSound,
+    /// Stops recording and keeps what was recorded.
+    StopStickerSound,
+    /// Plays or stops the drafted sticker's sound as it will be sent.
+    PlayStickerSound,
+    /// Draws the video frame the chosen part starts with.
+    ShowStickerFrame,
+    /// Makes the drafted sticker to look at it before sending.
+    RenderSticker,
+    /// Stops what the sticker maker is waiting for.
+    CancelStickerJob,
     /// Makes the drafted sticker, then sends it to the open chat or adds it
     /// to favorites.
     MakeSticker {

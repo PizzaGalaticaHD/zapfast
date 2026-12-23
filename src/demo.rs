@@ -1123,6 +1123,43 @@ fn shared_pack_sample(app: &mut App, open: bool) {
 
 /// Opens the sticker tab on `shelf` with stock and emoji stickers tagged the
 /// way WhatsApp tags them, a Signal-style pack, and a pack made here.
+/// The sticker maker with a sound, or a clip over WhatsApp's limits.
+fn sticker_maker_sample(app: &mut App, page: &str) {
+    use crate::sticker_draft::{Clip, Fit, LONGEST_ANIMATED, Samples, SoundSource, StickerDraft};
+    let tone = |seconds: f64| {
+        let length = (f64::from(crate::voice::RATE) * seconds) as usize;
+        Samples::new(
+            (0..length)
+                .map(|at| (at as f32 * 0.03).sin() * 0.2)
+                .collect(),
+        )
+    };
+    let (photo, _) = sample_files(app);
+    let mut draft = StickerDraft::still(photo, 900, 1200, false);
+    match page {
+        "sticker-maker-sound" => {
+            draft.use_sound(SoundSource::File("applause.mp3".into()), tone(14.2));
+        }
+        "sticker-maker-recording" => {
+            app.sticker_recording = Some(crate::audio::Recorder::rehearsal());
+        }
+        _ => {
+            draft.video = Some(Clip::new(7.7, LONGEST_ANIMATED));
+            draft.video_sound = Some(tone(7.7));
+            draft.use_video_sound();
+            if page == "sticker-maker-trim" {
+                draft.video = draft.video.map(|clip| Clip {
+                    fit: Some(Fit::Trim { start: 1.4 }),
+                    ..clip
+                });
+                draft.choosing_sound = true;
+            }
+        }
+    }
+    app.sticker_draft = Some(draft);
+    app.dialog = Some(Dialog::StickerMaker);
+}
+
 fn sticker_sample(app: &mut App, shelf: crate::model::StickerShelf, search: &str) {
     let dir = app.dirs.media_cache_dir().join("demo-stickers");
     let _ = std::fs::create_dir_all(&dir);
@@ -4687,17 +4724,18 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
             "sticker-maker" => {
                 let (photo, _) = sample_files(app);
                 let crop = crate::model::StickerCrop::centered(900, 1200).resized(620, 900, 1200);
-                app.sticker_draft = Some(crate::model::StickerDraft {
-                    source: photo,
-                    width: 900,
-                    height: 1200,
-                    transparent: false,
-                    crop: crop.moved(0, 130, 900, 1200),
-                    keep_transparent: false,
-                    emojis: "🌅 🌊".into(),
-                });
+                let mut draft = crate::sticker_draft::StickerDraft::still(photo, 900, 1200, false);
+                draft.crop = crop.moved(0, 130, 900, 1200);
+                draft.emojis = "🌅 🌊".into();
+                app.sticker_draft = Some(draft);
                 app.dialog = Some(Dialog::StickerMaker);
             }
+            // A 7.7 second video waiting for a choice, a part of it chosen,
+            // a still picture with a sound too long for it, and a recording.
+            "sticker-maker-video"
+            | "sticker-maker-trim"
+            | "sticker-maker-sound"
+            | "sticker-maker-recording" => sticker_maker_sample(app, part),
             "sticker-pack-message" | "sticker-pack-view" => {
                 shared_pack_sample(app, part == "sticker-pack-view")
             }
@@ -10873,6 +10911,10 @@ mod tests {
             "sticker-pack-message",
             "long-document-names",
             "sticker-maker",
+            "sticker-maker-video",
+            "sticker-maker-trim",
+            "sticker-maker-sound",
+            "sticker-maker-recording",
             "sticker-pack-view",
             "typing",
             "composer-tools",

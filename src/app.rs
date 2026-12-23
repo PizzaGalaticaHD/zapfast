@@ -794,7 +794,11 @@ pub struct App {
     /// Text in the "New pack" field.
     pub sticker_pack_name: String,
     /// The picture being made into a sticker.
-    pub sticker_draft: Option<crate::model::StickerDraft>,
+    pub sticker_draft: Option<crate::sticker_draft::StickerDraft>,
+    /// The file for the sticker maker while it is read, or why it cannot be.
+    pub sticker_opening: Option<crate::sticker_draft::Opening>,
+    /// The drafted sticker's sound while the microphone records it.
+    pub sticker_recording: Option<Recorder>,
     /// The camera, while it is open to take a photo.
     pub camera: Option<crate::camera::Viewfinder>,
     /// The account and chat the camera was opened for, the only ones its
@@ -1865,6 +1869,8 @@ impl App {
             sticker_preview: None,
             sticker_preview_pending: false,
             sticker_draft: None,
+            sticker_opening: None,
+            sticker_recording: None,
             camera: None,
             camera_chat: None,
             camera_texture: None,
@@ -5560,26 +5566,11 @@ impl App {
             Event::ClipboardImage(result) => {
                 self.handle_clipboard_image(result, write_clipboard_image);
             }
-            Event::StickerPicture {
-                path,
-                width,
-                height,
-                transparent,
-            } => {
-                self.sticker_draft = Some(crate::model::StickerDraft {
-                    source: path,
-                    width,
-                    height,
-                    transparent,
-                    crop: crate::model::StickerCrop::centered(width, height),
-                    keep_transparent: transparent,
-                    emojis: String::new(),
-                });
-                if live {
-                    self.picker = None;
-                    self.dialog = Some(Dialog::StickerMaker);
-                }
-            }
+            Event::StickerOpening(token) => self.sticker_opening(token, live),
+            Event::StickerOpened { token, result } => self.sticker_opened(&token, result),
+            Event::StickerSound { token, result } => self.sticker_sound(&token, result),
+            Event::StickerFrame { token, result } => self.sticker_frame(&token, result),
+            Event::StickerMade { token, result } => self.sticker_made(&token, result),
             Event::PicturePreviewReady { target, image } => {
                 // A stable attachment id and this account's drafts prevent a late
                 // preview from landing on another file or account's composer.
@@ -9250,6 +9241,12 @@ impl App {
             }
             Action::CancelChatExport => self.backend.send(Command::CancelChatExport),
             Action::SaveAttachmentAs { path, name } => {
+                if self.sticker_has_sound(&path) {
+                    self.toast(crate::i18n::gettext(
+                        self.locale,
+                        "Only the picture is saved, without the sticker's sound",
+                    ));
+                }
                 self.backend
                     .send(Command::SaveAttachmentAs { source: path, name });
             }
@@ -9901,16 +9898,7 @@ impl App {
                 if self.open_chat.is_some() && self.recording.is_none() {
                     self.picker = None;
                     self.composer_tools_open = false;
-                    // An offline demo never opens the microphone.
-                    #[cfg(any(test, feature = "demo"))]
-                    let recorder = if self.backend.is_offline() {
-                        Recorder::simulated(self.waker.clone())
-                    } else {
-                        Recorder::start(self.waker.clone())
-                    };
-                    #[cfg(not(any(test, feature = "demo")))]
-                    let recorder = Recorder::start(self.waker.clone());
-                    self.recording = Some(recorder);
+                    self.recording = Some(self.new_recorder());
                 }
             }
             Action::CancelRecording => {
@@ -10147,21 +10135,18 @@ impl App {
             Action::PickStickerPicture => {
                 self.backend.send(Command::PickStickerPicture);
             }
-            Action::MakeSticker { send } => {
-                if let Some(draft) = self.sticker_draft.take() {
-                    let chat = if send { self.open_chat.clone() } else { None };
-                    let quoting = chat.as_ref().and(self.reply_to.clone());
-                    self.backend.send(Command::MakeSticker {
-                        source: draft.source,
-                        crop: draft.crop,
-                        transparent: draft.transparent && draft.keep_transparent,
-                        emojis: crate::sticker_meta::clean_emojis(&draft.emojis),
-                        chat,
-                        quoting,
-                    });
-                }
-                self.dialog = None;
-            }
+            Action::PickStickerSound => self.pick_sticker_sound(),
+            Action::RecordStickerSound => self.record_sticker_sound(),
+            Action::StopStickerSound => self.finish_sticker_recording(),
+            Action::PlayStickerSound => self.play_sticker_sound(),
+            Action::ShowStickerFrame => self.show_sticker_frame(),
+            Action::RenderSticker => self.make_sticker(crate::sticker_draft::JobKind::Preview),
+            Action::CancelStickerJob => self.cancel_sticker_job(),
+            Action::MakeSticker { send } => self.make_sticker(if send {
+                crate::sticker_draft::JobKind::Send
+            } else {
+                crate::sticker_draft::JobKind::Save
+            }),
             Action::AddStickerPack => {
                 if let Some((pack, _)) = &self.sticker_preview {
                     self.backend.send(Command::AddStickerPack {
@@ -12047,8 +12032,8 @@ impl App {
         if self.app_lock.is_locked() {
             return;
         }
-        // Recording a voice message is using ZapFast, keys or not.
-        if self.recording.is_some() {
+        // Recording is using ZapFast, keys or not.
+        if self.recording.is_some() || self.sticker_recording.is_some() {
             self.app_lock.note_input();
         }
         let left = self
@@ -12075,6 +12060,7 @@ impl App {
         self.window_focused = false;
         self.flush_open_draft();
         self.recording = None;
+        self.sticker_recording = None;
         self.camera = None;
         self.player.stop();
         self.video.stop();
@@ -12235,6 +12221,7 @@ impl App {
             .is_some_and(|(_, _, since)| since.elapsed() < VOICE_FETCH_HOLD);
         self.settings.pause_other_media
             && (self.recording.is_some()
+                || self.sticker_recording.is_some()
                 || self.call_live()
                 || self.player.is_playing()
                 || fetching_next
@@ -12268,6 +12255,7 @@ impl App {
         if let Some(finished) = self.player.take_finished() {
             self.continue_voice(&finished);
         }
+        self.tick_sticker_maker();
         if let Some(error) = self.recording.as_ref().and_then(Recorder::failure) {
             self.recording = None;
             self.recording_failed(&error);
@@ -12275,10 +12263,11 @@ impl App {
         // The playback bar, the recording light and the waveform only show
         // progress, so they step while a screen reader is attached.
         let stepped = crate::motion::screen_reader_attached(ctx);
-        if let Some(recorder) = &self.recording {
+        for recorder in self.recording.iter().chain(&self.sticker_recording) {
             recorder.set_stepped(stepped);
         }
-        if self.player.is_playing() || self.recording.is_some() {
+        if self.player.is_playing() || self.recording.is_some() || self.sticker_recording.is_some()
+        {
             self.waker.wake_after(if stepped {
                 crate::motion::STEP
             } else {
@@ -12951,6 +12940,15 @@ impl App {
         }
     }
 
+    fn new_recorder(&self) -> Recorder {
+        // An offline demo never opens the microphone.
+        #[cfg(any(test, feature = "demo"))]
+        if self.backend.is_offline() {
+            return Recorder::simulated(self.waker.clone());
+        }
+        Recorder::start(self.waker.clone())
+    }
+
     fn recording_failed(&mut self, error: &str) {
         // Microphone errors name only the device and its stream, never what
         // was said, so the log keeps them for bug reports (#382).
@@ -13537,6 +13535,7 @@ impl App {
         self.save_state();
         self.flush_open_draft();
         self.recording = None;
+        self.leave_sticker_maker();
         self.camera = None;
         // A background resume would die with the process.
         if self.media_hold.take().is_some() {
@@ -14171,6 +14170,7 @@ fn notification_eligible(chat: &Chat, now: i64, message_at: i64) -> bool {
 }
 
 mod calls;
+mod sticker_making;
 pub use calls::{CallLayout, CallPerson};
 
 /// The composer characters in `start..end`, if the range is a real one.
@@ -14534,7 +14534,7 @@ mod tests {
         assert_eq!(app.announcer.spoken(), ["", ""]);
     }
 
-    fn app() -> App {
+    pub(super) fn app() -> App {
         let root = std::env::temp_dir().join(format!("zapfast-app-{}", std::process::id()));
         App::headless(AppDirs::under(&root), Settings::default()).0
     }
@@ -16142,12 +16142,7 @@ mod tests {
             })
             .unwrap();
         events
-            .send(Event::StickerPicture {
-                path: PathBuf::from("synthetic-sticker.png"),
-                width: 32,
-                height: 32,
-                transparent: false,
-            })
+            .send(Event::StickerOpening(crate::sticker_draft::Token::default()))
             .unwrap();
         app.handle_events();
         assert_eq!(app.dialog, Some(Dialog::StickerMaker));
@@ -25977,15 +25972,12 @@ mod tests {
                         Action::SendRecording
                     }
                     _ => {
-                        app.sticker_draft = Some(crate::model::StickerDraft {
-                            source: PathBuf::from("synthetic-sticker.png"),
-                            width: 1,
-                            height: 1,
-                            transparent: false,
-                            crop: crate::model::StickerCrop::centered(1, 1),
-                            keep_transparent: false,
-                            emojis: String::new(),
-                        });
+                        app.sticker_draft = Some(crate::sticker_draft::StickerDraft::still(
+                            PathBuf::from("synthetic-sticker.png"),
+                            1,
+                            1,
+                            false,
+                        ));
                         Action::MakeSticker { send: true }
                     }
                 };
@@ -25998,7 +25990,10 @@ mod tests {
                             Command::SendFiles { quoting: Some(quote), .. } |
                             Command::SendSticker { quoting: Some(quote), .. } |
                             Command::SendGif { quoting: Some(quote), .. } |
-                            Command::MakeSticker { quoting: Some(quote), .. } |
+                            Command::MakeSticker {
+                                then: crate::backend::StickerUse::Send { quoting: Some(quote), .. },
+                                ..
+                            } |
                             Command::SendVoice { quoting: Some(quote), .. } if quote == &target
                         )),
                         "kind {kind}"
@@ -29303,7 +29298,7 @@ mod name_tests {
     use super::*;
     use crate::model::{Contact, Content, Delivery, MentionRef};
 
-    fn app() -> App {
+    pub(super) fn app() -> App {
         let root = std::env::temp_dir().join(format!("zapfast-names-{}", std::process::id()));
         let (mut app, _events) = App::headless(AppDirs::under(&root), Settings::default());
         app.me = Some("15550001111@s.whatsapp.net".into());

@@ -1453,6 +1453,19 @@ fn sticker_tab(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
         add_page(app, ui, palette);
         return;
     }
+    if query.is_empty()
+        && matches!(shelf, StickerShelf::Recent | StickerShelf::Favorites)
+        && theme::soft_button(
+            ui,
+            palette,
+            Some(Icon::Sticker),
+            &gettext(locale, "Make a sticker"),
+            false,
+        )
+        .clicked()
+    {
+        app.actions.push(Action::PickStickerPicture);
+    }
     let local: Vec<StickerPack> = app
         .sticker_packs
         .iter()
@@ -1659,7 +1672,7 @@ fn add_page(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
                 ui,
                 gettext(
                     locale,
-                    "Start a pack, then right-click any sticker to add it. Or turn a picture into a sticker.",
+                    "Start a pack, then right-click any sticker to add it. Or make a sticker from a picture or video.",
                 ),
                 theme::regular(12.5),
                 palette.secondary,
@@ -1671,7 +1684,7 @@ fn add_page(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
                 ui,
                 palette,
                 Some(Icon::Image),
-                &gettext(locale, "Make a sticker from a picture…"),
+                &gettext(locale, "Make a sticker from a picture or video…"),
                 false,
             )
             .clicked()
