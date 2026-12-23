@@ -275,12 +275,13 @@ mod tests {
             said.iter().any(|text| text.contains("is not sent")),
             "{said:?}"
         );
-        // The dialog's button lies over the banner's of the same name.
+        // The dialog's button lies below the banner's of the same name.
         let place = accessible_nodes(&mut app, &ctx, Vec::new())
             .into_iter()
-            .rfind(|(label, role, _)| label == "Report" && *role == Role::Button)
-            .unwrap()
-            .2;
+            .filter(|(label, role, _)| label == "Report" && *role == Role::Button)
+            .map(|(.., place)| place)
+            .max_by(|a, b| a.y.total_cmp(&b.y))
+            .unwrap();
         super::super::tests::press_at(&mut app, &ctx, place);
         let reports = app
             .backend
@@ -351,9 +352,10 @@ mod tests {
         let (mut app, ctx) = open("location-share");
         let place = accessible_nodes(&mut app, &ctx, Vec::new())
             .into_iter()
-            .rfind(|(label, role, _)| label == "Send" && *role == Role::Button)
-            .unwrap()
-            .2;
+            .filter(|(label, role, _)| label == "Send" && *role == Role::Button)
+            .map(|(.., place)| place)
+            .max_by(|a, b| a.y.total_cmp(&b.y))
+            .unwrap();
         super::super::tests::press_at(&mut app, &ctx, place);
         assert!(matches!(
             sent(&mut app).as_slice(),

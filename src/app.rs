@@ -10507,6 +10507,7 @@ impl App {
                     None
                 };
                 self.invite = None;
+                self.location_request = None;
                 self.forward_search.clear();
                 self.forward_recipients.clear();
                 self.forward_reviewing = false;

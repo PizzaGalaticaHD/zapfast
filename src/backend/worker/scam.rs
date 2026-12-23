@@ -86,11 +86,13 @@ impl Worker {
 
     /// Reports the sender to WhatsApp, once the reader confirmed it.
     pub(super) fn report_sender(&self, chat: &str) {
-        let failed = crate::i18n::gettext(self.locale, "Could not send the report").into_owned();
-        let sent = crate::i18n::gettext(self.locale, "Report sent to WhatsApp").into_owned();
+        let locale = self.locale;
+        let failed = move || {
+            Event::Error(crate::i18n::gettext(locale, "Could not send the report").into_owned())
+        };
         let (Some(client), Some(request)) = (self.connected_client(), self.sender_report(chat))
         else {
-            self.emit(Event::Error(failed));
+            self.emit(failed());
             return;
         };
         let events = self.events.clone();
@@ -99,10 +101,10 @@ impl Worker {
             let answer =
                 tokio::time::timeout(REPORT_PATIENCE, client.send_spam_report(request)).await;
             let event = if matches!(answer, Ok(Ok(_))) {
-                Event::Info(sent)
+                Event::Info(crate::i18n::gettext(locale, "Report sent to WhatsApp").into_owned())
             } else {
                 log::warn!("WhatsApp did not take a report");
-                Event::Error(failed)
+                failed()
             };
             let _ = events.send(event);
             waker.wake();
