@@ -14,16 +14,30 @@ use crate::model::{
     StatusUpdate, StickerPack, StorageStats,
 };
 use crate::paths::AccountDirs;
+use crate::sticker_draft::{Made, Opened, Recipe, Samples, Scratch, Token};
 
 pub(crate) mod picture_edit;
 
 // Re-exported so the picker can detect pasted Signal pack links.
 mod read_sync;
+pub(crate) mod sticker_clip;
 pub(crate) mod sticker_import;
 mod sticker_maker;
 pub(crate) mod sticker_store;
 mod worker;
 pub use worker::{PINNED_CHATS, PLUS_PINNED_CHATS, host_owned_presence};
+
+/// What a sticker made here is for.
+#[derive(Clone, Debug, PartialEq)]
+pub enum StickerUse {
+    /// To look at in the maker.
+    Preview,
+    Favorite,
+    Send {
+        chat: ChatId,
+        quoting: Option<crate::model::ReplyTarget>,
+    },
+}
 
 /// Result of a deletion request, without protocol errors crossing the bridge.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -910,28 +924,32 @@ pub enum Command {
         chat: ChatId,
         dir: PathBuf,
     },
-    /// Chooses a picture to make a sticker from.
+    /// Chooses a picture or video to make a sticker from, and reads it.
     PickStickerPicture,
-    /// Internal: the chosen picture, its size, and whether it has see-through
-    /// pixels; or an empty error when the choice was cancelled.
-    StickerPicturePicked {
-        result: Result<(PathBuf, u32, u32, bool), String>,
+    /// Chooses a sound file for the sticker being made, and reads it.
+    PickStickerSound {
+        token: Token,
     },
-    /// Makes a sticker from a picture, then adds it to favorites or, with a
-    /// chat, sends it there.
-    MakeSticker {
+    /// Draws the video frame shown `at` seconds in, for the sticker maker.
+    StickerFrame {
         source: PathBuf,
-        crop: crate::model::StickerCrop,
-        transparent: bool,
-        emojis: Vec<String>,
-        chat: Option<ChatId>,
-        quoting: Option<crate::model::ReplyTarget>,
+        at: f64,
+        files: Scratch,
+        token: Token,
     },
-    /// Internal: a made sticker, and where it goes.
+    /// Makes a sticker, unless `made` already is that one, then does what
+    /// `then` says with it.
+    MakeSticker {
+        recipe: Recipe,
+        made: Option<Made>,
+        then: StickerUse,
+        token: Token,
+    },
+    /// Internal: a made sticker, and what it is for.
     StickerMade {
-        result: Result<PathBuf, String>,
-        chat: Option<ChatId>,
-        quoting: Option<crate::model::ReplyTarget>,
+        result: Result<Made, String>,
+        then: StickerUse,
+        token: Token,
     },
     /// Builds a bounded pasted-picture preview away from the UI thread.
     PreparePicturePreview {
@@ -1566,13 +1584,28 @@ pub enum Event {
         id: String,
         path: Option<PathBuf>,
     },
-    /// A picture chosen for the sticker maker: its file, size, and whether it
-    /// has see-through pixels.
-    StickerPicture {
-        path: PathBuf,
-        width: u32,
-        height: u32,
-        transparent: bool,
+    /// A picture or video was chosen for the sticker maker and is being read.
+    StickerOpening(Token),
+    /// The picture or video for the sticker maker, or why it cannot be used.
+    StickerOpened {
+        token: Token,
+        result: Result<Box<Opened>, String>,
+    },
+    /// The sound file chosen for the sticker being made, by name, or `None`
+    /// when none was.
+    StickerSound {
+        token: Token,
+        result: Result<Option<(String, Samples)>, String>,
+    },
+    /// The video frame asked for by the sticker maker.
+    StickerFrame {
+        token: Token,
+        result: Result<PathBuf, String>,
+    },
+    /// The sticker was made: to look at, or `None` once it was sent or saved.
+    StickerMade {
+        token: Token,
+        result: Result<Option<Made>, String>,
     },
     /// Bounded preview pixels; only the UI uploads the texture.
     PicturePreviewReady {

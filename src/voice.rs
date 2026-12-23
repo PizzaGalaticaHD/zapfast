@@ -25,7 +25,7 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<f32>, String> {
 }
 
 /// [`decode`], refusing a file that decodes to more than `limit` samples.
-fn decode_at_most(bytes: &[u8], limit: usize) -> Result<Vec<f32>, String> {
+pub(crate) fn decode_at_most(bytes: &[u8], limit: usize) -> Result<Vec<f32>, String> {
     let bytes = without_stray_first_pages(bytes);
     let mut reader = ogg::PacketReader::new(Cursor::new(&bytes[..]));
     let mut stream: Option<Stream> = None;

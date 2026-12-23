@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::model::StickerPack;
+use crate::sticker_draft::sound_file;
 
 /// The file that describes a pack's name, kind, and sticker order.
 const MANIFEST: &str = "pack.json";
@@ -48,6 +49,18 @@ pub fn content_hash(bytes: &[u8]) -> String {
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect()
+}
+
+/// Copies the sound of a sticker made here along with its picture, so every
+/// copy of it can be sent with its sound.
+fn copy_sound(from: &Path, to: &Path) -> Result<(), String> {
+    let (from, to) = (sound_file(from), sound_file(to));
+    if from == to || !from.is_file() {
+        return Ok(());
+    }
+    std::fs::copy(from, to)
+        .map(|_| ())
+        .map_err(|error| error.to_string())
 }
 
 fn is_webp(path: &Path) -> bool {
@@ -157,6 +170,7 @@ pub fn set_member(pack: &Path, sticker: &Path, member: bool) -> Result<(), Strin
         if !target.exists() {
             std::fs::write(&target, &bytes).map_err(|error| error.to_string())?;
         }
+        copy_sound(sticker, &target)?;
         if !manifest.stickers.contains(&file) {
             manifest.stickers.push(file);
         }
@@ -164,6 +178,7 @@ pub fn set_member(pack: &Path, sticker: &Path, member: bool) -> Result<(), Strin
         if target.exists() {
             std::fs::remove_file(&target).map_err(|error| error.to_string())?;
         }
+        let _ = std::fs::remove_file(sound_file(&target));
         manifest.stickers.retain(|listed| *listed != file);
     }
     write_manifest(pack, &manifest)
@@ -194,6 +209,7 @@ pub fn save(dir: &Path, path: &Path) -> Result<String, String> {
     if !target.exists() {
         std::fs::write(&target, &bytes).map_err(|error| error.to_string())?;
     }
+    copy_sound(path, &target)?;
     Ok(hash)
 }
 
