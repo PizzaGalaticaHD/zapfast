@@ -294,16 +294,6 @@ fn time_of_day(hour: i8, minute: i8, twelve_hour: bool) -> String {
     }
 }
 
-/// The local day and time as one moment. A time a clock change skips is the
-/// one the clock jumps to.
-pub fn local_moment(date: Date, hour: i8, minute: i8) -> Option<i64> {
-    if !(0..24).contains(&hour) || !(0..60).contains(&minute) {
-        return None;
-    }
-    let when = date.at(hour, minute, 0, 0).to_zoned_datetime(zone()).ok()?;
-    Some(when.timestamp().as_second())
-}
-
 /// A day as a form's date field starts out: "05/03/2027".
 pub fn typed_date(unix_seconds: i64) -> String {
     zoned(unix_seconds)
@@ -557,7 +547,11 @@ pub fn day_choice(locale: Locale, date: Date) -> String {
 /// The moment a local day and time name, and whether that time exists. When
 /// the clocks go forward some do not: the moment is then as far past the gap
 /// as the time was into it. A time the clocks repeat is the first of the two.
+/// `None` for an hour or a minute no clock shows.
 pub fn local_moment(date: Date, hour: i8, minute: i8) -> Option<(i64, bool)> {
+    if !(0..24).contains(&hour) || !(0..60).contains(&minute) {
+        return None;
+    }
     let wanted = date.at(hour, minute, 0, 0);
     let when = wanted.to_zoned_datetime(zone()).ok()?;
     Some((when.timestamp().as_second(), when.datetime() == wanted))

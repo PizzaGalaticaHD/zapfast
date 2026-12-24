@@ -265,7 +265,7 @@ impl EventDraft {
 
 fn moment(date: &str, time: &str) -> Option<i64> {
     let (hour, minute) = parse_time(time)?;
-    crate::util::local_moment(parse_date(date)?, hour, minute)
+    crate::util::local_moment(parse_date(date)?, hour, minute).map(|(at, _)| at)
 }
 
 /// A typed date: day, month and year in that order, however they are

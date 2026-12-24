@@ -214,6 +214,7 @@ impl Worker {
             message,
             expiration,
             None,
+            None,
         ));
     }
 }
