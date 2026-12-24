@@ -547,13 +547,13 @@ fn new_chat(app: &mut App, ui: &mut egui::Ui) {
         let find = open_first && contacts.is_empty();
         super::usernames::lookup(app, ui, username, find);
     }
-    if let Some(contact) = contacts
+    if let Some(id) = contacts
         .first()
         .filter(|_| open_first && !needle.is_empty())
     {
-        let name = app.display_name(&contact.id);
+        let name = app.display_name(id);
         app.actions.push(Action::StartChat {
-            id: contact.id.clone(),
+            id: id.clone(),
             name,
             dismiss_dialog: true,
         });
@@ -600,34 +600,54 @@ fn new_chat(app: &mut App, ui: &mut egui::Ui) {
                     palette.secondary,
                 );
             }
-            for (index, contact) in contacts.into_iter().enumerate() {
+            // Rows a list's height or more away from view only take their
+            // room: drawing hundreds of unseen contacts each frame stalled
+            // the dialog. Those near it stay, for Tab to reach the next.
+            let near = ui.clip_rect().expand2(vec2(0.0, list_height));
+            for (index, id) in contacts.into_iter().enumerate() {
                 let selected = index == 0 && !needle.is_empty();
-                ui.push_id(&contact.id, |ui| {
-                    super::chats::contact_row(app, ui, &contact, selected)
-                });
+                let row = Rect::from_min_size(
+                    ui.cursor().min,
+                    vec2(ui.available_width(), theme::ROW_HEIGHT),
+                );
+                if !selected && !near.intersects(row) {
+                    // A skipped row still lets go of the scroll it was given
+                    // as the first match, as a drawn one does, so the same
+                    // search again brings it back into view.
+                    let revealed = super::chats::revealed_row_id();
+                    if ui
+                        .ctx()
+                        .data(|data| data.get_temp::<String>(revealed))
+                        .as_deref()
+                        == Some(id.as_str())
+                    {
+                        ui.ctx().data_mut(|data| data.remove::<String>(revealed));
+                    }
+                    ui.allocate_space(row.size());
+                    continue;
+                }
+                ui.push_id(&id, |ui| super::chats::contact_row(app, ui, &id, selected));
             }
         });
 }
 
 /// The people New chat and New call offer, by name: the contacts and the
 /// one-to-one chats, without ourselves or a locked chat, matching `needle`
-/// (a `search_key`) by name or number.
-pub(super) fn contact_choices(app: &App, needle: &str) -> Vec<crate::model::Contact> {
-    matching_contacts(app, needle, |id| {
-        !app.chat(id).is_some_and(|chat| chat.locked)
-    })
+/// (a `search_key`) by name, username or number.
+pub(super) fn contact_choices(app: &App, needle: &str) -> Vec<String> {
+    matching_contacts(app, needle, |_, chat| !chat.is_some_and(|chat| chat.locked))
 }
 
 /// The people Send contact offers: saved contacts, and people with an unlocked
 /// one-to-one chat. A chat lock hides the conversation, not an address-book
 /// entry, and someone only seen in a group is not offered. Nor is someone whose
 /// number is not ours to see: the card would give it away.
-pub(crate) fn shareable_contacts(app: &App, needle: &str) -> Vec<crate::model::Contact> {
-    matching_contacts(app, needle, |id| {
+pub(crate) fn shareable_contacts(app: &App, needle: &str) -> Vec<String> {
+    matching_contacts(app, needle, |id, chat| {
         if app.number_withheld(id) {
             return false;
         }
-        app.chat(id).is_some_and(|chat| !chat.locked)
+        chat.is_some_and(|chat| !chat.locked)
             || app
                 .contacts
                 .get(id)
@@ -637,45 +657,91 @@ pub(crate) fn shareable_contacts(app: &App, needle: &str) -> Vec<crate::model::C
 }
 
 /// The contacts and one-to-one chats with a phone number, without ourselves,
-/// that `offered` accepts and `needle` matches, by name.
+/// that `offered` accepts and `needle` matches, by name. Each is looked up
+/// once and a number is formatted only when the query needs it, so a long
+/// address book does not stall the dialogs that list it every frame.
 fn matching_contacts(
     app: &App,
     needle: &str,
-    offered: impl Fn(&str) -> bool,
-) -> Vec<crate::model::Contact> {
+    offered: impl Fn(&str, Option<&crate::model::Chat>) -> bool,
+) -> Vec<String> {
+    use std::collections::HashMap;
+
+    let me = app.me.as_deref();
     let number = number_query(needle);
-    let mut contacts = app.contacts.clone();
+    let chats: HashMap<&str, &crate::model::Chat> = app
+        .chats
+        .iter()
+        .map(|chat| (chat.id.as_str(), chat))
+        .collect();
+    let mut choices: Vec<(String, String)> = Vec::new();
+    let mut consider = |id: &str, chat: Option<&crate::model::Chat>| {
+        let Some(phone) = crate::model::phone_of(id) else {
+            return;
+        };
+        if me == Some(id) || !offered(id, chat) {
+            return;
+        }
+        // Without a name the number is ours to see: a hidden one is masked.
+        let name = app.person_name_with(id, None, || chat);
+        let key = match &name {
+            Some(name) => app.folded_key(name),
+            None => format!("+{phone}"),
+        };
+        let matched = needle.is_empty()
+            || match &name {
+                Some(_) => crate::util::search_matches(&key, needle),
+                None => phone_fallback_matches(app, phone, needle),
+            }
+            || number.as_deref().is_some_and(|digits| {
+                app.visible_digits(id)
+                    .is_some_and(|phone| phone.contains(digits))
+            })
+            || app.identity_matches(id, needle);
+        if matched {
+            choices.push((key, id.to_owned()));
+        }
+    };
+    for contact in app.contacts.values() {
+        consider(&contact.id, chats.get(contact.id.as_str()).copied());
+    }
     for chat in &app.chats {
-        if chat.kind == crate::model::ChatKind::Direct {
-            contacts
-                .entry(chat.id.clone())
-                .or_insert_with(|| crate::model::Contact {
-                    id: chat.id.clone(),
-                    full_name: Some(app.chat_title(chat)),
-                    ..Default::default()
-                });
+        if chat.kind == crate::model::ChatKind::Direct && !app.contacts.contains_key(&chat.id) {
+            consider(&chat.id, Some(chat));
         }
     }
-    let mut contacts: Vec<_> = contacts
-        .into_values()
-        .filter(|contact| {
-            crate::model::phone_of(&contact.id).is_some()
-                && app.me.as_deref() != Some(contact.id.as_str())
-                && offered(&contact.id)
-                && (needle.is_empty()
-                    || crate::util::search_matches(
-                        &crate::util::search_key(&app.display_name(&contact.id)),
-                        needle,
-                    )
-                    || number.as_deref().is_some_and(|digits| {
-                        app.visible_digits(&contact.id)
-                            .is_some_and(|phone| phone.contains(digits))
-                    })
-                    || app.identity_matches(&contact.id, needle))
-        })
-        .collect();
-    contacts.sort_by_key(|contact| crate::util::search_key(&app.display_name(&contact.id)));
-    contacts
+    choices.sort_by(|a, b| a.0.cmp(&b.0));
+    choices.into_iter().map(|(_, id)| id).collect()
+}
+
+/// Whether an unnamed phone contact matches `needle` by its displayed number.
+/// Digit queries need no formatting; a formatted query formats only numbers
+/// whose raw digits contain its digit words in order.
+fn phone_fallback_matches(app: &App, phone: &str, needle: &str) -> bool {
+    if phone.contains(needle) || needle == "+" {
+        return true;
+    }
+    if !needle
+        .chars()
+        .all(|c| c.is_ascii_digit() || c.is_whitespace() || c.is_ascii_punctuation())
+    {
+        return false;
+    }
+    let mut rest = phone;
+    for part in needle.split(|c: char| c.is_whitespace() || c.is_ascii_punctuation()) {
+        if part.is_empty() {
+            continue;
+        }
+        if !part.bytes().all(|b| b.is_ascii_digit()) {
+            return false;
+        }
+        let Some(at) = rest.find(part) else {
+            return false;
+        };
+        rest = &rest[at + part.len()..];
+    }
+    let formatted = crate::util::phone(phone);
+    app.name_matches(&formatted, needle)
 }
 
 /// The digits of a query written as a phone number, such as `+55 (11) 9000-0000`.
@@ -773,17 +839,17 @@ fn forward(app: &mut App, ui: &mut egui::Ui, messages: &[String]) {
     ui.add_space(4.0);
 
     let needle = crate::util::search_key(app.forward_search.trim());
-    let mut chats: Vec<_> = app
-        .chats
-        .iter()
-        .filter(|chat| forwardable(chat) && !app.blocklist.contains(&chat.id))
-        .filter(|chat| {
-            forward_matches(&app.chat_title(chat), app.visible_digits(&chat.id), &needle)
-                || app.identity_matches(&chat.id, &needle)
+    // Keep indices so only rows on screen copy the participant lists.
+    let mut chats: Vec<usize> = (0..app.chats.len())
+        .filter(|&index| {
+            let chat = &app.chats[index];
+            if !forwardable(chat) || app.blocklist.contains(&chat.id) {
+                return false;
+            }
+            needle.is_empty() || forward_matches(app, chat, &forward_title(app, chat), &needle)
         })
-        .cloned()
         .collect();
-    chats.sort_by_key(|chat| std::cmp::Reverse(chat.last_activity));
+    chats.sort_by_key(|&index| std::cmp::Reverse(app.chats[index].last_activity));
 
     let row_height = 52.0;
     let max_height = (footer_rect.top() - ui.cursor().top() - 8.0).max(1.0);
@@ -798,24 +864,30 @@ fn forward(app: &mut App, ui: &mut egui::Ui, messages: &[String]) {
         .auto_shrink([false, false])
         .show_rows(ui, row_height, chats.len(), |ui, range| {
             ui.spacing_mut().item_spacing.y = 0.0;
-            for chat in &chats[range] {
-                let title = app.chat_title(chat);
-                let (rect, response) =
-                    ui.allocate_exact_size(vec2(ui.available_width(), row_height), Sense::click());
+            for &index in &chats[range] {
+                let chat = &app.chats[index];
+                let title = forward_title(app, chat);
+                let id = chat.id.clone();
+                let (_, rect) = ui.allocate_space(vec2(ui.available_width(), row_height));
+                let response = ui.interact(
+                    rect,
+                    ui.scope_id().with(("forward-row", &id)),
+                    Sense::click(),
+                );
                 theme::reveal_focus(&response);
                 response.widget_info(|| {
                     egui::WidgetInfo::selected(
                         egui::Role::Button,
                         ui.is_enabled(),
-                        app.forward_recipients.contains(&chat.id),
+                        app.forward_recipients.contains(&id),
                         &title,
                     )
                 });
                 #[cfg(any(test, feature = "demo"))]
                 ui.ctx().data_mut(|data| {
-                    data.insert_temp(egui::Id::unique(("forward-recipient", &chat.id)), rect)
+                    data.insert_temp(egui::Id::unique(("forward-recipient", &id)), rect)
                 });
-                let selected = app.forward_recipients.contains(&chat.id);
+                let selected = app.forward_recipients.contains(&id);
                 let blocked = full && !selected;
                 if ui.is_rect_visible(rect) {
                     if (response.hovered() && !blocked) || selected {
@@ -826,22 +898,21 @@ fn forward(app: &mut App, ui: &mut egui::Ui, messages: &[String]) {
                         egui::Vec2::splat(20.0),
                     );
                     if super::widgets::round_check(
-                        ui, &palette, check, &chat.id, selected, !blocked, &title,
+                        ui, &palette, check, &id, selected, !blocked, &title,
                     ) {
-                        app.actions
-                            .push(Action::ToggleForwardRecipient(chat.id.clone()));
+                        app.actions.push(Action::ToggleForwardRecipient(id.clone()));
                     }
                     let avatar = egui::Rect::from_center_size(
                         pos2(rect.left() + 23.0, rect.center().y),
                         egui::Vec2::splat(38.0),
                     );
-                    let picture = app.avatar(&chat.id);
+                    let picture = app.avatar(&id);
                     super::widgets::paint_avatar(
                         ui,
                         &palette,
                         avatar,
                         &title,
-                        &chat.id,
+                        &id,
                         picture.as_deref(),
                     );
                     let line = super::widgets::line(
@@ -869,8 +940,7 @@ fn forward(app: &mut App, ui: &mut egui::Ui, messages: &[String]) {
                     response.on_hover_cursor(egui::CursorIcon::PointingHand)
                 };
                 if response.clicked() && !blocked {
-                    app.actions
-                        .push(Action::ToggleForwardRecipient(chat.id.clone()));
+                    app.actions.push(Action::ToggleForwardRecipient(id));
                 }
             }
             if chats.is_empty() {
@@ -1000,12 +1070,22 @@ fn forward_footer(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
-/// Whether the forward search `needle` (a `search_key`) finds a chat by
-/// its title, ignoring case and accents, or by its number.
-fn forward_matches(title: &str, phone: Option<&str>, needle: &str) -> bool {
-    needle.is_empty()
-        || crate::util::search_key(title).contains(needle)
-        || phone.is_some_and(|phone| phone.contains(needle))
+fn forward_title(app: &App, chat: &crate::model::Chat) -> String {
+    if let Some(title) = app.forward_titles.borrow().get(&chat.id) {
+        return title.clone();
+    }
+    let title = app.chat_title(chat);
+    app.forward_titles
+        .borrow_mut()
+        .insert(chat.id.clone(), title.clone());
+    title
+}
+
+/// Whether the forward search `needle` (a `search_key`) finds a chat by the
+/// already-built `title`, ignoring case and accents, or by the username or the
+/// number we may see.
+fn forward_matches(app: &App, chat: &crate::model::Chat, title: &str, needle: &str) -> bool {
+    needle.is_empty() || app.text_matches(title, needle) || app.identity_matches(&chat.id, needle)
 }
 
 /// Uses the model's send permissions to reject unavailable forwarding
@@ -2210,25 +2290,189 @@ pub(super) fn danger_button(ui: &mut egui::Ui, app: &mut App, label: &str) -> eg
 
 #[cfg(test)]
 mod tests {
+    /// An app over a temporary home the caller keeps alive for the test.
+    fn forward_app() -> (tempfile::TempDir, crate::app::App) {
+        let root = tempfile::tempdir().unwrap();
+        let app = crate::app::App::headless(
+            crate::paths::AppDirs::under(root.path()),
+            crate::settings::Settings::default(),
+        )
+        .0;
+        (root, app)
+    }
+
+    #[test]
+    fn forward_search_reuses_unsaved_phone_titles() {
+        let (_root, app) = forward_app();
+        let chat = crate::model::Chat::new("5511999990000@s.whatsapp.net".into(), String::new());
+        // An empty query matches without building the title.
+        assert!(super::forward_matches(&app, &chat, "", ""));
+        assert!(app.forward_titles.borrow().is_empty());
+        // The first search builds the title once and keeps it.
+        let title = super::forward_title(&app, &chat);
+        assert!(!super::forward_matches(&app, &chat, &title, "alice"));
+        assert_eq!(app.forward_titles.borrow()[&chat.id], app.chat_title(&chat));
+        // The number alone still finds the chat.
+        assert!(super::forward_matches(&app, &chat, &title, "5511"));
+    }
+
+    /// Frame cost of the forward dialog over an account the size of a busy
+    /// phone: `cargo test --release forward_dialog_frame_cost -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "benchmark"]
+    fn forward_dialog_frame_cost() {
+        use crate::model::{Chat, Dialog};
+        let (_root, mut app) = forward_app();
+        let named = 1500;
+        for index in 0..named {
+            let mut chat = Chat::new(
+                format!("5527{index:09}@s.whatsapp.net"),
+                format!("Contato Simões {index}"),
+            );
+            chat.last_activity = index;
+            app.chats.push(chat);
+        }
+        // The two newest named chats, the rows the warm phase hovers and
+        // selects between.
+        let row_ids = [named - 1, named - 2].map(|index| format!("5527{index:09}@s.whatsapp.net"));
+        // More unsaved numbers than util::phone can cache.
+        for index in 0..5000 {
+            app.chats.push(Chat::new(
+                format!("55119{index:08}@s.whatsapp.net"),
+                String::new(),
+            ));
+        }
+        for index in 0..500 {
+            let name = if index % 5 == 0 {
+                String::new()
+            } else {
+                format!("Grupo 🚗 {index}")
+            };
+            let mut chat = Chat::new(format!("1203630{index:09}@g.us"), name);
+            chat.participants = (0..256)
+                .map(|member| format!("5511{:09}@s.whatsapp.net", index * 1000 + member))
+                .collect();
+            chat.last_activity = 2000 + index;
+            app.chats.push(chat);
+        }
+        app.dialog = Some(Dialog::Forward {
+            chat: "source".into(),
+            messages: vec!["m".into()],
+        });
+        let ctx = egui::Context::default();
+        for search in ["", "sim", "simo"] {
+            app.forward_search = search.into();
+            let mut times = Vec::new();
+            while times.len() < 30 {
+                // The warm search phase hovers the drawn rows and keeps one of
+                // them selected every few frames, as a reader picking
+                // recipients does.
+                let mut events = Vec::new();
+                if search == "simo" {
+                    let id = &row_ids[times.len() % row_ids.len()];
+                    let rect = ctx
+                        .data(|data| {
+                            data.get_temp::<egui::Rect>(egui::Id::unique(("forward-recipient", id)))
+                        })
+                        .expect("the hovered forward row is drawn");
+                    events.push(egui::Event::PointerMoved(rect.center()));
+                    if times.len() % 4 == 0 {
+                        if times.len() % 8 == 0 {
+                            app.forward_recipients.clear();
+                        } else {
+                            app.forward_recipients.push(row_ids[0].clone());
+                        }
+                    }
+                }
+                let start = std::time::Instant::now();
+                let mut output = ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(1400.0, 900.0),
+                        )),
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| super::show(&mut app, ui.ctx()),
+                );
+                output.textures_delta.clear();
+                times.push(start.elapsed());
+            }
+            let first = times[0];
+            times.sort();
+            println!(
+                "forward frame search={search:?} first={first:?} median={:?} min={:?} max={:?} ({} frames), {} cached titles",
+                times[times.len() / 2],
+                times[0],
+                times.last().unwrap(),
+                times.len(),
+                app.forward_titles.borrow().len()
+            );
+        }
+    }
+
+    /// New chat's people come filtered by the search key worked out once per
+    /// name, and sorted by it: case and accents neither hide nor reorder.
+    #[test]
+    fn new_chat_choices_match_and_sort_by_their_search_key() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = crate::app::App::headless(
+            crate::paths::AppDirs::under(root.path()),
+            crate::settings::Settings::default(),
+        )
+        .0;
+        for (number, name) in [
+            ("491500000001", "Zoe"),
+            ("491500000002", "émile"),
+            ("491500000003", "Ada"),
+            ("491500000004", "Eva"),
+        ] {
+            let id = format!("{number}@s.whatsapp.net");
+            app.contacts.insert(
+                id.clone(),
+                crate::model::Contact {
+                    id,
+                    full_name: Some(name.into()),
+                    ..Default::default()
+                },
+            );
+        }
+        let names = |needle: &str| -> Vec<String> {
+            super::contact_choices(&app, &crate::util::search_key(needle))
+                .into_iter()
+                .filter_map(|id| app.contacts[&id].full_name.clone())
+                .collect()
+        };
+        assert_eq!(names(""), ["Ada", "émile", "Eva", "Zoe"]);
+        assert_eq!(names("E"), ["émile", "Eva", "Zoe"]);
+        assert_eq!(names("EMI"), ["émile"]);
+        assert_eq!(names("4915000000"), ["Ada", "émile", "Eva", "Zoe"]);
+    }
+
     #[test]
     fn forward_search_ignores_case_and_accents() {
+        let (_root, app) = forward_app();
+        let debora = crate::model::Chat::new("1@g.us".into(), "Débora".into());
+        let decomposed = crate::model::Chat::new("2@g.us".into(), "De\u{301}bora".into());
+        let ada = crate::model::Chat::new("5511999990000@s.whatsapp.net".into(), "Ada".into());
         for query in ["debora", "DÉB", "De\u{301}bora"] {
             let needle = crate::util::search_key(query);
-            assert!(super::forward_matches("Débora", None, &needle), "{query}");
             assert!(
-                super::forward_matches("De\u{301}bora", None, &needle),
+                super::forward_matches(&app, &debora, &debora.name, &needle),
+                "{query}"
+            );
+            assert!(
+                super::forward_matches(&app, &decomposed, &decomposed.name, &needle),
                 "{query}"
             );
         }
         let needle = crate::util::search_key("5511");
-        assert!(super::forward_matches(
-            "Ada",
-            Some("5511999990000"),
-            &needle
-        ));
+        assert!(super::forward_matches(&app, &ada, &ada.name, &needle));
         assert!(!super::forward_matches(
-            "Ada",
-            None,
+            &app,
+            &ada,
+            &ada.name,
             &crate::util::search_key("bob")
         ));
     }
@@ -2245,6 +2489,87 @@ mod tests {
     }
     use crate::model::{Chat, ChatKind};
     use crate::theme;
+
+    #[test]
+    fn contact_choices_list_named_chats_and_contacts_once_without_locked_ones() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _events) = crate::app::App::headless(
+            crate::paths::AppDirs::under(directory.path()),
+            crate::settings::Settings::default(),
+        );
+        app.me = Some("490000000000@s.whatsapp.net".into());
+        let ada = "491700000001@s.whatsapp.net";
+        app.contacts.insert(
+            ada.into(),
+            crate::model::Contact {
+                id: ada.into(),
+                full_name: Some("Débora".into()),
+                ..Default::default()
+            },
+        );
+        let chat = "491700000003@s.whatsapp.net";
+        app.chats.push(Chat::new(chat.into(), "Chat Name".into()));
+        let mut locked = Chat::new("491700000002@s.whatsapp.net".into(), "Locked".into());
+        locked.locked = true;
+        app.chats.push(locked);
+        let phone = "5511999999999@s.whatsapp.net";
+        app.chats.push(Chat::new(phone.into(), String::new()));
+
+        let search = |app: &crate::app::App, query: &str| {
+            super::contact_choices(app, &crate::util::search_key(query))
+        };
+        assert_eq!(search(&app, ""), [phone, chat, ada]);
+        assert_eq!(search(&app, "chat"), [chat]);
+        assert_eq!(search(&app, "debora"), [ada]);
+        assert_eq!(search(&app, "55119999"), [phone]);
+        let italian = "393331234567@s.whatsapp.net";
+        app.contacts.insert(
+            italian.into(),
+            crate::model::Contact {
+                id: italian.into(),
+                ..Default::default()
+            },
+        );
+        assert_eq!(search(&app, "333 123"), [italian]);
+        assert_eq!(search(&app, "333.123"), [italian]);
+    }
+
+    /// Frame cost of the member picker's contact list over a busy account:
+    /// `cargo test --release contact_choices_frame_cost -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "benchmark"]
+    fn contact_choices_frame_cost() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _events) = crate::app::App::headless(
+            crate::paths::AppDirs::under(directory.path()),
+            crate::settings::Settings::default(),
+        );
+        for index in 0..3_000 {
+            let id = format!("5527{index:09}@s.whatsapp.net");
+            app.contacts.insert(
+                id.clone(),
+                crate::model::Contact {
+                    id,
+                    full_name: Some(format!("Contato Simões {index}")),
+                    ..Default::default()
+                },
+            );
+        }
+        for index in 0..3_000 {
+            app.chats.push(Chat::new(
+                format!("55119{index:08}@s.whatsapp.net"),
+                format!("Chat {index}"),
+            ));
+        }
+        let mut times = Vec::new();
+        for _ in 0..10 {
+            let start = std::time::Instant::now();
+            let choices = super::contact_choices(&app, "simo");
+            std::hint::black_box(choices);
+            times.push(start.elapsed());
+        }
+        eprintln!("contact choices frames: {times:?}");
+    }
 
     /// The timer line stays inside the chat info dialog's own width whatever it
     /// has to say: a label longer than the dialog is cut, not laid out wider,

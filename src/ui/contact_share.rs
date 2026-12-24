@@ -42,7 +42,7 @@ fn choose(app: &mut App, ui: &mut egui::Ui, chat: &str) {
     let needle = crate::util::search_key(app.share.contact_search.trim());
     let contacts: Vec<_> = dialogs::shareable_contacts(app, &needle)
         .into_iter()
-        .filter(|contact| contact.id != chat)
+        .filter(|contact| contact.as_str() != chat)
         .collect();
     egui::ScrollArea::vertical()
         .id_salt("send-contact-list")
@@ -58,19 +58,19 @@ fn choose(app: &mut App, ui: &mut egui::Ui, chat: &str) {
                 );
             }
             for contact in contacts {
-                let name = app.display_name(&contact.id);
-                let detail = number(&contact.id);
+                let name = app.display_name(&contact);
+                let detail = number(&contact);
                 let picked = app
                     .share
                     .contacts
                     .iter()
-                    .position(|card| card.contact == contact.id);
+                    .position(|card| card.contact == contact);
                 let clicked = ui
-                    .push_id(&contact.id, |ui| {
+                    .push_id(&contact, |ui| {
                         let row = chats::person_row(
                             app,
                             ui,
-                            &contact.id,
+                            &contact,
                             &name,
                             detail.as_deref(),
                             picked.is_some(),
@@ -105,9 +105,9 @@ fn choose(app: &mut App, ui: &mut egui::Ui, chat: &str) {
                         app.share.contacts.remove(index);
                     }
                     None if app.share.contacts.len() < CONTACT_LIMIT => {
-                        let name = app.card_name(&contact.id);
+                        let name = app.card_name(&contact);
                         app.share.contacts.push(ContactCard {
-                            contact: contact.id.clone(),
+                            contact: contact.clone(),
                             name,
                         });
                     }

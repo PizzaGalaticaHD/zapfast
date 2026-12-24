@@ -334,7 +334,7 @@ mod tests {
         let offered = |app: &App| {
             crate::ui::dialogs::shareable_contacts(app, "")
                 .iter()
-                .any(|contact| contact.id == ANA)
+                .any(|contact| contact == ANA)
         };
         assert!(offered(&app));
         know(&mut app, Some("ana.lima"), Some(Disclosure::Hidden));
