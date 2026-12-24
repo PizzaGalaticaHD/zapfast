@@ -22,11 +22,13 @@ pub(crate) enum Item {
     Event,
     Sticker,
     Location,
+    Reminder,
 }
 
 impl Item {
-    /// The menu's order, which follows WhatsApp's.
-    pub(crate) const ALL: [Self; 10] = [
+    /// The menu's order, which follows WhatsApp's; the reminder, which only
+    /// exists here, comes last.
+    pub(crate) const ALL: [Self; 11] = [
         Self::Document,
         Self::Media,
         Self::Camera,
@@ -37,6 +39,7 @@ impl Item {
         Self::Event,
         Self::Sticker,
         Self::Location,
+        Self::Reminder,
     ];
 
     pub(crate) fn label(self, locale: Locale) -> std::borrow::Cow<'static, str> {
@@ -51,6 +54,7 @@ impl Item {
             Self::Event => gettext(locale, "Event"),
             Self::Sticker => gettext(locale, "New sticker"),
             Self::Location => gettext(locale, "Location"),
+            Self::Reminder => gettext(locale, "Remind me to send"),
         }
     }
 
@@ -66,6 +70,7 @@ impl Item {
             Self::Event => Icon::Calendar,
             Self::Sticker => Icon::Sticker,
             Self::Location => Icon::MapPin,
+            Self::Reminder => Icon::Clock,
         }
     }
 
@@ -83,6 +88,7 @@ impl Item {
             Self::Event => (0xB93B3B, 0xF29D9D),
             Self::Sticker => (0x2C7F3F, 0x8AD49A),
             Self::Location => (0x4A6B1A, 0xB4D37C),
+            Self::Reminder => (0x4F5B93, 0xA9B4EC),
         };
         let rgb: u32 = if dark { soft } else { light };
         let [_, red, green, blue] = rgb.to_be_bytes();
@@ -128,6 +134,8 @@ impl Item {
             // The maker opens once a picture or a video is picked for it.
             Self::Sticker => Action::PickStickerPicture,
             Self::Location => Action::ShowDialog(Dialog::SendLocation(chat)),
+            // Keeps the text and warns later: a reminder never sends.
+            Self::Reminder => Action::Reminder(crate::reminders::Act::New),
         }
     }
 }

@@ -302,6 +302,8 @@ pub enum Command {
         chat: ChatId,
         text: String,
     },
+    /// Stores, marks or deletes a reminder, in the archive only.
+    Reminder(crate::reminders::Request),
     /// Marks a visible chat read and optionally sends receipts.
     MarkRead {
         chat: ChatId,
@@ -1496,6 +1498,10 @@ pub enum Event {
     },
     /// Unsent text stored for each chat, sent once at startup.
     Drafts(Vec<(ChatId, String)>),
+    /// Every reminder of the account, whenever one changes.
+    Reminders(Vec<crate::reminders::Reminder>),
+    /// A reminder the archive refused, whose text goes back to its chat.
+    ReminderNotSaved(crate::reminders::Reminder),
     /// The starred messages of one chat, for the mark in the conversation.
     Stars {
         chat: ChatId,

@@ -78,7 +78,8 @@ jobs:
                       event-answers event-cancel,portuguese pix-form,portuguese pix-send pix-send,portuguese \
                       motion motion-playing motion-viewer video video-playing \
                       video-unsupported staged view-once send-original send-motion \
-                      send-video settings-search=Photos settings-search=Repeat settings-search=download; do
+                      send-video settings-search=Photos settings-search=Repeat settings-search=download reminder-new \
+                      reminder-list reminder-pending reminder-due reminder-conflict reminder-caption; do
             for theme in dark light; do
               suffix=''; [ "$theme" = light ] && suffix=',light'
               LIBGL_ALWAYS_SOFTWARE=1 timeout 60 xvfb-run -a -s '-screen 0 1400x1000x24' \

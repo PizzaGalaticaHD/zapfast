@@ -1,6 +1,7 @@
 //! Offline sample data for screenshots, recorded tours, and headless UI tests.
 
 mod identity;
+mod reminders;
 pub mod stock;
 pub mod tour;
 
@@ -2908,7 +2909,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
         return;
     };
     for part in page.split(',').map(str::trim) {
-        if identity::show(app, part) {
+        if identity::show(app, part) || reminders::show(app, part) {
             continue;
         }
         match part {
@@ -11560,6 +11561,12 @@ mod tests {
             "scam-report",
             "location-request",
             "location-share",
+            "reminder-new",
+            "reminder-list",
+            "reminder-pending",
+            "reminder-due",
+            "reminder-conflict",
+            "reminder-caption",
             "group-description",
             "group-info",
             "group-info-rename",
@@ -21166,7 +21173,7 @@ mod tests {
     }
 
     /// The label of the node with keyboard focus, as a screen reader gets it.
-    fn focused_label(app: &mut App, ctx: &egui::Context) -> Option<String> {
+    pub(super) fn focused_label(app: &mut App, ctx: &egui::Context) -> Option<String> {
         let tree = tree_after(app, ctx, None);
         node(&tree, tree.focus).and_then(|node| node.label().map(str::to_owned))
     }
@@ -28010,6 +28017,7 @@ mod tests {
                 Item::Pix => Some(Dialog::SendPix(chat)),
                 Item::Event => Some(Dialog::CreateEvent(chat)),
                 Item::Location => Some(Dialog::SendLocation(chat)),
+                Item::Reminder => Some(Dialog::Reminders(crate::reminders::View::Editor)),
             };
             assert_eq!(app.dialog, dialog, "{item:?}");
         }
@@ -28064,20 +28072,22 @@ mod tests {
             draw(&mut app, vec![tab(true)]);
             draw(&mut app, vec![tab(false)]);
         }
-        let (last, _) = plus_row(&ctx, Item::Location);
+        let (last, _) = plus_row(&ctx, Item::Reminder);
         assert_eq!(ctx.memory(|memory| memory.focused()), Some(last));
         let menu = ctx
             .memory(|memory| memory.area_rect(plus.with("composer-tools")))
             .expect("the menu is shown");
-        let (_, row) = plus_row(&ctx, Item::Location);
+        let (_, row) = plus_row(&ctx, Item::Reminder);
         assert!(menu.top() >= 0.0 && menu.bottom() <= height, "{menu:?}");
         assert!(menu.contains_rect(row), "{row:?} in {menu:?}");
         draw(&mut app, vec![enter(true)]);
         draw(&mut app, vec![enter(false)]);
-        assert!(matches!(
+        assert_eq!(
             app.dialog,
-            Some(crate::model::Dialog::SendLocation(_))
-        ));
+            Some(crate::model::Dialog::Reminders(
+                crate::reminders::View::Editor
+            ))
+        );
     }
 
     #[test]

@@ -159,6 +159,13 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
                 Key::N,
                 Action::ShowDialog(Dialog::NewChat),
             );
+            if app.dialog.is_none() && app.recording.is_none() {
+                key(
+                    Modifiers::COMMAND | Modifiers::SHIFT,
+                    Key::R,
+                    Action::Reminder(crate::reminders::Act::Shortcut),
+                );
+            }
         }
         if !editing_text {
             key(
@@ -1282,6 +1289,10 @@ pub const SHORTCUTS: &[(&str, &str)] = &[
     ),
     ("Ctrl+N", "New chat or message yourself"),
     ("Ctrl+E", "Archive or unarchive the open chat"),
+    (
+        "Ctrl+Shift+R",
+        "Remind me to send this text, or list reminders",
+    ),
     ("Ctrl+Shift+A", "Switch to the next linked number"),
     (
         "Ctrl+V",
@@ -1345,6 +1356,9 @@ pub fn does(locale: crate::i18n::Locale, what: &'static str) -> std::borrow::Cow
             "Walk the open chat's search results and jump to one",
         ),
         "Focus the message input" => gettext(locale, "Focus the message input"),
+        "Remind me to send this text, or list reminders" => {
+            gettext(locale, "Remind me to send this text, or list reminders")
+        }
         "Previous / next chat" => gettext(locale, "Previous / next chat"),
         "Previous / next chat, as in WhatsApp" => {
             gettext(locale, "Previous / next chat, as in WhatsApp")

@@ -34,6 +34,7 @@ mod receipts;
 mod reconcile;
 #[cfg(test)]
 mod reconcile_tests;
+mod reminders;
 mod scam;
 mod stars;
 mod stickers;
@@ -726,6 +727,7 @@ impl Archive {
         connection.execute_batch(events::SCHEMA)?;
         connection.execute_batch(pix::SCHEMA)?;
         connection.execute_batch(drafts::SCHEMA)?;
+        connection.execute_batch(reminders::SCHEMA)?;
         connection.execute_batch(stickers::SCHEMA)?;
         connection.execute_batch(favorites::SCHEMA)?;
         connection.execute_batch(stars::SCHEMA)?;
@@ -1787,6 +1789,7 @@ impl Archive {
              WHERE excluded.updated_at > drafts.updated_at",
             params![lid_chat, phone_chat],
         )?;
+        self.move_reminders(&lid_chat, &phone_chat)?;
         let changed = self.connection.execute(
             "INSERT INTO chats (id, name, kind, pinned, pinned_at, pin_updated_at,
                 muted_until, mute_updated_at, locked, lock_updated_at, archived, archive_updated_at)
@@ -2781,6 +2784,7 @@ impl Archive {
             .execute("DELETE FROM chats WHERE id = ?1", params![chat])?
             > 0;
         self.purge_chat_rows(chat)?;
+        self.delete_chat_reminders(chat)?;
         Ok(Removed { existed, media })
     }
 
@@ -3731,7 +3735,7 @@ impl Archive {
     /// Clears all archived data during unlinking.
     pub fn clear(&self) -> Result<()> {
         self.connection.execute_batch(
-            "DELETE FROM pix_key; DELETE FROM event_answers; DELETE FROM events; DELETE FROM poll_history; DELETE FROM poll_votes; DELETE FROM polls; DELETE FROM group_receipts; DELETE FROM edit_ids; DELETE FROM messages; DELETE FROM stars; DELETE FROM motion_clips; DELETE FROM statuses; DELETE FROM community_subgroups; DELETE FROM communities; DELETE FROM chats; DELETE FROM chat_removals; DELETE FROM message_removals; DELETE FROM pending_message_removals; DELETE FROM contacts; DELETE FROM meta; DELETE FROM lids; DELETE FROM drafts; DELETE FROM local_chat_labels; DELETE FROM local_labels; DELETE FROM removed_recent_stickers; DELETE FROM favorite_stickers; DELETE FROM favorites; DELETE FROM favorite_changes; DELETE FROM identities; DELETE FROM scam_dismissed;",
+            "DELETE FROM pix_key; DELETE FROM event_answers; DELETE FROM events; DELETE FROM poll_history; DELETE FROM poll_votes; DELETE FROM polls; DELETE FROM group_receipts; DELETE FROM edit_ids; DELETE FROM messages; DELETE FROM stars; DELETE FROM motion_clips; DELETE FROM statuses; DELETE FROM community_subgroups; DELETE FROM communities; DELETE FROM chats; DELETE FROM chat_removals; DELETE FROM message_removals; DELETE FROM pending_message_removals; DELETE FROM contacts; DELETE FROM meta; DELETE FROM lids; DELETE FROM drafts; DELETE FROM reminders; DELETE FROM local_chat_labels; DELETE FROM local_labels; DELETE FROM removed_recent_stickers; DELETE FROM favorite_stickers; DELETE FROM favorites; DELETE FROM favorite_changes; DELETE FROM identities; DELETE FROM scam_dismissed;",
         )
     }
 }
@@ -6083,6 +6087,17 @@ pub(crate) mod tests {
             .set_chat_labels(lid, std::slice::from_ref(&label.id))
             .unwrap();
         archive.set_draft(lid, "unsent", 100).unwrap();
+        archive
+            .save_reminder(&crate::reminders::Reminder {
+                id: 0,
+                chat: lid.into(),
+                text: "later".into(),
+                mentions: Vec::new(),
+                at: 200,
+                offset: 0,
+                announced: false,
+            })
+            .unwrap();
 
         assert!(archive.put_lid("9", "1").unwrap());
 
@@ -6103,6 +6118,7 @@ pub(crate) mod tests {
         assert!(archive.messages(lid, None, 50).unwrap().is_empty());
         assert_eq!(archive.chat_labels(phone).unwrap(), [label.id]);
         assert_eq!(archive.drafts().unwrap(), [(phone.into(), "unsent".into())]);
+        assert_eq!(archive.reminders().unwrap()[0].chat, phone);
         assert_eq!(archive.read_through(phone).unwrap(), None);
         let ephemeral_timestamp: Option<i64> = archive
             .connection

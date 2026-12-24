@@ -105,6 +105,12 @@ fn call_key(chat: &str) -> String {
     format!("call:{chat}")
 }
 
+/// The key a reminder's notification waits under: reading the chat, which
+/// takes back its messages' notifications, does not answer the reminder.
+fn reminder_key(chat: &str) -> String {
+    format!("reminder:{chat}")
+}
+
 /// Notifications that may still wait for a click. Each one waiting holds a
 /// thread, a runtime, and a D-Bus connection, about five file descriptors,
 /// and the desktop may never say it closed: KDE Plasma files notifications
@@ -229,6 +235,12 @@ impl Notifications {
         self.clear(account, &call_key(chat));
     }
 
+    /// Takes back a chat's reminder notification, or with an empty chat the
+    /// one about several.
+    pub fn clear_reminder(&mut self, account: &crate::model::AccountId, chat: &str) {
+        self.clear(account, &reminder_key(chat));
+    }
+
     /// Whether a notification for this chat may be shown at `now`. A chat
     /// whose notifications are `limited` is allowed once, then refused for
     /// `THROTTLE_WINDOW` counted from the notification that was shown;
@@ -326,7 +338,10 @@ impl Notifications {
         wake: impl Fn() + Send + 'static,
         limited: bool,
     ) {
-        let key = match target.message {
+        let key = match &target.message {
+            Some(message) if crate::reminders::targeted(message).is_some() => {
+                reminder_key(&target.chat)
+            }
             Some(_) => target.chat.clone(),
             None => call_key(&target.chat),
         };

@@ -19,7 +19,8 @@ protocol. These notes are for coding agents and new contributors.
   WhatsApp's terms forbid automated use, and it bans accounts for it, so such
   a feature would put every user's account at risk. Opening a chat from a
   link or `zapfast <number>`, which only shows the chat to the person, is
-  not automation.
+  not automation. Neither is a reminder to send: at its time it only tells the
+  person, whose own Enter sends the text. It must never gain a way to send.
 - Do not copy dependency source into this repository. For a dependency fix,
   use a fork under `github.com/crmne/` pinned to a commit and contribute the
   fix upstream; egui, winit and rodio already come from such
@@ -91,6 +92,7 @@ protocol. These notes are for coding agents and new contributors.
   (Calls, Updates, Communities and Starred are left through Chats or Escape,
   never toggled); Starred, Archived and
   Locked (while there are such chats; they open in the list column),
+  Reminders to send (while there are any; they open in a dialog),
   Settings and our own avatar at the bottom. While the list is hidden the
   chats' avatars fill it between the two (`chats::compact_list`); beside the
   list they would only repeat it. On macOS the traffic lights reach
@@ -435,6 +437,26 @@ protocol. These notes are for coding agents and new contributors.
   metadata only. `Command::FindUsername` asks the library, whose username
   lookup is experimental, only on the reader's click; the key
   (`usernames::Key`) is redacted from `Debug` and never stored or logged.
+- Reminders to send are `src/reminders.rs` (times, presets, the editor's
+  checks), `app/reminders.rs`, `ui/reminders.rs`, `archive/reminders.rs` and
+  `backend/worker/reminders.rs`. A person's text waits in the archive's
+  `reminders` table and, when due, is announced and offered to the message
+  field. It is not a scheduled message: WhatsApp forbids automated sending and
+  bans accounts for it, so none of these files may name a send, and
+  `no_reminder_code_can_send` reads their source for one. Nothing about a
+  reminder reaches WhatsApp, another device or the log (`Debug` leaves the text
+  and chat out). `at` is a Unix time, so a new time zone or a clock change never
+  moves it; `offset` only tells that the zone changed. The interface watches the
+  clock (`App::tick_reminders`, at the end of `background_frame`, asking for a
+  repaint at the next due time or within 30 s, which also notices a clock change
+  or a sleep). `announced` is stored and kept in memory too, so a restart or a
+  late `Event::Reminders` never notifies twice. The notification follows a
+  message's privacy rules and never raises the window; its target carries
+  `reminders::target(id)` where a message's has its id, so a click takes the same
+  way through the app lock and the accounts to `App::open_reminder`, which never
+  overwrites a draft, attachment, reply or edit without asking
+  (`View::Conflict`). `App::finish_reminders` drops a reminder once the person
+  sent its text. Deleting a chat deletes its reminders; clearing it keeps them.
 - The scam warning (`src/scam.rs`: word lists, no network, no log) covers only
   one-to-one chats with someone unsaved, never answered (`Archive::has_answered`)
   and not dismissed (`scam_dismissed`). `Worker::review_sender` runs it over the

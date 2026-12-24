@@ -1654,6 +1654,9 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                 });
                 return;
             }
+            if review_send.is_none() {
+                super::reminders::strip(app, ui, &chat.id);
+            }
             // A refused voice message waits in its own chat only.
             let unsent_voice = app
                 .unsent_voice
@@ -2461,7 +2464,7 @@ fn composer_pill(palette: &Palette) -> Frame {
 pub(crate) const STRIP_GAP: f32 = 3.0;
 
 /// Leaves [`STRIP_GAP`] below a strip, the layout's own spacing included.
-fn strip_gap(ui: &mut egui::Ui) {
+pub(crate) fn strip_gap(ui: &mut egui::Ui) {
     ui.add_space(STRIP_GAP - ui.spacing().item_spacing.y);
 }
 
@@ -2474,7 +2477,7 @@ const STRIP_RADIUS: u8 = 16;
 /// light theme is white on the chat rather than the grey interface surface.
 /// Its content starts 14 points in, so a reply's accent bar lines up with
 /// the composer's plus below it.
-fn strip_frame(palette: &Palette) -> Frame {
+pub(crate) fn strip_frame(palette: &Palette) -> Frame {
     Frame::new()
         .fill(palette.bubble_in)
         .corner_radius(CornerRadius::same(STRIP_RADIUS))

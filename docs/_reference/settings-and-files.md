@@ -25,6 +25,9 @@ On Linux:
 | Crash log | `~/.local/state/zapfast/panic.log` | Safe to delete |
 | Documents you save with **Save to Desktop** | Your Desktop folder, as the system names it (OneDrive redirection and the XDG user directory included) | Only when you click the button; ordinary files, yours to move or delete |
 
+The archive also holds what exists only here, such as drafts and [reminders to
+send](/using-zapfast/#reminders-to-send).
+
 Back up the archive if you need its history. WhatsApp sends only recent
 history to a new device, although ZapFast can request some older messages from
 the phone. Clearing the media cache makes ZapFast download attachments again.

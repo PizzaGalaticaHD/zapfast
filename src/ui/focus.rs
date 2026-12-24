@@ -12,6 +12,8 @@ pub enum Stop {
     Send,
     Attach,
     Emoji,
+    /// The buttons of the strip about the open chat's reminders.
+    ReminderStrip(u8),
     /// Staged-file review: the file strip and its controls.
     ReviewFile(usize),
     ReviewRemove(usize),
@@ -52,6 +54,7 @@ pub enum Stop {
     Starred,
     Archived,
     Locked,
+    Reminders,
     Settings,
     Profile,
     Back,

@@ -963,6 +963,10 @@ pub struct App {
     /// chat honours, and no other chat.
     pub(crate) list_focus_deferred: Option<ChatId>,
     pub focus_composer: bool,
+    /// The reminder being written in the dialog, and whose account it is.
+    pub reminder_editor: Option<(AccountId, crate::reminders::Editor)>,
+    /// A locked chat's reminder that opens once its folder does.
+    reminder_after_unlock: Option<(AccountId, i64)>,
     pub focus_search: bool,
     /// What the Settings page is filtered by.
     pub settings_search: String,
@@ -2074,6 +2078,8 @@ impl App {
             focus_messages: false,
             list_focus_deferred: None,
             focus_composer: false,
+            reminder_editor: None,
+            reminder_after_unlock: None,
             focus_search: false,
             settings_search: String::new(),
             focus_settings_search: false,
@@ -3295,6 +3301,7 @@ impl App {
             self.nav_history.forget(id);
         }
         self.drafts.remove(id);
+        self.reminders.retain(|reminder| reminder.chat != id);
         self.draft_mentions.remove(id);
         self.attachment_drafts.remove(id);
         self.typing.remove(id);
@@ -3320,6 +3327,7 @@ impl App {
             self.invalidate_composer_undo();
         }
         self.clear_chat_notifications(id);
+        self.leave_reminders(id);
         self.search_hits.retain(|message| message.chat != id);
         // A locked or deleted chat keeps none of its pinned words on screen.
         self.pins.remove(id);
@@ -4771,6 +4779,8 @@ impl App {
                     }
                 }
             }
+            Event::Reminders(list) => self.reminders_loaded(list),
+            Event::ReminderNotSaved(reminder) => self.reminder_not_saved(reminder),
             Event::Stars { chat, ids } => {
                 self.stars.insert(chat, ids.into_iter().collect());
             }
@@ -6211,6 +6221,7 @@ impl App {
                     self.close_info();
                 }
                 // Unsent text belongs to the account that was unlinked.
+                self.forget_reminders();
                 self.drafts.clear();
                 self.draft_mentions.clear();
                 self.attachment_drafts.clear();
@@ -6387,6 +6398,13 @@ impl App {
         self.sidebar_visible = true;
         // A locked chat's panel opened before this can be listed now.
         self.request_info_media_if_unloaded();
+        if let Some((account, id)) = self.reminder_after_unlock.take() {
+            self.actions
+                .push(Action::Reminder(crate::reminders::Act::Open {
+                    account,
+                    id,
+                }));
+        }
     }
 
     /// Empties a chat that stays listed. Search hits and anything pointing at
@@ -7826,6 +7844,9 @@ impl App {
         if text.is_empty() {
             return;
         }
+        if self.editing.is_none() {
+            self.finish_reminders(&chat, &text);
+        }
         if self.picker == Some(PickerTab::Emoji) {
             self.picker = None;
         }
@@ -8117,6 +8138,16 @@ impl App {
         self.store_draft(&chat, "");
         // The reply travels with the first attachment only.
         let mut quoting = self.reply_to.take();
+        // The reminders whose text goes out with these files are done.
+        let written: Vec<String> = self
+            .pending
+            .iter()
+            .map(|staged| staged.caption.trim().to_owned())
+            .filter(|text| !text.is_empty())
+            .collect();
+        for text in written {
+            self.finish_reminders(&chat, &text);
+        }
         self.captioned = None;
         self.before_attaching = Default::default();
         self.composer_mentions.clear();
@@ -9138,7 +9169,14 @@ impl App {
                     }
                 }
             }
+            Action::Reminder(act) => self.apply_reminder(act, ctx),
             Action::OpenMessage { chat, message } => {
+                // A clicked reminder comes this way, through the app lock.
+                if let Some(id) = crate::reminders::targeted(&message) {
+                    let account = self.account().id.clone();
+                    self.open_reminder(&account, id, ctx);
+                    return;
+                }
                 // A stored cross-chat quote may outlive its locally deleted source.
                 if self.chat(&chat).is_none() {
                     return;
@@ -10853,6 +10891,8 @@ impl App {
                 };
                 self.invite = None;
                 self.location_request = None;
+                self.reminder_editor = None;
+                self.reminder_after_unlock = None;
                 self.forward_search.clear();
                 self.forward_recipients.clear();
                 self.forward_reviewing = false;
@@ -12375,6 +12415,8 @@ impl App {
         self.hold_media();
         self.follow_receipts();
         self.sync_badge();
+        // Last, once a send of this frame has finished its reminder.
+        self.tick_reminders(ctx);
     }
 
     /// Forgets remembered profile pictures whose file is gone, in every
@@ -14644,6 +14686,7 @@ fn notification_eligible(chat: &Chat, now: i64, message_at: i64) -> bool {
 }
 
 mod calls;
+pub(crate) mod reminders;
 mod sharing;
 mod sticker_making;
 pub use calls::{CallLayout, CallPerson};

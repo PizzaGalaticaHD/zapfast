@@ -516,6 +516,75 @@ pub fn day_label(locale: Locale, unix_seconds: i64) -> String {
     }
 }
 
+/// A moment to come, as "Today at 18:00", "Tomorrow at 09:00", or with its
+/// date. One already past reads as [`moment_stamp`] says it.
+pub fn coming_stamp(locale: Locale, unix_seconds: i64) -> String {
+    let Some(when) = zoned(unix_seconds) else {
+        return String::new();
+    };
+    let time = hour_minute(&when);
+    let days = when
+        .date()
+        .since(today())
+        .map(|span| span.get_days())
+        .unwrap_or(i32::MAX);
+    match days {
+        ..0 => moment_stamp(locale, unix_seconds),
+        0 => crate::i18n::gettext(locale, "Today at {time}").replace("{time}", &time),
+        1 => crate::i18n::gettext(locale, "Tomorrow at {time}").replace("{time}", &time),
+        _ => crate::i18n::gettext(locale, "{date} at {time}")
+            .replace("{date}", &long_date(locale, when.date()))
+            .replace("{time}", &time),
+    }
+}
+
+/// A day to come on a small button: "Today", "Tomorrow", or "Fri 25".
+pub fn day_choice(locale: Locale, date: Date) -> String {
+    let today = today();
+    if date == today {
+        return crate::i18n::gettext(locale, "Today").into_owned();
+    }
+    if today.tomorrow().ok() == Some(date) {
+        return crate::i18n::gettext(locale, "Tomorrow").into_owned();
+    }
+    let weekday: String = weekday_name(locale, date.weekday())
+        .chars()
+        .take(3)
+        .collect();
+    format!("{weekday} {}", date.day())
+}
+
+/// The moment a local day and time name, and whether that time exists. When
+/// the clocks go forward some do not: the moment is then as far past the gap
+/// as the time was into it. A time the clocks repeat is the first of the two.
+pub fn local_moment(date: Date, hour: i8, minute: i8) -> Option<(i64, bool)> {
+    let wanted = date.at(hour, minute, 0, 0);
+    let when = wanted.to_zoned_datetime(zone()).ok()?;
+    Some((when.timestamp().as_second(), when.datetime() == wanted))
+}
+
+/// Seconds east of UTC here at a moment, daylight saving time included.
+pub fn utc_offset(unix_seconds: i64) -> Option<i32> {
+    zoned(unix_seconds).map(|when| when.offset().seconds())
+}
+
+/// An offset from UTC as "UTC−03:00".
+pub fn offset_label(seconds: i32) -> String {
+    let sign = if seconds < 0 { '−' } else { '+' };
+    let minutes = seconds.abs() / 60;
+    format!("UTC{sign}{:02}:{:02}", minutes / 60, minutes % 60)
+}
+
+/// The local time zone at a moment, as "America/Sao_Paulo, UTC−03:00", or
+/// only the offset for a zone without a name.
+pub fn zone_label(unix_seconds: i64) -> String {
+    let offset = offset_label(utc_offset(unix_seconds).unwrap_or_default());
+    match zone().iana_name() {
+        Some(name) => format!("{name}, {offset}"),
+        None => offset,
+    }
+}
+
 /// Local calendar day used to group messages.
 pub fn day_key(unix_seconds: i64) -> Option<Date> {
     zoned(unix_seconds).map(|when| when.date())

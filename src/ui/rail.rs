@@ -1,6 +1,7 @@
 //! The navigation rail on the left of the chat list, as WhatsApp's desktop
 //! clients have it: Chats, Calls, Updates and Communities at the top;
-//! Starred, Archived and Locked chats (while there are any), Settings and our
+//! Starred, Archived and Locked chats and the reminders to send (while there
+//! are any), Settings and our
 //! own avatar (the account switcher) at the bottom. While the chat list is
 //! hidden, the chats'
 //! avatars fill the rail between the two, so every chat is still one click
@@ -10,7 +11,7 @@ use egui::{Frame, Margin, Rect, Sense, Vec2, vec2};
 
 use crate::app::App;
 use crate::i18n::gettext;
-use crate::model::{Action, Page};
+use crate::model::{Action, Dialog, Page};
 use crate::theme::{self, Icon, Palette};
 
 use super::focus::{Stop, TabStop};
@@ -104,6 +105,8 @@ pub enum Destination {
     Archived,
     Locked,
     Settings,
+    /// The reminders to send, while there are any. They open in a dialog.
+    Reminders,
 }
 
 impl Destination {
@@ -121,6 +124,7 @@ impl Destination {
             Self::Archived => chats && app.show_archived,
             Self::Locked => chats && app.locked_folder_open(),
             Self::Settings => matches!(app.page, Page::Settings | Page::Wallpaper),
+            Self::Reminders => matches!(app.dialog, Some(Dialog::Reminders(_))),
         }
     }
 
@@ -131,6 +135,7 @@ impl Destination {
             Self::AllUnread => app.offers_all_unread(),
             Self::Archived => app.archived_count() > 0 || app.show_archived,
             Self::Locked => app.locked_count() > 0 || app.locked_folder_open(),
+            Self::Reminders => app.has_reminders(),
             _ => true,
         }
     }
@@ -139,6 +144,11 @@ impl Destination {
     /// a toggle but Settings, whose button closes it again as Escape does.
     pub fn actions(self, app: &App) -> Vec<Action> {
         let mut actions = Vec::new();
+        if self == Self::Reminders {
+            // A dialog over whatever is on screen.
+            actions.push(Action::Reminder(crate::reminders::Act::Show(None)));
+            return actions;
+        }
         // Every other destination but Settings leaves every account's
         // unread chats, which are not a toggle either.
         if app.show_all_unread && !matches!(self, Self::AllUnread | Self::Settings) {
@@ -207,6 +217,7 @@ impl Destination {
                 }
             }
             Self::Settings => actions.push(Action::ToggleSettings),
+            Self::Reminders => {}
         }
         actions
     }
@@ -265,6 +276,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
             Destination::Starred,
             Destination::Archived,
             Destination::Locked,
+            Destination::Reminders,
             Destination::Settings,
         ]
         .into_iter()
@@ -461,6 +473,14 @@ fn destination_button(
             Stop::Locked,
             gettext(app.locale, "Locked").into_owned(),
         ),
+        Destination::Reminders => {
+            badge = app.due_reminders();
+            (
+                Icon::Clock,
+                Stop::Reminders,
+                gettext(app.locale, "Reminders to send").into_owned(),
+            )
+        }
         // Same as before the rail: the label says what the click does now.
         Destination::Settings => {
             let text = if lit {

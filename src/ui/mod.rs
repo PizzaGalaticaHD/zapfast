@@ -35,6 +35,7 @@ pub mod picker;
 mod pix;
 pub mod polls;
 pub mod rail;
+pub(crate) mod reminders;
 mod scam;
 mod send_quality;
 pub mod settings;

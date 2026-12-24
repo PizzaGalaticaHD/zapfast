@@ -2924,6 +2924,8 @@ pub enum Dialog {
         chat: ChatId,
         message: String,
     },
+    /// The reminders to send, or the one being written.
+    Reminders(crate::reminders::View),
     PollResults {
         chat: ChatId,
         message: String,
@@ -3251,6 +3253,8 @@ pub enum Action {
         /// Quoted message id.
         quoting: Option<crate::model::ReplyTarget>,
     },
+    /// Something about a reminder. None of it sends a message.
+    Reminder(crate::reminders::Act),
     /// Sends a spot as a location message.
     SendLocation {
         chat: ChatId,
