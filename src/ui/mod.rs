@@ -1,6 +1,7 @@
 //! Window layout: panels, overlays, keyboard shortcuts.
 
 pub mod accounts;
+pub(crate) mod attach_menu;
 mod attachment_preview;
 mod blocking;
 pub mod call;
@@ -8,9 +9,11 @@ pub mod calls;
 mod chat_export;
 pub mod chats;
 pub mod communities;
+mod contact_share;
 pub mod conversation;
 pub(crate) mod desktop_save;
 pub mod dialogs;
+mod events;
 pub(crate) mod focus;
 mod glass;
 pub mod image_editor;
@@ -29,6 +32,7 @@ pub mod new_group;
 pub(crate) mod overlay;
 pub mod pane;
 pub mod picker;
+mod pix;
 pub mod polls;
 pub mod rail;
 mod scam;

@@ -456,6 +456,26 @@ protocol. These notes are for coding agents and new contributors.
   History request timestamps are Unix seconds: the library argument and wire
   field misleadingly end in `Ms`. Do not multiply archive timestamps by 1,000.
   A repeated poll question with no usable vote snapshot cannot finish recovery.
+- The plus menu is `ui/attach_menu.rs` (`Item::ALL` is its order, `blocker` why
+  a chat does not take an item). What it adds to other modules goes through one
+  umbrella variant each, `Action::Share`, `Command::Share` and `Event::Share`,
+  with their enums and the per-account `ShareState` in `src/sharing.rs`, applied
+  in `app/sharing.rs` and `backend/worker/sharing.rs`. A dialog that sends
+  (`ui/contact_share.rs`, `ui/events.rs`, `ui/pix.rs`) shows what goes first and
+  sends only to the chat it was opened from, while it is on screen.
+- Events (`event_card.rs`, `backend/worker/events.rs`, `archive/events.rs`) use
+  `client.events()`, which refuses channels and broadcast lists and cannot carry
+  a chat's disappearing timer. `events` keeps the creator as it was on the wire
+  with the 32-byte secret; `event_answers` keeps each person's newest answer,
+  sealed until `polish_event` can open it, since an answer may arrive before its
+  event or under a privacy id. Canceling is an edit that repeats the whole event
+  with `is_canceled`. `EventState` is never stored in the message.
+- The Pix key (`src/pix.rs`) is one row of the encrypted archive and goes out as
+  plain text: whatsapp-rust's notes on native flows record the server refusing a
+  stanza named `payment_info` (473), and nothing shows that a personal account's
+  linked device gets one delivered and drawn any other way. `PixKey` and `PixDraft` hide their contents from `Debug`; never log
+  an error that could quote one. A received `payment_info` with a
+  `pix_static_code` becomes a local copy action, never a reply.
 - Chat ids are canonical strings: a chat behind a privacy id (`@lid`) is
   filed under its phone number once the mapping is known. Use
   `Worker::canonical` for anything that arrives as a `Jid`.

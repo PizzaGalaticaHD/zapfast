@@ -270,6 +270,9 @@ fn readable(content: &Content) -> String {
                 .collect::<Vec<_>>()
                 .join("\n")
         ),
+        Content::Event { event } => {
+            format!("Event: {}", event.text(crate::i18n::Locale::English))
+        }
         Content::Location {
             latitude,
             longitude,

@@ -52,6 +52,7 @@ mod device_store;
 mod disappearing;
 mod download_folders;
 mod early_events;
+mod events;
 use early_events::WaitingReaction;
 mod favorite_chats;
 mod group_admin;
@@ -64,6 +65,7 @@ mod poll_history;
 mod polls;
 mod prefetch;
 mod scam;
+mod sharing;
 mod star_recovery;
 mod statuses;
 mod sticker_making;
@@ -1534,6 +1536,7 @@ pub async fn run(
     worker.backfill();
     worker.backfill_wrapped_stickers();
     worker.backfill_extended_polls();
+    worker.backfill_events();
     worker.backfill_media_albums();
     worker.backfill_video_notes();
     worker.backfill_view_once();
@@ -2356,9 +2359,19 @@ struct ParsedChat {
     messages: Vec<ParsedMessage>,
     revoked: Vec<String>,
     poll_updates: Vec<HistoryPollUpdate>,
+    event_answers: Vec<HistoryEventAnswer>,
     reactions: Vec<HistoryReaction>,
     clips: Vec<HistoryClip>,
     pins: Vec<HistoryPin>,
+}
+
+/// A sealed event answer from history.
+struct HistoryEventAnswer {
+    id: String,
+    sender: Option<String>,
+    from_me: bool,
+    timestamp: i64,
+    answer: wa::message::EncEventResponseMessage,
 }
 
 /// A motion photo's clip from history, filed for its photo.
@@ -2444,6 +2457,8 @@ struct ParsedMessage {
     raw: Vec<u8>,
     poll_secret: Option<Vec<u8>>,
     poll_votes: Vec<wa::PollUpdate>,
+    /// Answers the phone attached to an event, already opened.
+    event_answers: Vec<wa::EventResponse>,
     /// The phone's per-recipient receipts for one of our messages. A group's
     /// list may name only some of its members.
     receipts: Vec<wa::UserReceipt>,
@@ -6394,6 +6409,17 @@ impl Worker {
             );
             return;
         }
+        if let Some(answer) = base.enc_event_response_message.as_option() {
+            self.ingest_event_answer(
+                &chat,
+                &info.id,
+                &info.source.sender.to_non_ad_string(),
+                from_me,
+                info.timestamp.as_millis(),
+                answer,
+            );
+            return;
+        }
         if let Some(pin) = base.pin_in_chat_message.as_option() {
             self.ingest_pin(&chat, pin, base, info.timestamp.as_secs(), &sender, from_me);
             return;
@@ -6458,6 +6484,7 @@ impl Worker {
         };
         let is_poll = matches!(row.content, Content::Poll { .. });
         self.remember_poll(&row, message, &info.source.sender.to_non_ad_string(), None);
+        self.remember_event(&row, message, &info.source.sender.to_non_ad_string(), None);
         // A new, normally delivered creation has no earlier votes to recover.
         // Offline delivery, PDO recovery and replay of an archived poll do not
         // establish that baseline: they may already have votes on the phone.
@@ -7822,6 +7849,17 @@ impl Worker {
                     }
                     poll_history_received = self.history_poll_votes(&row, &message.poll_votes);
                 }
+                if matches!(row.content, Content::Event { .. }) {
+                    if let Ok(raw) = wa::Message::decode_from_slice(&raw) {
+                        self.remember_event(
+                            &row,
+                            &raw,
+                            &poll_creator,
+                            message.poll_secret.as_deref(),
+                        );
+                    }
+                    self.history_event_answers(&row, &message.event_answers);
+                }
                 // History replays and on-demand chunks can repeat a message the
                 // archive already holds; keep the files it already downloaded.
                 let mut keep_raw = false;
@@ -7964,6 +8002,21 @@ impl Worker {
             }
             if had_pins {
                 self.emit_pins(&id);
+            }
+            for answer in chat.event_answers {
+                let sender = if answer.from_me {
+                    self.me()
+                } else {
+                    answer.sender.unwrap_or_else(|| chat.id.clone())
+                };
+                self.ingest_event_answer(
+                    &id,
+                    &answer.id,
+                    &sender,
+                    answer.from_me,
+                    answer.timestamp.saturating_mul(1000),
+                    &answer.answer,
+                );
             }
             for update in chat.poll_updates {
                 let sender = if update.from_me {
@@ -8505,6 +8558,12 @@ impl Worker {
             | Command::SendGif { chat, .. }
             | Command::SendLocation { chat, .. }
             | Command::CreatePoll { chat, .. } => Some(chat),
+            Command::Share(share) if share.destination().is_some() => share.destination(),
+            Command::Share(crate::sharing::ShareCommand::AnswerEvent { chat, .. })
+                if self.blocklist.contains(&self.canonical_str(chat)) =>
+            {
+                Some(chat)
+            }
             // A batch goes to every recipient or to none of them.
             Command::Forward { to_chats, .. } => to_chats
                 .iter()
@@ -8539,6 +8598,8 @@ impl Worker {
                     chat: chat.clone(),
                     error: Some(error),
                 });
+            } else if let Command::Share(share) = command {
+                self.refuse_share(share, error);
             } else {
                 self.emit(Event::Error(error));
             }
@@ -8670,6 +8731,7 @@ impl Worker {
                 preview,
             } => self.send_text(chat, text, quoting, mentions, preview),
             Command::FetchLinkPreview { url } => self.fetch_link_preview(url),
+            Command::Share(share) => self.handle_share(share),
             Command::SendLocation {
                 chat,
                 latitude,
@@ -11667,6 +11729,7 @@ impl Worker {
                 | Content::Unsupported { .. }
                 | Content::PhoneOnly { .. }
                 | Content::Poll { .. }
+                | Content::Event { .. }
                 | Content::DisappearingTimer { .. }
         ) || matches!(&source.content, Content::Interactive { card, .. }
             if !card.as_ref().is_some_and(|card| card.is_reply()))
@@ -11861,6 +11924,7 @@ impl Worker {
     /// Refreshes stored quote ids and names with current mappings.
     fn polish(&self, message: &mut Message) {
         self.polish_poll(message);
+        self.polish_event(message);
         if let Some(quoted) = message.quoted.as_mut() {
             if let Some(chat) = quoted.chat.as_mut() {
                 *chat = self.canonical_str(chat);
@@ -14717,6 +14781,36 @@ fn silence_everyone(context: &mut wa::ContextInfo) {
     }
 }
 
+/// A name on one line: a newline would end a vCard property early.
+fn card_line(name: &str) -> String {
+    name.split(char::is_control)
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The vCard of a contact sent as a card: a name and a mobile number tagged with
+/// its WhatsApp account, which is how WhatsApp builds one.
+fn contact_vcard(name: &str, phone: &str) -> String {
+    // `\`, `;` and `,` separate or escape parts of a vCard value.
+    let name = card_line(name)
+        .replace('\\', "\\\\")
+        .replace(';', "\\;")
+        .replace(',', "\\,");
+    format!(
+        "BEGIN:VCARD\nVERSION:3.0\nN:;{name};;;\nFN:{name}\nTEL;type=CELL;waid={phone}:+{phone}\nEND:VCARD"
+    )
+}
+
+fn outgoing_contact(name: &str, vcard: &str) -> wa::Message {
+    let mut message = wa::Message::default();
+    let mut contact = wa::message::ContactMessage::default();
+    contact.display_name = Some(name.to_owned());
+    contact.vcard = Some(vcard.to_owned());
+    message.contact_message = MessageField::some(contact);
+    message
+}
+
 /// A location message: the coordinates and nothing else, because a computer
 /// has no place name to send. A quote rides inside the location, where a
 /// phone puts it.
@@ -14780,6 +14874,12 @@ fn context_of(base: &wa::Message) -> Option<&wa::ContextInfo> {
     }
     if let Some(poll) = polls::definition(base) {
         return poll.context_info.as_option();
+    }
+    if let Some(event) = base.event_message.as_option() {
+        return event.context_info.as_option();
+    }
+    if let Some(invite) = base.event_invite_message.as_option() {
+        return invite.context_info.as_option();
     }
     if let Some(request) = base.request_location_message.as_option() {
         return request.context_info.as_option();
@@ -15234,8 +15334,8 @@ fn classify_base(base: &wa::Message) -> Option<Content> {
     if base.group_invite_message.is_set() {
         return unsupported("group invite");
     }
-    if base.event_message.is_set() {
-        return unsupported("event");
+    if let Some(event) = events::content(base) {
+        return Some(event);
     }
     if let Some(pack) = base.sticker_pack_message.as_option() {
         return Some(stickers::sticker_pack_content(pack));
@@ -16549,6 +16649,7 @@ fn parse_conversation(conversation: wa::Conversation) -> ParsedChat {
     let mut messages = Vec::new();
     let mut revoked = Vec::new();
     let mut poll_updates = Vec::new();
+    let mut event_answers = Vec::new();
     let mut reactions = Vec::new();
     let mut clips = Vec::new();
     let mut pins = Vec::new();
@@ -16593,6 +16694,7 @@ fn parse_conversation(conversation: wa::Conversation) -> ParsedChat {
                     raw: Vec::new(),
                     poll_secret: None,
                     poll_votes: Vec::new(),
+                    event_answers: Vec::new(),
                     receipts: Vec::new(),
                     sealed_edit: None,
                     edit_id: None,
@@ -16771,6 +16873,16 @@ fn parse_conversation(conversation: wa::Conversation) -> ParsedChat {
             });
             continue;
         }
+        if let Some(answer) = base.enc_event_response_message.as_option() {
+            event_answers.push(HistoryEventAnswer {
+                id,
+                sender,
+                from_me,
+                timestamp,
+                answer: answer.clone(),
+            });
+            continue;
+        }
         if let Some((parent, raw)) = motion_clip(base) {
             clips.push(HistoryClip {
                 parent,
@@ -16903,6 +17015,7 @@ fn parse_conversation(conversation: wa::Conversation) -> ParsedChat {
                 })
             },
             poll_votes: info.poll_updates.clone(),
+            event_answers: info.event_responses.clone(),
             receipts: if from_me {
                 info.user_receipt.clone()
             } else {
@@ -16953,6 +17066,7 @@ fn parse_conversation(conversation: wa::Conversation) -> ParsedChat {
         revoked,
         clips,
         poll_updates,
+        event_answers,
         reactions,
         pins,
     }
@@ -17728,6 +17842,36 @@ mod tests {
         assert!(played_receipt_goes(false, true));
         // Off, but the library does not know yet: it would tell the sender.
         assert!(!played_receipt_goes(false, false));
+    }
+
+    #[test]
+    fn a_contact_card_escapes_the_characters_a_vcard_reserves() {
+        let card = contact_vcard(r"Silva; João, Jr \ filho", "5511999990000");
+        assert!(
+            card.contains("\nFN:Silva\\; João\\, Jr \\\\ filho\n"),
+            "{card}"
+        );
+    }
+
+    #[test]
+    fn a_contact_card_carries_the_name_and_the_whatsapp_number() {
+        let card = contact_vcard("Ana\nSilva", "5511999990000");
+        let lines: Vec<&str> = card.lines().collect();
+        assert_eq!(
+            lines,
+            [
+                "BEGIN:VCARD",
+                "VERSION:3.0",
+                "N:;Ana Silva;;;",
+                "FN:Ana Silva",
+                "TEL;type=CELL;waid=5511999990000:+5511999990000",
+                "END:VCARD",
+            ]
+        );
+        let message = outgoing_contact("Ana", &card);
+        let sent = message.contact_message.as_option().expect("contact");
+        assert_eq!(sent.display_name.as_deref(), Some("Ana"));
+        assert_eq!(sent.vcard.as_deref(), Some(card.as_str()));
     }
 
     #[test]
@@ -29672,6 +29816,7 @@ mod chat_removal_tests {
                         raw: Vec::new(),
                         poll_secret: None,
                         poll_votes: Vec::new(),
+                        event_answers: Vec::new(),
                         receipts: Vec::new(),
                         sealed_edit: None,
                         edit_id: None,
@@ -29680,6 +29825,7 @@ mod chat_removal_tests {
                 revoked: Vec::new(),
                 clips: Vec::new(),
                 poll_updates: Vec::new(),
+                event_answers: Vec::new(),
                 reactions: Vec::new(),
                 pins: Vec::new(),
             }],

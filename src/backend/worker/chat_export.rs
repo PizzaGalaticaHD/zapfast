@@ -306,7 +306,7 @@ mod tests {
         // Written into the exported file, for whoever reads it, and the SQL
         // the archive is read with: no words of the interface's. Each as the
         // archive writes it, escapes and all, which is how they are read.
-        const WRITTEN: [&str; 9] = [
+        const WRITTEN: [&str; 10] = [
             "ZapFast chat export: {}",
             "Times are UTC. Only locally saved messages are included.",
             r"No history or attachments were downloaded for this export.\n",
@@ -314,6 +314,7 @@ mod tests {
             "Sticker pack: {name}{}",
             r"Contact: {display_name}\n{vcard}",
             r"Poll: {question}\n{}",
+            "Event: {}",
             r"Location: {}\n{}\nhttps://maps.google.com/?q={latitude},{longitude}",
             "Live location (last saved position): https://maps.google.com/?q={latitude},{longitude}",
         ];

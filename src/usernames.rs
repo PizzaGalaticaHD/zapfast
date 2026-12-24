@@ -328,6 +328,22 @@ mod tests {
     }
 
     #[test]
+    fn a_contact_card_never_gives_away_a_hidden_number() {
+        let mut app = app();
+        app.chats = vec![crate::model::Chat::new(ANA.into(), "Ana".into())];
+        let offered = |app: &App| {
+            crate::ui::dialogs::shareable_contacts(app, "")
+                .iter()
+                .any(|contact| contact.id == ANA)
+        };
+        assert!(offered(&app));
+        know(&mut app, Some("ana.lima"), Some(Disclosure::Hidden));
+        assert!(!offered(&app));
+        know(&mut app, Some("ana.lima"), Some(Disclosure::Shown));
+        assert!(offered(&app));
+    }
+
+    #[test]
     fn a_username_stands_where_the_number_would() {
         let mut app = app();
         know(&mut app, Some("ana.lima"), None);

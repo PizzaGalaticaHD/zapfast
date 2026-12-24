@@ -628,7 +628,7 @@ mod tests {
         assert_eq!(worker.archive.raw(PEER, "original").unwrap(), Some(raw));
         assert_eq!(
             worker.archive.meta("interactive_text").unwrap().as_deref(),
-            Some("5")
+            Some("6")
         );
     }
 

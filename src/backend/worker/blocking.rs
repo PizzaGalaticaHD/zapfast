@@ -206,6 +206,10 @@ impl Worker {
                 ));
                 return;
             }
+            Command::Share(share) => {
+                self.refuse_share(share, "Unblock this contact to send messages.".into());
+                return;
+            }
             Command::CreatePoll { chat, .. } => {
                 self.emit(Event::PollCreated {
                     chat,

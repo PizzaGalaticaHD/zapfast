@@ -294,6 +294,43 @@ fn time_of_day(hour: i8, minute: i8, twelve_hour: bool) -> String {
     }
 }
 
+/// The local day and time as one moment. A time a clock change skips is the
+/// one the clock jumps to.
+pub fn local_moment(date: Date, hour: i8, minute: i8) -> Option<i64> {
+    if !(0..24).contains(&hour) || !(0..60).contains(&minute) {
+        return None;
+    }
+    let when = date.at(hour, minute, 0, 0).to_zoned_datetime(zone()).ok()?;
+    Some(when.timestamp().as_second())
+}
+
+/// A day as a form's date field starts out: "05/03/2027".
+pub fn typed_date(unix_seconds: i64) -> String {
+    zoned(unix_seconds)
+        .map(|when| {
+            let date = when.date();
+            format!("{:02}/{:02}/{}", date.day(), date.month(), date.year())
+        })
+        .unwrap_or_default()
+}
+
+/// A time as a form's time field starts out, always on the 24-hour clock.
+pub fn typed_time(unix_seconds: i64) -> String {
+    zoned(unix_seconds)
+        .map(|when| format!("{:02}:{:02}", when.hour(), when.minute()))
+        .unwrap_or_default()
+}
+
+/// A moment with its weekday, date and time, past or to come.
+pub fn full_stamp(locale: Locale, unix_seconds: i64) -> String {
+    let Some(when) = zoned(unix_seconds) else {
+        return String::new();
+    };
+    crate::i18n::gettext(locale, "{date} at {time}")
+        .replace("{date}", &long_date(locale, when.date()))
+        .replace("{time}", &hour_minute(&when))
+}
+
 /// Local message time such as "14:05".
 pub fn clock(unix_seconds: i64) -> String {
     zoned(unix_seconds)

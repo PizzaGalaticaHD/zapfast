@@ -72,13 +72,21 @@ jobs:
                       sticker-maker-trim sticker-maker-sound sticker-maker-recording sticker-maker-preview assistant-reply \
                       assistant-reply-end unsupported interactive-document usernames username-info \
                       username-find username-key scam-warning scam-report location-request \
-                      location-share desktop-save captions captions-audio; do
+                      location-share desktop-save captions captions-audio \
+                      composer-tools composer-tools,portuguese camera,portuguese send-contact \
+                      send-contact-preview,portuguese event-create event-create,portuguese \
+                      shared-cards shared-cards,portuguese event event,portuguese event-answers \
+                      event-cancel,portuguese pix-form,portuguese pix-send pix-send,portuguese; do
             for theme in dark light; do
               suffix=''; [ "$theme" = light ] && suffix=',light'
               LIBGL_ALWAYS_SOFTWARE=1 timeout 60 xvfb-run -a -s '-screen 0 1400x1000x24' \
                 target/debug/zapfast --demo --demo-page "$page$suffix" --demo-shot "shots/$page-$theme.png" || echo "failed: $page $theme"
             done
           done
+          # The plus menu in a window too short for all of its items.
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 60 xvfb-run -a -s '-screen 0 1400x1000x24' \
+            target/debug/zapfast --demo --demo-size 900x340 --demo-page composer-tools \
+            --demo-shot shots/composer-tools-short.png || echo "failed: composer-tools short"
           ls -l shots
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && runner.os == 'Linux' }}

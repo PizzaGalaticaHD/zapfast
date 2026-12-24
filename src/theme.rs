@@ -928,6 +928,7 @@ fastframe_icons::icons! {
         Pause => lucide "pause",
         Pencil => lucide "pencil",
         Phone => "phone",
+        Pix => "pix",
         PhoneIncoming => "phone-incoming",
         PhoneMissed => "phone-missed",
         PhoneOff => "phone-off",

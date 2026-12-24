@@ -19,13 +19,16 @@ pub mod chat_export;
 pub use calls::CALL_LOG_LIMIT;
 mod drafts;
 mod encryption;
+mod events;
 pub use encryption::{archive_key_identity, copy_archive_key, forget_archive_key};
+pub use events::EventAnswerRow;
 mod favorites;
 pub use favorites::Favorite;
 mod labels;
 pub use labels::{DEFAULT_COLOR, LABEL_LIMIT, NAME_LIMIT};
 mod pins;
 pub use pins::{Pinned, Pinner};
+mod pix;
 mod polls;
 mod receipts;
 mod reconcile;
@@ -720,6 +723,8 @@ impl Archive {
         connection.execute_batch(SCHEMA)?;
         connection.execute_batch(labels::SCHEMA)?;
         connection.execute_batch(polls::SCHEMA)?;
+        connection.execute_batch(events::SCHEMA)?;
+        connection.execute_batch(pix::SCHEMA)?;
         connection.execute_batch(drafts::SCHEMA)?;
         connection.execute_batch(stickers::SCHEMA)?;
         connection.execute_batch(favorites::SCHEMA)?;
@@ -1755,6 +1760,7 @@ impl Archive {
             "INSERT OR IGNORE INTO polls (chat, id, creator, secret) SELECT ?2, id, creator, secret FROM polls WHERE chat = ?1",
             params![lid_chat, phone_chat],
         )?;
+        self.move_events(&lid_chat, &phone_chat)?;
         transaction.execute(
             "INSERT OR IGNORE INTO poll_history (chat, id) SELECT ?2, id FROM poll_history WHERE chat = ?1",
             params![lid_chat, phone_chat],
@@ -2802,6 +2808,8 @@ impl Archive {
             "edit_ids",
             "polls",
             "poll_history",
+            "events",
+            "event_answers",
             "local_chat_labels",
             "drafts",
             "stars",
@@ -3723,7 +3731,7 @@ impl Archive {
     /// Clears all archived data during unlinking.
     pub fn clear(&self) -> Result<()> {
         self.connection.execute_batch(
-            "DELETE FROM poll_history; DELETE FROM poll_votes; DELETE FROM polls; DELETE FROM group_receipts; DELETE FROM edit_ids; DELETE FROM messages; DELETE FROM stars; DELETE FROM motion_clips; DELETE FROM statuses; DELETE FROM community_subgroups; DELETE FROM communities; DELETE FROM chats; DELETE FROM chat_removals; DELETE FROM message_removals; DELETE FROM pending_message_removals; DELETE FROM contacts; DELETE FROM meta; DELETE FROM lids; DELETE FROM drafts; DELETE FROM local_chat_labels; DELETE FROM local_labels; DELETE FROM removed_recent_stickers; DELETE FROM favorite_stickers; DELETE FROM favorites; DELETE FROM favorite_changes; DELETE FROM identities; DELETE FROM scam_dismissed;",
+            "DELETE FROM pix_key; DELETE FROM event_answers; DELETE FROM events; DELETE FROM poll_history; DELETE FROM poll_votes; DELETE FROM polls; DELETE FROM group_receipts; DELETE FROM edit_ids; DELETE FROM messages; DELETE FROM stars; DELETE FROM motion_clips; DELETE FROM statuses; DELETE FROM community_subgroups; DELETE FROM communities; DELETE FROM chats; DELETE FROM chat_removals; DELETE FROM message_removals; DELETE FROM pending_message_removals; DELETE FROM contacts; DELETE FROM meta; DELETE FROM lids; DELETE FROM drafts; DELETE FROM local_chat_labels; DELETE FROM local_labels; DELETE FROM removed_recent_stickers; DELETE FROM favorite_stickers; DELETE FROM favorites; DELETE FROM favorite_changes; DELETE FROM identities; DELETE FROM scam_dismissed;",
         )
     }
 }
@@ -5703,6 +5711,9 @@ pub(crate) mod tests {
                  INSERT INTO poll_history (chat, id) VALUES ('{chat}', 'p1');
                  INSERT INTO poll_votes (chat, poll, voter, sender, update_id, at, from_me)
                      VALUES ('{chat}', 'p1', '{chat}', '{chat}', 'u1', 150, 0);
+                 INSERT INTO events (chat, id, creator, secret) VALUES ('{chat}', 'e1', '{chat}', x'00');
+                 INSERT INTO event_answers (chat, event, responder, sender, update_id, at, from_me)
+                     VALUES ('{chat}', 'e1', '{chat}', '{chat}', 'u1', 150, 0);
                  INSERT INTO group_receipts (chat, id, recipient) VALUES ('{chat}', 'm1', '{chat}');
                  INSERT INTO local_chat_labels (chat, label) VALUES ('{chat}', 'label-1');
                  INSERT INTO drafts (chat, text, updated_at) VALUES ('{chat}', 'unsent', 150);"
@@ -5819,13 +5830,15 @@ pub(crate) mod tests {
     }
 
     /// Every table keyed by chat besides `chats` itself.
-    const CHAT_TABLES: [&str; 8] = [
+    const CHAT_TABLES: [&str; 10] = [
         "messages",
         "motion_clips",
         "group_receipts",
         "polls",
         "poll_history",
         "poll_votes",
+        "events",
+        "event_answers",
         "local_chat_labels",
         "drafts",
     ];

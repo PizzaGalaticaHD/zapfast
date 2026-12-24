@@ -43,11 +43,17 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                     420.0_f32.min((ui.ctx().content_rect().width() - 48.0).max(1.0))
                 }
                 Dialog::NewChat => 420.0,
+                Dialog::SendContact(_)
+                | Dialog::CreateEvent(_)
+                | Dialog::SendPix(_)
+                | Dialog::EventAnswers { .. } => {
+                    420.0_f32.min((ui.ctx().content_rect().width() - 48.0).max(1.0))
+                }
                 Dialog::UnlockLockedChats | Dialog::ConfirmLockChat(_) => 380.0,
                 Dialog::ConfirmDeleteChat(_) | Dialog::JoinGroup | Dialog::ConfirmStartOver => {
                     380.0
                 }
-                Dialog::ConfirmClearChat(_) => 380.0,
+                Dialog::ConfirmClearChat(_) | Dialog::ConfirmCancelEvent { .. } => 380.0,
                 Dialog::ExportChat { .. } => {
                     380.0_f32.min((ui.ctx().content_rect().width() - 48.0).max(180.0))
                 }
@@ -104,6 +110,15 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Dialog::PairWithPhone => pair_with_phone(app, ui),
                 Dialog::NewContact => new_contact(app, ui),
                 Dialog::NewChat => new_chat(app, ui),
+                Dialog::SendContact(id) => super::contact_share::show(app, ui, &id),
+                Dialog::CreateEvent(id) => super::events::create(app, ui, &id),
+                Dialog::SendPix(id) => super::pix::show(app, ui, &id),
+                Dialog::EventAnswers { chat, message } => {
+                    super::events::guests(app, ui, &chat, &message)
+                }
+                Dialog::ConfirmCancelEvent { chat, message } => {
+                    super::events::confirm_cancel(app, ui, &chat, &message)
+                }
                 Dialog::UnlockLockedChats => unlock_locked_chats(app, ui),
                 Dialog::ConfirmLockChat(id) => confirm_lock_chat(app, ui, &id),
                 Dialog::ConfirmDeleteChat(id) => confirm_delete_chat(app, ui, &id),
@@ -594,6 +609,37 @@ fn new_chat(app: &mut App, ui: &mut egui::Ui) {
 /// one-to-one chats, without ourselves or a locked chat, matching `needle`
 /// (a `search_key`) by name or number.
 pub(super) fn contact_choices(app: &App, needle: &str) -> Vec<crate::model::Contact> {
+    matching_contacts(app, needle, |id| {
+        !app.chat(id).is_some_and(|chat| chat.locked)
+    })
+}
+
+/// The people Send contact offers: saved contacts, and people with an unlocked
+/// one-to-one chat. A chat lock hides the conversation, not an address-book
+/// entry, and someone only seen in a group is not offered. Nor is someone whose
+/// number is not ours to see: the card would give it away.
+pub(crate) fn shareable_contacts(app: &App, needle: &str) -> Vec<crate::model::Contact> {
+    matching_contacts(app, needle, |id| {
+        if app.number_withheld(id) {
+            return false;
+        }
+        app.chat(id).is_some_and(|chat| !chat.locked)
+            || app
+                .contacts
+                .get(id)
+                .and_then(|contact| contact.full_name.as_deref())
+                .is_some_and(|name| !name.is_empty())
+    })
+}
+
+/// The contacts and one-to-one chats with a phone number, without ourselves,
+/// that `offered` accepts and `needle` matches, by name.
+fn matching_contacts(
+    app: &App,
+    needle: &str,
+    offered: impl Fn(&str) -> bool,
+) -> Vec<crate::model::Contact> {
+    let number = number_query(needle);
     let mut contacts = app.contacts.clone();
     for chat in &app.chats {
         if chat.kind == crate::model::ChatKind::Direct {
@@ -611,17 +657,31 @@ pub(super) fn contact_choices(app: &App, needle: &str) -> Vec<crate::model::Cont
         .filter(|contact| {
             crate::model::phone_of(&contact.id).is_some()
                 && app.me.as_deref() != Some(contact.id.as_str())
-                && !app.chat(&contact.id).is_some_and(|chat| chat.locked)
+                && offered(&contact.id)
                 && (needle.is_empty()
                     || crate::util::search_matches(
                         &crate::util::search_key(&app.display_name(&contact.id)),
                         needle,
                     )
+                    || number.as_deref().is_some_and(|digits| {
+                        app.visible_digits(&contact.id)
+                            .is_some_and(|phone| phone.contains(digits))
+                    })
                     || app.identity_matches(&contact.id, needle))
         })
         .collect();
     contacts.sort_by_key(|contact| crate::util::search_key(&app.display_name(&contact.id)));
     contacts
+}
+
+/// The digits of a query written as a phone number, such as `+55 (11) 9000-0000`.
+/// `None` when it has no digit or has anything a number is not written with.
+fn number_query(needle: &str) -> Option<String> {
+    let written_as_number = needle
+        .chars()
+        .all(|c| c.is_ascii_digit() || c.is_whitespace() || "+-().".contains(c));
+    let digits: String = needle.chars().filter(char::is_ascii_digit).collect();
+    (written_as_number && !digits.is_empty()).then_some(digits)
 }
 
 /// Draws recipient selection or, for two or more recipients, their

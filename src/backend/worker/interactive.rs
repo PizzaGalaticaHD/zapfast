@@ -63,6 +63,9 @@ impl Text {
             self.omitted = true;
             return;
         };
+        if name.is_some_and(|name| name.starts_with("payment_")) && self.pix_keys(&value) {
+            return;
+        }
         let label = value
             .get("display_text")
             .and_then(|v| v.as_str())
@@ -76,6 +79,50 @@ impl Text {
             action,
             replies,
         );
+    }
+
+    /// A Pix key someone passed on: its kind and holder as text, and the key
+    /// itself as the button that copies it. Tells whether there was one. The
+    /// rest of a payment's fields stays out, and nothing here pays.
+    fn pix_keys(&mut self, value: &serde_json::Value) -> bool {
+        let Some(settings) = value.get("payment_settings").and_then(|v| v.as_array()) else {
+            return false;
+        };
+        let mut found = false;
+        for setting in settings {
+            let Some(pix) = setting.get("pix_static_code") else {
+                continue;
+            };
+            let field = |name| {
+                pix.get(name)
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|v| !v.is_empty() && v.chars().count() <= 200)
+            };
+            let Some(key) = field("key") else {
+                continue;
+            };
+            // Only the kinds Pix has are named; any other text is not shown.
+            let kind = field("key_type")
+                .and_then(crate::pix::PixKind::from_code)
+                .map(|kind| match kind {
+                    crate::pix::PixKind::Cpf | crate::pix::PixKind::Cnpj => {
+                        format!("Pix ({})", kind.code())
+                    }
+                    _ => "Pix".to_owned(),
+                })
+                .unwrap_or_else(|| "Pix".to_owned());
+            self.push(Some(&kind));
+            self.push(field("merchant_name"));
+            self.action(
+                Some(key),
+                None,
+                InteractiveAction::Copy(key.to_owned()),
+                Vec::new(),
+            );
+            found = true;
+        }
+        found
     }
 
     fn interactive(&mut self, message: &wa::message::InteractiveMessage, depth: usize) {
@@ -586,7 +633,7 @@ pub(super) fn context(base: &wa::Message) -> Option<&wa::ContextInfo> {
 impl Worker {
     pub(super) fn backfill_interactive(&mut self) {
         const KEY: &str = "interactive_text";
-        const VERSION: &str = "5";
+        const VERSION: &str = "6";
         if self.archive.meta(KEY).ok().flatten().as_deref() == Some(VERSION) {
             return;
         }
@@ -642,6 +689,38 @@ mod tests {
             Some(Content::Interactive { text, .. }) => text,
             other => panic!("unexpected classification: {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_received_pix_key_is_readable_and_copied_but_never_answered() {
+        let mut text = Text::default();
+        text.native_button(
+            Some("payment_info"),
+            Some(
+                r#"{"currency":"BRL","reference_id":"private-ref","payment_settings":[
+                    {"type":"pix_static_code","pix_static_code":{"merchant_name":"Ana Exemplo",
+                     "key":"123e4567-e89b-12d3-a456-426614174000","key_type":"EVP"}}]}"#,
+            ),
+        );
+        assert_eq!(text.body, ["Pix", "Ana Exemplo"]);
+        assert_eq!(text.buttons.len(), 1);
+        assert_eq!(
+            text.buttons[0].action,
+            InteractiveAction::Copy("123e4567-e89b-12d3-a456-426614174000".into())
+        );
+        assert_eq!(
+            text.buttons[0].label,
+            "123e4567-e89b-12d3-a456-426614174000"
+        );
+        assert!(text.replies.iter().all(Vec::is_empty));
+        assert!(!text.parts.concat().contains("private-ref"));
+        // A payment without a key stays something for the phone.
+        let mut text = Text::default();
+        text.native_button(
+            Some("payment_info"),
+            Some(r#"{"payment_settings":[{"type":"pix_dynamic_code"}]}"#),
+        );
+        assert!(text.buttons.is_empty() && text.omitted);
     }
 
     fn buttons() -> wa::Message {
@@ -924,7 +1003,7 @@ mod tests {
         );
         assert_eq!(
             worker.archive.meta("interactive_text").unwrap().as_deref(),
-            Some("5")
+            Some("6")
         );
         let path = std::path::Path::new("/cache/synthetic/invoice.pdf");
         worker
