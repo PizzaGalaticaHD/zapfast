@@ -47,6 +47,7 @@ pub mod nav;
 pub mod new_group;
 pub mod notify;
 pub mod opener;
+pub mod outgoing_media;
 pub mod paths;
 pub mod pix;
 pub mod privacy;

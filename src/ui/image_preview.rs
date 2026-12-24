@@ -894,6 +894,29 @@ fn video(
     actions: &mut Vec<Action>,
 ) -> Option<Rect> {
     let palette = app.palette;
+    // What ZapFast cannot decode says so and waits to be asked.
+    if app.video.unsupported(message)
+        && let Some(path) = path
+    {
+        let path = path.to_owned();
+        let mut body = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(stage)
+                .layout(Layout::top_down(Align::Center)),
+        );
+        body.add_space((stage.height() / 2.0 - 30.0).max(0.0));
+        body.label(crate::i18n::gettext(
+            app.locale,
+            "ZapFast cannot play this video.",
+        ));
+        if body
+            .button(crate::i18n::gettext(app.locale, "Open in another app"))
+            .clicked()
+        {
+            actions.push(Action::OpenFile(path));
+        }
+        return Some(stage);
+    }
     // A clip keeps its own shape: the decoded frame knows it, and 16:9 is only
     // what an undecoded poster falls back to.
     let status = app.video.status(message);

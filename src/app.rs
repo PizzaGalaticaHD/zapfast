@@ -732,6 +732,8 @@ pub struct App {
     pub pending: Vec<Staged>,
     /// Whether the single staged photo will be sent as view-once media.
     pub(crate) pending_view_once: bool,
+    /// The quality picked for the staged photos; `None` is Settings' own.
+    pub(crate) pending_quality: Option<crate::outgoing_media::PhotoQuality>,
     /// The next identity to give a staged attachment.
     next_pending_id: AttachmentId,
     /// Whether the composer plus menu is open or closing.
@@ -1197,6 +1199,7 @@ pub(crate) struct AttachmentDraft {
     /// than from the crop that came out of it.
     pub(crate) pending: Vec<Staged>,
     pub(crate) view_once: bool,
+    pub(crate) quality: Option<crate::outgoing_media::PhotoQuality>,
     quoting: Option<crate::model::ReplyTarget>,
     /// The attachment whose caption was in the composer.
     captioned: Option<AttachmentId>,
@@ -1343,6 +1346,7 @@ impl App {
         let removed = self.pending.remove(index).id;
         self.pending_view_once &= !self.pending.is_empty();
         if self.pending.is_empty() {
+            self.pending_quality = None;
             self.return_composer(ctx);
         } else if selected == Some(removed) && self.editing.is_none() {
             self.load_caption(self.pending[0].id);
@@ -1769,6 +1773,9 @@ impl App {
             account
                 .backend
                 .send(Command::SetDownloadFolder(folder.clone()));
+            account
+                .backend
+                .send(Command::SetDownloadLimit(app.settings.download_limit()));
             account.backend.send(Command::SetKeepChatsArchived(
                 app.settings.keep_chats_archived,
             ));
@@ -1968,6 +1975,7 @@ impl App {
             emoji_jump: None,
             pending: Vec::new(),
             pending_view_once: false,
+            pending_quality: None,
             next_pending_id: 0,
             composer_tools_open: false,
             player: Player::new(waker.clone()),
@@ -2258,6 +2266,7 @@ impl App {
         self.picker = None;
         self.pending.clear();
         self.pending_view_once = false;
+        self.pending_quality = None;
         self.forget_unstaged_pictures();
         self.reply_to = None;
         self.editing = None;
@@ -2280,6 +2289,7 @@ impl App {
             self.composer.clear();
             self.composer_mentions.clear();
             self.pending_view_once = false;
+            self.pending_quality = None;
         }
         self.focus_composer = self.open_chat.is_some();
     }
@@ -2380,6 +2390,7 @@ impl App {
         self.gif_error = None;
         self.pending.clear();
         self.pending_view_once = false;
+        self.pending_quality = None;
         self.forget_unstaged_pictures();
         self.invite = None;
         self.message_receipts = None;
@@ -2462,6 +2473,9 @@ impl App {
         account
             .backend
             .send(Command::SetPreferredDevices(self.settings.devices.clone()));
+        account
+            .backend
+            .send(Command::SetDownloadLimit(self.settings.download_limit()));
         account.backend.send(Command::SetKeepChatsArchived(
             self.settings.keep_chats_archived,
         ));
@@ -3349,6 +3363,7 @@ impl App {
             self.composer_mentions.clear();
             self.pending.clear();
             self.pending_view_once = false;
+            self.pending_quality = None;
             self.forget_unstaged_pictures();
             self.reply_to = None;
             self.editing = None;
@@ -5503,6 +5518,7 @@ impl App {
                 let sticker = self.is_sticker_sound(&chat, &message);
                 let sound =
                     requested && sticker && self.open_chat.as_deref() == Some(chat.as_str());
+                let mut start_motion = None;
                 if let Some(motion) = self.motion_mut(&chat, &message) {
                     match result {
                         Ok(path) => {
@@ -5516,6 +5532,11 @@ impl App {
                                 self.actions.push(Action::PlayVoice { message, path });
                             } else if previewed {
                                 self.actions.push(Action::ExpandVideo { message, path });
+                            } else if requested
+                                && !sticker
+                                && self.open_chat.as_deref() == Some(chat.as_str())
+                            {
+                                start_motion = Some((message, path));
                             }
                         }
                         Err(error) => {
@@ -5525,6 +5546,9 @@ impl App {
                             }
                         }
                     }
+                }
+                if let Some((message, path)) = start_motion {
+                    self.play_video(message, path);
                 }
             }
             Event::Syncing(syncing) => {
@@ -6205,6 +6229,7 @@ impl App {
                 if live {
                     self.pending.clear();
                     self.pending_view_once = false;
+                    self.pending_quality = None;
                     self.reply_to = None;
                     self.composer.clear();
                     self.composer_mentions.clear();
@@ -6844,6 +6869,7 @@ impl App {
                 paths,
                 documents,
                 view_once,
+                quality,
                 captions,
             } => {
                 let pending = if documents {
@@ -6855,13 +6881,14 @@ impl App {
                 let items = paths
                     .into_iter()
                     .map(|path| (pending(path), captions.next().flatten()));
-                self.restore_attachments(&chat, items, quoting, view_once);
+                self.restore_attachments(&chat, items, quoting, (view_once, quality));
             }
             Unsent::Image {
                 width,
                 height,
                 rgba,
                 view_once,
+                quality,
                 caption,
             } => {
                 let picture = Pending::Picture {
@@ -6870,7 +6897,12 @@ impl App {
                     rgba: std::sync::Arc::new(rgba),
                     texture: None,
                 };
-                self.restore_attachments(&chat, [(picture, caption)], quoting, view_once);
+                self.restore_attachments(
+                    &chat,
+                    [(picture, caption)],
+                    quoting,
+                    (view_once, quality),
+                );
             }
             Unsent::Sticker | Unsent::Gif => {}
         }
@@ -6901,7 +6933,7 @@ impl App {
         chat: &str,
         pending: impl IntoIterator<Item = (Pending, Option<String>)>,
         quoting: Option<crate::model::ReplyTarget>,
-        view_once: bool,
+        (view_once, quality): (bool, crate::outgoing_media::PhotoQuality),
     ) {
         if !self.events_hidden && self.open_chat.as_deref() == Some(chat) {
             let preserve_view_once = self.pending_view_once || view_once;
@@ -6921,6 +6953,7 @@ impl App {
             // send_pending refuses an unsupported combination until the user
             // removes the extra attachments or explicitly turns the option off.
             self.pending_view_once = preserve_view_once;
+            self.pending_quality = Some(quality);
         } else if self.chat(chat).is_some() {
             // Named here as well, so the draft carries an identity back with
             // the attachment rather than handing out a new one later.
@@ -6935,6 +6968,7 @@ impl App {
             let draft = self.attachment_drafts.entry(chat.to_owned()).or_default();
             draft.pending.extend(staged);
             draft.view_once |= view_once;
+            draft.quality = Some(quality);
             if draft.quoting.is_none() {
                 draft.quoting = quoting;
             }
@@ -7930,6 +7964,7 @@ impl App {
             let draft = AttachmentDraft {
                 pending: std::mem::take(&mut self.pending),
                 view_once: self.pending_view_once,
+                quality: self.pending_quality,
                 quoting: self.reply_to.take(),
                 captioned,
                 before,
@@ -7937,6 +7972,7 @@ impl App {
             self.attachment_drafts.insert(chat.to_owned(), draft);
         }
         self.pending_view_once = false;
+        self.pending_quality = None;
     }
 
     /// Brings back a chat's parked attachments once its draft text is in the
@@ -7947,6 +7983,7 @@ impl App {
         let draft = self.attachment_drafts.remove(chat).unwrap_or_default();
         self.pending = draft.pending;
         self.pending_view_once = draft.view_once;
+        self.pending_quality = draft.quality;
         self.before_attaching = draft.before;
         self.captioned = None;
         if let Some(first) = self.pending.first_mut() {
@@ -8071,6 +8108,10 @@ impl App {
         }
         let view_once = self.pending_view_once;
         self.pending_view_once = false;
+        let quality = self
+            .pending_quality
+            .take()
+            .unwrap_or(self.settings.photo_quality);
         self.drafts.remove(&chat);
         self.draft_mentions.remove(&chat);
         self.store_draft(&chat, "");
@@ -8153,6 +8194,7 @@ impl App {
                     height,
                     rgba,
                     view_once,
+                    quality,
                     caption: caption.text,
                     mentions: caption.mentions,
                     quoting,
@@ -8166,6 +8208,7 @@ impl App {
                     paths,
                     documents,
                     view_once,
+                    quality,
                     captions,
                     quoting,
                 },
@@ -8200,6 +8243,7 @@ impl App {
             paths,
             documents: false,
             view_once: false,
+            quality: self.settings.photo_quality,
             captions: Vec::new(),
             quoting: None,
         });
@@ -9264,15 +9308,24 @@ impl App {
                 let playing = (chat, message);
                 if self.motion_playing.as_ref() == Some(&playing) {
                     self.motion_playing = None;
+                    if self.video.message() == Some(playing.1.as_str()) {
+                        self.video.stop();
+                    }
                     return;
                 }
                 let (chat, message) = playing.clone();
                 self.motion_playing = Some(playing);
-                if self
+                match self
                     .motion_mut(&chat, &message)
-                    .is_some_and(|motion| motion.path.is_none())
+                    .map(|motion| motion.path.clone())
                 {
-                    self.actions.push(Action::DownloadMotion { chat, message });
+                    // A motion photo plays with its sound, once, in the same
+                    // player as other videos. A sticker's sound plays itself.
+                    Some(Some(path)) if !self.is_sticker_sound(&chat, &message) => {
+                        self.play_video(message, path);
+                    }
+                    Some(None) => self.actions.push(Action::DownloadMotion { chat, message }),
+                    _ => {}
                 }
             }
             Action::DownloadMotion { chat, message } => {
@@ -9296,6 +9349,7 @@ impl App {
             } => {
                 // Taken before the message's media is borrowed below.
                 let locale = self.locale;
+                let limit = self.settings.download_limit();
                 // The viewer browses the album the archive holds, which reaches
                 // older messages than the loaded transcript: the message may be
                 // absent from `conversations` and still be in the archive, where
@@ -9310,10 +9364,10 @@ impl App {
                 {
                     // The limit spares the disk and the link from what nobody
                     // asked for; a file the reader clicked downloads whole.
-                    if !manual && !media.is_within_download_limit() {
+                    if !manual && !media.is_within(limit) {
                         let notice = crate::i18n::gettext(
                             locale,
-                            "This attachment is larger than the 64 MiB automatic download limit",
+                            "This attachment is larger than the automatic download limit",
                         )
                         .into_owned();
                         media.state = MediaState::Failed(notice.clone());
@@ -10100,6 +10154,9 @@ impl App {
             } => self.send_pending(account, chat, caption, mentions),
             Action::RemovePending(index) => self.remove_pending(ctx, index),
             Action::SelectAttachment(id) => self.select_attachment(ctx, id),
+            Action::SetSendQuality(quality) => {
+                self.pending_quality = Some(quality);
+            }
             Action::SetPendingViewOnce(view_once) => {
                 self.set_pending_view_once(view_once);
             }
@@ -10190,6 +10247,7 @@ impl App {
                     self.return_composer(ctx);
                 }
                 self.pending_view_once = false;
+                self.pending_quality = None;
                 self.forget_unstaged_pictures();
             }
             Action::PlayVoice { message, path } => self.play_voice(message, path),
@@ -11643,6 +11701,14 @@ impl App {
                         .send(Command::SetDownloadFolder(folder.clone()));
                 }
             }
+            Action::SetDownloadLimit(mib) => {
+                self.settings.download_limit_mib = mib;
+                self.mark_settings_dirty();
+                let limit = self.settings.download_limit();
+                for account in &self.accounts {
+                    account.backend.send(Command::SetDownloadLimit(limit));
+                }
+            }
             Action::SetKeepChatsArchived(keep) => {
                 self.settings.keep_chats_archived = keep;
                 self.mark_settings_dirty();
@@ -12652,7 +12718,7 @@ impl App {
     }
 
     /// Shows the playing video's frames, stops it once its chat is left, and
-    /// hands a video it cannot decode to the system player.
+    /// says when a video cannot play here.
     fn tick_video(&mut self, ctx: &egui::Context) {
         // A status's video plays while the viewer shows its post; leaving the
         // post, the viewer or the page stops it.
@@ -12684,18 +12750,37 @@ impl App {
         // it is open.
         self.video
             .set_expanded(self.image_preview.is_some() || status_video);
-        if let Some(crate::video::Notice::Unsupported(path)) = self.video.poll(ctx) {
+        // A motion photo that played to its end goes back to its picture.
+        if let Some((chat, message)) = self.motion_playing.clone()
+            && self.video.message() != Some(message.as_str())
+            && !self.is_sticker_sound(&chat, &message)
+            && self
+                .motion_mut(&chat, &message)
+                .is_some_and(|motion| motion.path.is_some())
+        {
+            self.motion_playing = None;
+        }
+        if let Some(crate::video::Notice::Unsupported(_)) = self.video.poll(ctx) {
+            // Nothing leaves ZapFast unasked: the video says so, and offers
+            // the system player.
+            self.motion_playing = None;
             self.toast(crate::i18n::gettext(
                 self.locale,
-                "This video opens in your system player",
+                "ZapFast cannot play this video. You can open it in another app.",
             ));
-            self.actions.push(Action::OpenFile(path));
         }
     }
 
     /// Plays or pauses a video in its message. A video message, the round
     /// kind, sends its played receipt like a voice message.
     fn play_video(&mut self, message: String, path: PathBuf) {
+        if self.video.unsupported(&message) {
+            // A status viewer asks once per post; it must not ask again.
+            if self.showing_status(&message) {
+                self.video_status = Some(message);
+            }
+            return;
+        }
         // A status's video plays in the Updates viewer, which no chat owns.
         if self.showing_status(&message) {
             self.player.stop();
@@ -12707,6 +12792,7 @@ impl App {
             // The card is about the viewer's size, not a bubble's: decode at
             // that size from the start rather than again on the next frame.
             self.video.set_expanded(true);
+            self.video.set_repeat(false);
             self.video.toggle(&message, &path);
             self.video_status = Some(message);
             self.video_chat = None;
@@ -12721,6 +12807,19 @@ impl App {
         self.voice_wanted = None;
         self.cancel_sticker_sound();
         let starting = self.video.message() != Some(message.as_str());
+        // A GIF always loops, a motion photo's clip plays once like the
+        // moment it kept, and other short videos follow Settings.
+        let repeat = match self
+            .conversations
+            .get(&chat)
+            .and_then(|conversation| conversation.message(&message))
+            .map(|row| &row.content)
+        {
+            Some(Content::Video { gif: true, .. }) => true,
+            Some(Content::Image { .. }) => false,
+            _ => self.settings.repeat_short_videos,
+        };
+        self.video.set_repeat(repeat);
         self.video.toggle(&message, &path);
         self.video_chat = Some(chat.clone());
         self.video_status = None;
@@ -14450,6 +14549,7 @@ fn allowed_while_locked(action: &Action) -> bool {
             | Action::SetChatSound { .. }
             | Action::SetNotificationSound { .. }
             | Action::SetDownloadFolder(_)
+            | Action::SetDownloadLimit(_)
     )
 }
 
@@ -16065,6 +16165,7 @@ mod tests {
                     height: 1,
                     rgba: vec![1, 2, 3, 4],
                     view_once: true,
+                    quality: Default::default(),
                     caption: Some(caption.into()),
                 }
             } else {
@@ -16072,6 +16173,7 @@ mod tests {
                     paths: vec!["Hidden account.pdf".into()],
                     documents: false,
                     view_once: false,
+                    quality: Default::default(),
                     captions: vec![Some(caption.into())],
                 }
             };
@@ -23943,6 +24045,146 @@ mod tests {
         assert_eq!(media.state, MediaState::Idle);
     }
 
+    fn sample_media(path: Option<PathBuf>) -> Media {
+        Media {
+            mime: "video/mp4".into(),
+            size: 100,
+            width: None,
+            height: None,
+            album: None,
+            path,
+            state: MediaState::Idle,
+        }
+    }
+
+    /// A video ZapFast cannot play says so, instead of opening another
+    /// program on its own.
+    #[test]
+    fn an_unsupported_video_is_not_handed_to_another_app_unasked() {
+        let mut app = app();
+        app.video.silence();
+        let chat = "fixture@s.whatsapp.net";
+        app.open_chat = Some(chat.into());
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("clip.mp4");
+        std::fs::write(&path, b"not really a video").unwrap();
+        let ctx = egui::Context::default();
+        app.play_video("clip".into(), path.clone());
+        let started = Instant::now();
+        while !app.video.unsupported("clip") {
+            assert!(started.elapsed() < Duration::from_secs(5));
+            app.tick_video(&ctx);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(
+            !app.actions
+                .iter()
+                .any(|action| matches!(action, Action::OpenFile(_)))
+        );
+        assert!(
+            app.toasts
+                .last()
+                .is_some_and(|toast| toast.message.contains("cannot play"))
+        );
+        // Asking again does not try again.
+        app.play_video("clip".into(), path);
+        assert!(app.video.message().is_none());
+    }
+
+    /// Short videos follow the setting, a GIF always loops and a motion
+    /// photo's clip plays once.
+    #[test]
+    fn videos_repeat_as_set_and_a_motion_clip_does_not() {
+        let mut app = app();
+        app.video.silence();
+        let chat = "fixture@s.whatsapp.net";
+        let path = PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/video/sample.mp4"
+        ));
+        let row = |id: &str, content| {
+            let mut row = message(chat, id, 1);
+            row.content = content;
+            row
+        };
+        let video = |gif| Content::Video {
+            caption: None,
+            media: sample_media(Some(path.clone())),
+            seconds: Some(3),
+            gif,
+            note: false,
+        };
+        let motion = Content::Image {
+            caption: None,
+            media: sample_media(None),
+            motion: Some(crate::model::Motion::default()),
+        };
+        app.conversations.entry(chat.into()).or_default().merge(
+            vec![
+                row("video", video(false)),
+                row("gif", video(true)),
+                row("motion", motion),
+            ],
+            false,
+        );
+        app.open_chat = Some(chat.into());
+        for (id, setting, repeats) in [
+            ("video", true, true),
+            ("video", false, false),
+            ("gif", false, true),
+            ("motion", true, false),
+        ] {
+            app.video.stop();
+            app.settings.repeat_short_videos = setting;
+            app.play_video(id.into(), path.clone());
+            assert_eq!(app.video.repeats(), repeats, "{id} with {setting}");
+        }
+    }
+
+    /// The quality picked in the preview goes with that send only; the next
+    /// one is Settings' own.
+    #[test]
+    fn a_picked_photo_quality_applies_to_one_send() {
+        use crate::outgoing_media::PhotoQuality;
+        let mut app = app();
+        let chat = "fixture@s.whatsapp.net";
+        app.chats.push(Chat::new(chat.into(), "Fixture".into()));
+        app.open_chat(chat.into());
+        app.settings.photo_quality = PhotoQuality::Smaller;
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        let account = app.account().id.clone();
+        let ctx = egui::Context::default();
+        app.stage(Pending::File("photo.jpg".into()));
+        app.apply(Action::SetSendQuality(PhotoQuality::Original), &ctx);
+        app.send_pending(account.clone(), chat.into(), String::new(), Vec::new());
+        app.stage(Pending::File("photo.jpg".into()));
+        app.send_pending(account, chat.into(), String::new(), Vec::new());
+        let sent: Vec<_> = std::iter::from_fn(|| commands.try_recv().ok())
+            .filter_map(|command| match command {
+                Command::SendFiles { quality, .. } => Some(quality),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(sent, [PhotoQuality::Original, PhotoQuality::Smaller]);
+    }
+
+    /// The automatic download limit chosen in Settings reaches the worker.
+    #[test]
+    fn the_download_limit_reaches_the_worker() {
+        let mut app = app();
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        app.apply(Action::SetDownloadLimit(16), &egui::Context::default());
+        assert_eq!(app.settings.download_limit(), 16 * 1024 * 1024);
+        assert!(
+            std::iter::from_fn(|| commands.try_recv().ok()).any(|command| matches!(
+                command,
+                Command::SetDownloadLimit(limit) if limit == 16 * 1024 * 1024
+            ))
+        );
+    }
+
     /// Checks that clicking a pending video note resumes playback only after its download arrives.
     #[test]
     fn a_video_note_clicked_before_download_plays_once_it_arrives() {
@@ -25278,12 +25520,14 @@ mod tests {
                 height: 1,
                 rgba: vec![1, 2, 3, 4],
                 view_once: false,
+                quality: Default::default(),
                 caption: Some("Caption fixture".into()),
             },
             Unsent::Files {
                 paths: vec!["/fixture/a.pdf".into()],
                 documents: false,
                 view_once: false,
+                quality: Default::default(),
                 captions: vec![None],
             },
             Unsent::Gif,
@@ -25393,6 +25637,7 @@ mod tests {
                     paths: vec!["photo.png".into()],
                     documents: false,
                     view_once: true,
+                    quality: Default::default(),
                     captions: vec![Some("Caption fixture".into())],
                 },
                 Refusal::Offline,
@@ -25432,6 +25677,7 @@ mod tests {
                     paths: vec!["photo.png".into()],
                     documents: false,
                     view_once: true,
+                    quality: Default::default(),
                     captions: vec![Some("Caption fixture".into())],
                 },
                 Refusal::Offline,
@@ -25733,6 +25979,80 @@ mod tests {
         assert_eq!(app.composer, "Two");
     }
 
+    /// A motion photo, a picture and a video that go as documents: each keeps
+    /// its own caption and the picked quality, sent or given back.
+    #[test]
+    fn each_caption_and_the_quality_survive_a_refused_batch() {
+        use crate::outgoing_media::PhotoQuality;
+        let mut app = app();
+        let ctx = egui::Context::default();
+        let chat = "fixture@s.whatsapp.net";
+        let other = "other@s.whatsapp.net";
+        app.chats.push(Chat::new(chat.into(), "Fixture".into()));
+        app.chats.push(Chat::new(other.into(), "Other".into()));
+        app.open_chat(chat.into());
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        let account = app.account().id.clone();
+        for name in ["moving.jpg", "drawing.png", "clip.mov"] {
+            app.stage(Pending::File(name.into()));
+        }
+        let words = ["One", "Two", "Three"];
+        for (at, text) in words.into_iter().enumerate() {
+            app.apply(Action::SelectAttachment(app.pending[at].id), &ctx);
+            app.composer = text.to_owned();
+        }
+        app.apply(Action::SetSendQuality(PhotoQuality::Original), &ctx);
+        let mut send = |app: &mut App| {
+            // The composer hands its text over, as Send does.
+            let typed = std::mem::take(&mut app.composer);
+            app.send_pending(account.clone(), chat.into(), typed, Vec::new());
+            std::iter::from_fn(|| commands.try_recv().ok())
+                .find_map(|command| match command {
+                    Command::SendFiles {
+                        paths,
+                        quality,
+                        captions,
+                        ..
+                    } => Some((paths, quality, captions)),
+                    _ => None,
+                })
+                .expect("the files go out")
+        };
+        let sent = send(&mut app);
+        let (paths, quality, captions) = sent.clone();
+        assert_eq!(quality, PhotoQuality::Original);
+        let texts: Vec<Option<String>> = captions.into_iter().map(|caption| caption.text).collect();
+        assert_eq!(texts, words.map(|text| Some(text.to_owned())));
+
+        app.send_refused(
+            chat.into(),
+            None,
+            Unsent::Files {
+                paths,
+                documents: false,
+                view_once: false,
+                quality,
+                captions: texts,
+            },
+            Refusal::Offline,
+        );
+        // Leaving the chat and coming back keeps both.
+        app.open_chat(other.into());
+        app.open_chat(chat.into());
+        assert_eq!(app.pending_quality, Some(PhotoQuality::Original));
+        for (at, text) in words.into_iter().enumerate() {
+            app.apply(Action::SelectAttachment(app.pending[at].id), &ctx);
+            assert_eq!(app.composer, text);
+        }
+        assert_eq!(send(&mut app), sent);
+
+        app.stage(Pending::File("moving.jpg".into()));
+        app.apply(Action::SetSendQuality(PhotoQuality::Original), &ctx);
+        app.apply(Action::RemovePending(0), &ctx);
+        assert_eq!(app.pending_quality, None, "the choice goes with the files");
+    }
+
     #[test]
     fn a_refused_send_returns_each_caption_to_its_attachment() {
         for away in [false, true] {
@@ -25750,6 +26070,7 @@ mod tests {
                     paths: vec!["one.jpg".into(), "two.jpg".into(), "three.jpg".into()],
                     documents: false,
                     view_once: false,
+                    quality: Default::default(),
                     captions: vec![Some("One".into()), None, Some("Three".into())],
                 },
                 Refusal::Offline,
@@ -25939,6 +26260,7 @@ mod tests {
                     paths: vec!["/fixture/b.png".into()],
                     documents: true,
                     view_once: false,
+                    quality: Default::default(),
                     captions: Vec::new(),
                 },
                 Refusal::Offline,
@@ -26408,6 +26730,7 @@ mod tests {
                 AttachmentDraft {
                     pending: Vec::new(),
                     view_once: false,
+                    quality: None,
                     quoting: Some(quote.clone()),
                     ..Default::default()
                 },
@@ -31238,6 +31561,47 @@ mod app_lock_tests {
         assert!(!app.notifications.shown.is_empty(), "it notified");
         app.background_frame(&ctx);
         assert!(!attention_requested(&ctx));
+    }
+
+    /// A view-once or round video message never shows what it holds in its
+    /// notification: only its name, and no picture of its own.
+    #[test]
+    fn view_once_and_round_videos_notify_without_a_preview() {
+        let mut app = unlocked_app();
+        let base = incoming(&mut app);
+        app.window_hidden = false;
+        app.window_focused = false;
+        let once = Content::PhoneOnly {
+            view_once: true,
+            live_location: false,
+            once: Some(crate::model::OnceMedia::Photo),
+        };
+        let note = Content::Video {
+            caption: None,
+            media: crate::model::Media {
+                mime: "video/mp4".into(),
+                size: 100,
+                width: None,
+                height: None,
+                album: None,
+                path: Some("synthetic-note.mp4".into()),
+                state: crate::model::MediaState::Idle,
+            },
+            seconds: Some(3),
+            gif: false,
+            note: true,
+        };
+        for content in [once, note] {
+            let mut message = base.clone();
+            message.content = content;
+            message.thumbnail = Some(vec![0xFF, 0xD8, 0xFF]);
+            app.maybe_notify(CHAT, &message);
+            let shown = app.notifications.shown.last().expect("notified").clone();
+            assert_eq!(shown.body, app.message_text(&message));
+            assert_eq!(shown.picture, None);
+        }
+        assert_eq!(app.notifications.shown.len(), 2);
+        assert_eq!(app.notifications.shown[0].body, "View once photo");
     }
 
     #[test]

@@ -2798,6 +2798,8 @@ struct View<'a> {
     chat: &'a Chat,
     me: Option<&'a str>,
     auto_download: bool,
+    /// The largest file that downloads by itself, in bytes.
+    download_limit: u64,
     connected: bool,
     account_receipts_off: bool,
     poll_voting: &'a HashSet<(ChatId, String)>,
@@ -3288,6 +3290,7 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
         chat,
         me: app.me.as_deref(),
         auto_download: app.account().settings.auto_download,
+        download_limit: app.settings.download_limit(),
         connected: app.link.is_connected(),
         account_receipts_off: app.account_receipts_off,
         poll_voting: &app.poll_voting,
@@ -4346,7 +4349,11 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
                                 crate::a11y::attachment_state(
                                     view.locale,
                                     &member.content,
-                                    download_starts_by_itself(&member.content, view.auto_download),
+                                    download_starts_by_itself(
+                                        &member.content,
+                                        view.auto_download,
+                                        view.download_limit,
+                                    ),
                                 )
                             });
                             let label = crate::a11y::message_label(
@@ -7984,6 +7991,7 @@ pub(crate) fn list_menu(
         chat,
         me: app.me.as_deref(),
         auto_download: app.settings.auto_download,
+        download_limit: app.settings.download_limit(),
         connected: app.link.is_connected(),
         poll_voting: &app.poll_voting,
         event_busy: &app.share.event_busy,
@@ -10361,7 +10369,7 @@ fn album_tile(
     } else if media.path.is_none()
         && matches!(media.state, MediaState::Idle)
         && ui.is_rect_visible(rect)
-        && auto_download_allowed(media, false, view.auto_download)
+        && auto_download_allowed(media, false, view.auto_download, view.download_limit)
     {
         // A member comes into view as a single photo or video would, and
         // downloads by itself under the same setting and size limit.
@@ -10530,7 +10538,7 @@ fn carousel_picture(
     } else if !matches!(media.state, MediaState::Downloading)
         && (clicked
             || (visible
-                && auto_download_allowed(media, false, view.auto_download)
+                && auto_download_allowed(media, false, view.auto_download, view.download_limit)
                 && matches!(media.state, MediaState::Idle)))
     {
         actions.push(Action::Download {
@@ -11722,7 +11730,12 @@ fn picture(
         && !matches!(media.state, MediaState::Downloading);
     let auto = ui.is_rect_visible(rect)
         && matches!(media.state, MediaState::Idle)
-        && auto_download_allowed(media, sticker.is_some(), view.auto_download);
+        && auto_download_allowed(
+            media,
+            sticker.is_some(),
+            view.auto_download,
+            view.download_limit,
+        );
     if wants || auto {
         actions.push(Action::Download {
             manual: wants,
@@ -11745,7 +11758,7 @@ fn unreadable_media(view: &View<'_>, message: &Message, path: &Path) -> Action {
 }
 
 /// Draws a motion photo's badge in the corner of its picture, and its clip
-/// over the picture while it plays, muted and looping.
+/// over the picture while it plays, with its sound, once.
 fn motion_clip(
     ui: &mut egui::Ui,
     view: &View<'_>,
@@ -11762,40 +11775,44 @@ fn motion_clip(
         chat: view.chat.id.clone(),
         message: message.id.clone(),
     };
-    let frame = motion
-        .path
-        .as_ref()
-        .filter(|_| playing)
-        .map(|path| (path, animation::frame(ui, path, picture, view.animate)));
-    let icon = match (&frame, &motion.state) {
-        (Some((_, animation::Frame::Ready(texture))), _) => {
+    let unsupported = view.video.unsupported(&message.id);
+    let status = view.video.status(&message.id).filter(|_| playing);
+    if status.is_some() {
+        view.video.saw(&message.id);
+    }
+    let frame = status.as_ref().and_then(|status| status.frame.as_ref());
+    let icon = match frame {
+        Some(frame) => {
             ui.painter().rect_filled(picture, 6.0, Color32::BLACK);
             paint_texture(
                 ui,
-                fit_within(texture.resolution_vec2(), picture),
-                texture.id(),
+                fit_within(frame.resolution_vec2(), picture),
+                frame.id(),
                 Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
                 6.0,
             );
             Some(Icon::Pause)
         }
-        (Some((path, animation::Frame::Unavailable)), _) => {
-            // No decoder here plays it: the system player gets the clip.
-            actions.push(toggle());
-            actions.push(Action::OpenFile((*path).clone()));
-            Some(Icon::Play)
-        }
-        (Some((_, animation::Frame::Pending)), _) => None,
-        (None, MediaState::Downloading) if playing => None,
-        (None, MediaState::Failed(_)) => Some(Icon::CircleAlert),
-        (None, _) => Some(Icon::Play),
+        None if unsupported => Some(Icon::ExternalLink),
+        None if playing => None,
+        None if matches!(motion.state, MediaState::Failed(_)) => Some(Icon::CircleAlert),
+        None => Some(Icon::Play),
     };
     let id = bubble_id(&view.chat.id, &message.id).with("motion");
     let response = corner_badge(ui, id, picture, icon);
     if response.clicked() {
-        actions.push(toggle());
+        match &motion.path {
+            // Said here first, then opened elsewhere because the reader asked.
+            Some(path) if unsupported => actions.push(Action::OpenFile(path.clone())),
+            _ => actions.push(toggle()),
+        }
     }
-    if let MediaState::Failed(error) = &motion.state {
+    if unsupported {
+        response.on_hover_text(crate::i18n::gettext(
+            view.locale,
+            "This photo's motion cannot play in ZapFast. Click to open it in another app.",
+        ));
+    } else if let MediaState::Failed(error) = &motion.state {
         response.on_hover_text(error);
     }
 }
@@ -11917,19 +11934,19 @@ fn corner_badge(
 /// Whether this content downloads on its own once drawn, as the bubbles decide
 /// with `auto_download_allowed`: stickers always load, other media and
 /// documents follow the setting, and nothing over the size limit starts.
-fn download_starts_by_itself(content: &Content, auto_download: bool) -> bool {
+fn download_starts_by_itself(content: &Content, auto_download: bool, limit: u64) -> bool {
     match content {
-        Content::Sticker { media, .. } => auto_download_allowed(media, true, auto_download),
+        Content::Sticker { media, .. } => auto_download_allowed(media, true, auto_download, limit),
         other => other
             .media()
-            .is_some_and(|media| auto_download_allowed(media, false, auto_download)),
+            .is_some_and(|media| auto_download_allowed(media, false, auto_download, limit)),
     }
 }
 
 /// Stickers always download when visible, while other media follows the setting.
-/// Every automatic download still respects the shared size limit.
-fn auto_download_allowed(media: &Media, sticker: bool, auto_download: bool) -> bool {
-    media.is_within_download_limit() && (sticker || auto_download)
+/// Every automatic download still respects the size limit picked in Settings.
+fn auto_download_allowed(media: &Media, sticker: bool, auto_download: bool, limit: u64) -> bool {
+    media.is_within(limit) && (sticker || auto_download)
 }
 
 /// Draws a video. GIFs play in place; other videos play in the bubble once
@@ -12002,12 +12019,13 @@ fn video(
                 Color32::WHITE,
             );
         }
+        // A GIF opens larger in ZapFast, never in another program unasked.
         if response
             .on_hover_cursor(egui::CursorIcon::PointingHand)
             .clicked()
             && let Some(path) = &media.path
         {
-            actions.push(Action::OpenFile(path.clone()));
+            actions.push(expand_video_action(&message.id, path));
         }
         return size.x;
     }
@@ -12068,7 +12086,7 @@ fn video(
                 {
                     theme::paint_spinner(ui, disc, 24.0, Color32::WHITE)
                 }
-                (Some(_), _) if gif => {
+                (Some(_), _) if view.video.unsupported(&message.id) => {
                     theme::paint_icon(ui, Icon::ExternalLink, disc, 22.0, Color32::WHITE)
                 }
                 (None, MediaState::Downloading) => theme::paint_progress(
@@ -12112,6 +12130,12 @@ fn video(
             }
             _ => {
                 let mut label = Vec::new();
+                if view.video.unsupported(&message.id) {
+                    label.push(
+                        crate::i18n::gettext(view.locale, "Cannot play here, opens in another app")
+                            .into_owned(),
+                    );
+                }
                 if gif {
                     label.push("GIF".to_owned());
                 }
@@ -12146,7 +12170,7 @@ fn video(
         && media.path.is_none()
         && matches!(media.state, MediaState::Idle)
         && view.auto_download
-        && media.is_within_download_limit();
+        && media.is_within(view.download_limit);
     if auto {
         actions.push(Action::Download {
             manual: false,
@@ -12163,6 +12187,7 @@ fn video(
     // video then opens over the window as it was.
     if response.double_clicked()
         && !gif
+        && !view.video.unsupported(&message.id)
         && let Some(path) = &media.path
     {
         actions.push(expand_video_action(&message.id, path));
@@ -12180,8 +12205,9 @@ fn expand_video_action(message: &str, path: &Path) -> Action {
 }
 
 /// What a click on a video does: a downloaded video plays or pauses, a GIF
-/// that cannot play here opens in the system viewer, and a video still on
-/// WhatsApp's servers downloads and then plays. The full-window viewer is a
+/// opens in the viewer, one ZapFast could not play (which says so on its
+/// picture) opens in another app, and a video still on WhatsApp's servers
+/// downloads and then plays. The full-window viewer is a
 /// separate way in, from the message's own menu, so a clip keeps playing in
 /// its bubble here. `downloading` is set when this frame already asked for the
 /// download.
@@ -12194,7 +12220,10 @@ fn video_clicked(
     actions: &mut Vec<Action>,
 ) {
     match &media.path {
-        Some(path) if gif => actions.push(Action::OpenFile(path.clone())),
+        Some(path) if view.video.unsupported(&message.id) => {
+            actions.push(Action::OpenFile(path.clone()));
+        }
+        Some(path) if gif => actions.push(expand_video_action(&message.id, path)),
         Some(path) => actions.push(Action::PlayVideo {
             message: message.id.clone(),
             path: path.clone(),
@@ -12548,7 +12577,7 @@ fn video_note(
         && media.path.is_none()
         && matches!(media.state, MediaState::Idle)
         && view.auto_download
-        && media.is_within_download_limit();
+        && media.is_within(view.download_limit);
     if auto {
         actions.push(Action::Download {
             manual: false,
@@ -12684,7 +12713,7 @@ fn attachment(
     let auto = ui.is_rect_visible(response.rect)
         && media.path.is_none()
         && matches!(media.state, MediaState::Idle)
-        && auto_download_allowed(media, false, view.auto_download);
+        && auto_download_allowed(media, false, view.auto_download, view.download_limit);
     if auto {
         actions.push(Action::Download {
             manual: false,
@@ -13053,7 +13082,7 @@ fn voice_player(
     let auto = media.path.is_none()
         && matches!(media.state, MediaState::Idle)
         && view.auto_download
-        && media.is_within_download_limit();
+        && media.is_within(view.download_limit);
     if auto {
         actions.push(Action::Download {
             manual: false,
@@ -15353,6 +15382,7 @@ END:VCARD"
             chat: &chat,
             me: None,
             auto_download: app.settings.auto_download,
+            download_limit: app.settings.download_limit(),
             connected: false,
             poll_voting: &app.poll_voting,
             event_busy: &app.share.event_busy,
@@ -15521,10 +15551,12 @@ END:VCARD"
     #[test]
     fn visible_stickers_download_automatically_with_the_attachment_setting_off() {
         let mut sticker = media(Some(180), Some(180));
-        assert!(auto_download_allowed(&sticker, true, false));
-        assert!(!auto_download_allowed(&sticker, false, false));
-        sticker.size = crate::model::ATTACHMENT_DOWNLOAD_LIMIT + 1;
-        assert!(!auto_download_allowed(&sticker, true, false));
+        let limit = crate::model::ATTACHMENT_DOWNLOAD_LIMIT;
+        assert!(auto_download_allowed(&sticker, true, false, limit));
+        assert!(!auto_download_allowed(&sticker, false, false, limit));
+        sticker.size = limit + 1;
+        assert!(!auto_download_allowed(&sticker, true, false, limit));
+        assert!(auto_download_allowed(&sticker, true, false, 2 * limit));
     }
 
     /// The transcript's guess at a document row's height grows by a line
@@ -15576,7 +15608,11 @@ END:VCARD"
             crate::a11y::attachment_state(
                 crate::i18n::Locale::English,
                 content,
-                download_starts_by_itself(content, auto_download),
+                download_starts_by_itself(
+                    content,
+                    auto_download,
+                    crate::model::ATTACHMENT_DOWNLOAD_LIMIT,
+                ),
             )
         };
         let within = document(482_113);

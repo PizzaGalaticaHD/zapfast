@@ -36,6 +36,7 @@ mod pix;
 pub mod polls;
 pub mod rail;
 mod scam;
+mod send_quality;
 pub mod settings;
 mod sticker_maker;
 pub mod update;

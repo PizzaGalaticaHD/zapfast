@@ -70,8 +70,8 @@ ZapFast does not currently support:
   communities, and publishing to channels. Group calls work, as an experiment
   (see the guide).
 - Playing videos outside the supported H.264 MP4 format in the app; they open
-  in your system player. Attachments over 64 MiB download only when you click
-  them, never automatically.
+  in your system player, when you ask. Attachments over the automatic download
+  limit (64 MiB unless you change it) download only when you click them.
 - Interactive forms, payments, shopping flows, carousel selections, or forwarding
   interactive messages. Use these in WhatsApp Web or on your phone. Embedded
   videos, carousel documents, and templates without readable text

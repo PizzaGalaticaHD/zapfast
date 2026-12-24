@@ -212,6 +212,46 @@ impl Section {
     }
 }
 
+fn download_limit_control(ui: &mut egui::Ui, app: &mut App) {
+    let palette = app.palette;
+    let selected = app.settings.download_limit_mib;
+    let label = |mib: u32| format!("{mib} MiB");
+    let response = egui::ComboBox::from_id_salt("download_limit")
+        .selected_text(label(selected))
+        .width(120.0_f32.min(ui.available_width()))
+        .show_ui(ui, |ui| {
+            for mib in crate::settings::DOWNLOAD_LIMITS_MIB {
+                if theme_option(ui, &palette, &label(mib), mib == selected) {
+                    app.actions.push(Action::SetDownloadLimit(mib));
+                }
+            }
+        });
+    theme::reveal_focus(&response.response);
+}
+
+fn photo_quality_control(ui: &mut egui::Ui, app: &mut App) {
+    let palette = app.palette;
+    let locale = app.locale;
+    let selected = app.settings.photo_quality;
+    let response = egui::ComboBox::from_id_salt("photo_quality")
+        .selected_text(selected.label(locale))
+        .width(160.0_f32.min(ui.available_width()))
+        .show_ui(ui, |ui| {
+            for quality in crate::outgoing_media::PhotoQuality::ALL {
+                if theme_option(
+                    ui,
+                    &palette,
+                    quality.label(locale).as_ref(),
+                    quality == selected,
+                ) {
+                    app.settings.photo_quality = quality;
+                    app.actions.push(Action::SettingsChanged);
+                }
+            }
+        });
+    theme::reveal_focus(&response.response);
+}
+
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     super::banner(app, ui);
     let palette = app.palette;
@@ -470,11 +510,32 @@ fn sections(app: &App) -> Vec<Section> {
     );
     chats.account_toggle(
         translated(locale, "Download files automatically"),
+        translated(locale, "Files download as they come into view."),
+        |settings| &mut settings.auto_download,
+    );
+    chats.row(
+        translated(locale, "Automatic download limit"),
         translated(
             locale,
-            "Files up to 64 MiB download as they come into view.",
+            "Larger files wait for a click, whatever else is on.",
         ),
-        |settings| &mut settings.auto_download,
+        download_limit_control,
+    );
+    chats.row(
+        translated(locale, "Photos you send"),
+        translated(
+            locale,
+            "Smaller is lighter, Standard keeps a JPEG as it is, Original sends the exact file, as a document unless it is a JPEG. You can change it for each send.",
+        ),
+        photo_quality_control,
+    );
+    chats.toggle(
+        translated(locale, "Repeat short videos"),
+        translated(
+            locale,
+            "Videos of 30 seconds or less start over until you pause them.",
+        ),
+        |settings| &mut settings.repeat_short_videos,
     );
     chats.account_toggle(
         translated(locale, "Fetch older history"),

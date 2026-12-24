@@ -58,9 +58,9 @@ impl StatusMedia {
 
     /// A picture downloads on its own, under the automatic limit; a video
     /// only once the person opens the post, like a clip clicked in a chat.
-    fn limit(&self) -> u64 {
+    fn limit(&self, automatic: u64) -> u64 {
         match self {
-            Self::Image(_) => ATTACHMENT_DOWNLOAD_LIMIT,
+            Self::Image(_) => automatic,
             Self::Video(_) => u64::MAX,
         }
     }
@@ -216,11 +216,12 @@ impl Worker {
         let id = id.to_owned();
         let sender = sender.to_owned();
         let session = self.account_session;
+        let limit = media.limit(self.download_limit);
         tokio::spawn(async move {
             let path = media_path(&dir, &sender, &id, &media.mime(), None);
             let result = with_attachment_deadline(
                 attachment_deadline(media.downloadable().file_length()),
-                download_attachment(&client, media.downloadable(), &dir, &path, media.limit()),
+                download_attachment(&client, media.downloadable(), &dir, &path, limit),
             )
             .await;
             let _ = commands.send(Command::StatusDownloaded {
@@ -558,7 +559,7 @@ mod tests {
         picture.image_message = MessageField::some(image);
         let media = StatusMedia::of(&picture).expect("a picture");
         assert_eq!(media.mime(), "image/jpeg");
-        assert_eq!(media.limit(), ATTACHMENT_DOWNLOAD_LIMIT);
+        assert_eq!(media.limit(7), 7);
 
         let mut clip = wa::message::VideoMessage::default();
         clip.mimetype = Some("video/mp4".into());
@@ -566,7 +567,7 @@ mod tests {
         video.video_message = MessageField::some(clip);
         let media = StatusMedia::of(&video).expect("a video");
         assert_eq!(media.mime(), "video/mp4");
-        assert_eq!(media.limit(), u64::MAX);
+        assert_eq!(media.limit(7), u64::MAX);
 
         // A round video is classified as a video, so it downloads as one.
         let mut round = wa::message::VideoMessage::default();

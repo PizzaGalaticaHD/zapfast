@@ -360,12 +360,31 @@ If you add more attachments, or a refused send returns to a draft with other
 attachments, remove the extras or turn off **View once** before sending.
 ZapFast keeps this choice until you switch it off, send, or clear the draft.
 
-Pictures sent this way become photos, which WhatsApp shows inline but
-compresses: transparency and the file's metadata are lost. To send a picture as
-it is, choose **Document** in the plus menu beside the message field
-instead. The files you select there go as documents with their own name and
-bytes, pictures included, and show as files in the review area until you send
-them.
+Under the review, **Photo quality** chooses how the staged photos go, for this
+send; **Settings > Chats > Photos you send** sets the choice it starts from.
+The line below says what the selected file will upload, so you can compare
+before sending.
+
+- **Smaller** scales a photo to fit 1600 pixels and recompresses it.
+- **Standard** (the default) sends a JPEG as it is, and turns other pictures
+  into a JPEG.
+- **Original** sends the exact file. WhatsApp's photo messages carry only JPEG,
+  so a PNG, WebP or other picture goes as a document instead: every byte,
+  including details such as where it was taken, but no photo preview. A pasted
+  picture goes as a lossless PNG document. View once is always a photo.
+
+Photos are shown inline but lose transparency when they are turned into a JPEG.
+Videos are never recompressed. To send any file exactly, you can also choose
+**Document** in the plus menu beside the message field. The files you
+select there go as documents with their own name and bytes, pictures included,
+and show as files in the review area until you send them.
+
+A motion photo from an Android camera (a JPEG with a short H.264 video inside)
+goes with its motion, as WhatsApp's own motion photos do: the picture first,
+then its video. The preview says when only the picture will go (another video
+format, or view once), and when **Original** sends it as a document with the
+motion still inside. Motion photos kept as two files, such as an iPhone Live
+Photo's HEIC and MOV pair, are not joined.
 
 Videos go as playable video messages only when they are MP4. WhatsApp does
 not deliver a video message in another format, and ZapFast does not convert
@@ -423,7 +442,8 @@ items with the same protocol album identity, sender and local calendar date
 are grouped. A reply shared by several items appears once above the grid;
 different reply targets keep their own previews. If only some items carry
 the quoted text, the preview uses one of those copies.
-With automatic downloads on, each item up to 64 MiB downloads as it comes
+With automatic downloads on, each item up to the
+[automatic download limit](#attachments) downloads as it comes
 into view, as a single attachment does.
 **Download all** downloads every item that is not on this
 computer yet, whatever its size, as clicking each one would, and shows
@@ -448,9 +468,12 @@ ZapFast; only the button writes to the Desktop. Tab reaches the buttons on
 screen, and Enter or Space presses one. If there is no Desktop folder, or it cannot be
 written to, ZapFast says so; **Save as…** in the message menu still works.
 
-Incoming attachments up to 64 MiB download when they enter view if automatic
-downloads are on, or on click. Visible stickers download automatically even
-when that setting is off. Larger attachments never download on their own:
+Incoming attachments up to the automatic download limit (64 MiB, or the size
+chosen in **Settings > Chats > Automatic download limit**, from 16 to 256 MiB)
+download when they enter view if automatic downloads are on, or on click.
+Visible stickers download automatically even when that setting is off. Larger
+attachments never download on their own, and neither does a larger status
+video:
 click one, or choose **Download** in its right-click menu, and it downloads
 whatever its size. While it downloads, the ring over it fills as the file
 arrives. A download may take longer the larger the file is, at
@@ -681,12 +704,20 @@ voice messages: voices keep their pitch, stereo sound stays stereo, and the
 speed stays for the next video until ZapFast quits. Already downloaded videos
 play from their local file. Playback
 waits for the download to finish; videos over the
-[64 MiB automatic download limit](#attachments) download when you click them.
+[automatic download limit](#attachments) download when you click them.
+
+A video of 30 seconds or less starts over when it ends, until you pause it or
+it leaves the screen; turn this off with **Settings > Chats > Repeat short
+videos**. GIFs always loop. Thirty seconds is the length of a short status
+clip: long enough for the clips people send, short enough that a longer video
+never loops behind your back.
 Double-click one, or use the button at the end of its
 controls, to play it in the full-window viewer:
 Space plays and pauses, the arrows jump five seconds, M mutes, S changes the
 speed, and Escape closes the viewer and stops the video. The built-in player
-supports H.264 video in MP4 files; other formats open in your system player.
+supports H.264 video in MP4 files. Another format says it cannot play here,
+and opens in your system player only when you click it or choose **Open in
+another app**.
 
 Click a downloaded JPEG, PNG, or WebP photo to open it in the full-window
 viewer, with zoom (wheel, Ctrl+wheel, or a pinch, and a double-click between
@@ -708,10 +739,10 @@ right-click menu keeps a copy wherever you choose. **Show in folder** opens
 the attachment's folder and selects the file when the file manager supports it.
 
 A motion photo has a play button in its corner. Click it to download the short
-clip to the local cache and play it over the photo, muted and in a loop; click
-again to return to the photo. In the viewer, the play button in the header
-plays the clip over the photo with sound, and the photo button beside it goes
-back. Clips over 64 MiB are not downloaded.
+clip to the local cache and play it once over the photo, with sound; click
+again to stop it and return to the photo. Nothing moves until you ask. In the
+viewer, the play button in the header plays the clip over the photo, and the
+photo button beside it goes back. Clips over 64 MiB are not downloaded.
 
 An audio sticker has a speaker in its corner. Click it to download the
 sticker's sound to the local cache and play it; click again to stop it.

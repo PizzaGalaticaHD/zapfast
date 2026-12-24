@@ -526,6 +526,8 @@ pub enum Command {
         documents: bool,
         /// Sends the one supported photo as a WhatsApp view-once message.
         view_once: bool,
+        /// How its photos go out.
+        quality: crate::outgoing_media::PhotoQuality,
         /// Each file's caption, by its place in `paths`; a file past the end
         /// has none.
         captions: Vec<Caption>,
@@ -540,6 +542,7 @@ pub enum Command {
         rgba: Vec<u8>,
         /// Sends this pasted picture as a WhatsApp view-once message.
         view_once: bool,
+        quality: crate::outgoing_media::PhotoQuality,
         caption: Option<String>,
         mentions: Vec<String>,
         quoting: Option<crate::model::ReplyTarget>,
@@ -870,6 +873,8 @@ pub enum Command {
     },
     /// Where new downloads go; `None` is the cache.
     SetDownloadFolder(Option<std::path::PathBuf>),
+    /// The largest file that downloads without a click, in bytes.
+    SetDownloadLimit(u64),
     /// The microphone, speaker and camera picked in Settings, for the calls this account makes
     /// and answers from now on. A call already up keeps the devices it has.
     SetPreferredDevices(crate::settings::DevicePreferences),
@@ -1240,6 +1245,14 @@ pub enum Command {
         paths: Vec<PathBuf>,
         documents: bool,
     },
+    /// Internal: a motion photo's video, uploaded, for the photo `parent`
+    /// that [`Command::Outbound`] files next.
+    MotionClipReady {
+        parent: String,
+        clip: Box<worker::motion_send::PendingClip>,
+    },
+    /// Internal: the video of a motion photo could not be sent after it.
+    MotionNotSent,
     /// Internal uploaded attachment ready for archiving and sending.
     Outbound {
         chat: ChatId,
@@ -2033,6 +2046,7 @@ pub enum Unsent {
         paths: Vec<PathBuf>,
         documents: bool,
         view_once: bool,
+        quality: crate::outgoing_media::PhotoQuality,
         /// Each file's caption, by its place in `paths`.
         captions: Vec<Option<String>>,
     },
@@ -2041,6 +2055,7 @@ pub enum Unsent {
         height: u32,
         rgba: Vec<u8>,
         view_once: bool,
+        quality: crate::outgoing_media::PhotoQuality,
         caption: Option<String>,
     },
     Sticker,

@@ -148,6 +148,7 @@ impl Worker {
                 paths,
                 documents,
                 view_once,
+                quality,
                 captions,
                 quoting,
             } => (
@@ -157,6 +158,7 @@ impl Worker {
                     paths,
                     documents,
                     view_once,
+                    quality,
                     captions: captions.into_iter().map(|caption| caption.text).collect(),
                 },
             ),
@@ -166,6 +168,7 @@ impl Worker {
                 height,
                 rgba,
                 view_once,
+                quality,
                 caption,
                 quoting,
                 ..
@@ -177,6 +180,7 @@ impl Worker {
                     height,
                     rgba,
                     view_once,
+                    quality,
                     caption,
                 },
             ),

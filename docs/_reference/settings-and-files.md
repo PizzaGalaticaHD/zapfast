@@ -164,9 +164,16 @@ name or description, in the interface language or in English.
 
 - **Enter sends**: when off, Enter adds a line and `Ctrl+Enter` (Command+Enter
   on macOS) sends.
-- **Download files automatically**: attachments up to 64 MiB download as they
-  come into view. When off, click one to download it. Visible stickers still
-  download automatically. Larger attachments download only when clicked.
+- **Download files automatically**: attachments up to the limit below download
+  as they come into view. When off, click one to download it. Visible stickers
+  still download automatically.
+- **Automatic download limit**: 16, 32, 64 (the default), 128 or 256 MiB.
+  Larger attachments and status videos download only when clicked.
+- **Photos you send**: **Smaller**, **Standard** (the default) or **Original**,
+  the quality the attachment review starts from. It can be changed for each
+  send; see [Attachments]({{ '/using-zapfast/#attachments' | relative_url }}).
+- **Repeat short videos**: on by default. Videos of 30 seconds or less start
+  over until you pause them.
 - **Fetch older history**: off by default, and set for
   each number. When on, ZapFast asks the phone for older messages without you
   scrolling: the open chat first, then pinned chats and the ten most recently

@@ -690,21 +690,38 @@ fn post(
                 ),
                 None => {
                     let failed = media.path.is_some() || status.download_failed;
+                    // A clip over the limit waits for a click, like any file.
+                    let held = !failed
+                        && !media.is_within(app.settings.download_limit())
+                        && !app.status_videos_asked.contains(&status.id);
                     // A clip downloads once its post is on screen.
-                    if !failed {
+                    if !failed && !held {
                         actions.push(Action::FetchStatusVideo {
                             id: status.id.clone(),
                         });
                     }
+                    let could_not = if held {
+                        gettext(
+                            locale,
+                            "This video is larger than the automatic download limit",
+                        )
+                    } else {
+                        gettext(locale, "Could not download the video")
+                    };
+                    let try_again = if held {
+                        gettext(locale, "Download")
+                    } else {
+                        gettext(locale, "Try again")
+                    };
                     missing(
                         ui,
                         &palette,
                         picture_area,
                         MissingMedia {
-                            failed,
+                            failed: failed || held,
                             downloading: gettext(locale, "Downloading the video…"),
-                            could_not: gettext(locale, "Could not download the video"),
-                            try_again: gettext(locale, "Try again"),
+                            could_not,
+                            try_again,
                         },
                         &status.id,
                         actions,

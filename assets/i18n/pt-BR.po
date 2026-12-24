@@ -1730,10 +1730,6 @@ msgstr "Quando desligado, Ctrl+Enter envia."
 msgid "Download files automatically"
 msgstr "Baixar arquivos automaticamente"
 
-#: src/ui/settings.rs:438
-msgid "Files up to 64 MiB download as they come into view."
-msgstr "Arquivos de até 64 MiB são baixados quando aparecem na tela."
-
 #: src/ui/settings.rs:443
 msgid "Fetch older history"
 msgstr "Buscar histórico anterior"
@@ -4146,6 +4142,125 @@ msgstr "Chamada do ZapFast"
 #: src/ui/keys.rs
 msgid "Search the open emoji, GIF and sticker panel"
 msgstr "Buscar no painel aberto de emojis, GIFs e figurinhas"
+
+#: src/backend/worker.rs
+msgid "This attachment is larger than the automatic download limit"
+msgstr "Este anexo é maior que o limite de download automático"
+
+#: src/ui/updates.rs
+msgid "This video is larger than the automatic download limit"
+msgstr "Este vídeo é maior que o limite de download automático"
+
+#: src/app.rs
+msgid "ZapFast cannot play this video. You can open it in another app."
+msgstr "O ZapFast não consegue reproduzir este vídeo. Você pode abri-lo em outro aplicativo."
+
+#: src/backend/worker.rs
+msgid "The photo was sent, but its motion could not be sent"
+msgstr "A foto foi enviada, mas o movimento dela não pôde ser enviado"
+
+#: src/ui/conversation.rs
+msgid "This photo's motion cannot play in ZapFast. Click to open it in another app."
+msgstr "O movimento desta foto não pode ser reproduzido no ZapFast. Clique para abrir em outro aplicativo."
+
+#: src/ui/conversation.rs
+msgid "Cannot play here, opens in another app"
+msgstr "Não reproduz aqui, abre em outro aplicativo"
+
+#: src/ui/image_preview.rs
+msgid "ZapFast cannot play this video."
+msgstr "O ZapFast não consegue reproduzir este vídeo."
+
+#: src/ui/settings.rs
+msgid "Files download as they come into view."
+msgstr "Os arquivos são baixados quando aparecem na tela."
+
+#: src/ui/settings.rs
+msgid "Automatic download limit"
+msgstr "Limite do download automático"
+
+#: src/ui/settings.rs
+msgid "Larger files wait for a click, whatever else is on."
+msgstr "Arquivos maiores esperam um clique, seja qual for o resto da configuração."
+
+#: src/ui/settings.rs
+msgid "Photos you send"
+msgstr "Fotos que você envia"
+
+#: src/ui/settings.rs
+msgid "Smaller is lighter, Standard keeps a JPEG as it is, Original sends the exact file, as a document unless it is a JPEG. You can change it for each send."
+msgstr "Menor é mais leve, Padrão mantém o JPEG como está e Original envia o arquivo exato, como documento se não for JPEG. Você pode mudar a cada envio."
+
+#: src/ui/settings.rs
+msgid "Repeat short videos"
+msgstr "Repetir vídeos curtos"
+
+#: src/ui/settings.rs
+msgid "Videos of 30 seconds or less start over until you pause them."
+msgstr "Vídeos de até 30 segundos recomeçam até você pausar."
+
+#: src/outgoing_media.rs
+msgid "Standard"
+msgstr "Padrão"
+
+#: src/outgoing_media.rs
+msgid "Original"
+msgstr "Original"
+
+#: src/ui/send_quality.rs
+#, rust-format
+msgid "Scaled to fit {} pixels and recompressed, for a lighter send."
+msgstr "Reduzida para caber em {} pixels e recomprimida, para um envio mais leve."
+
+#: src/ui/send_quality.rs
+msgid "A JPEG goes as it is; other pictures become a JPEG."
+msgstr "O JPEG vai como está; outras imagens viram JPEG."
+
+#: src/ui/send_quality.rs
+msgid "The exact file. Pictures other than JPEG go as a document, without a photo preview."
+msgstr "O arquivo exato. Imagens que não são JPEG vão como documento, sem prévia de foto."
+
+#: src/ui/send_quality.rs
+#, rust-format
+msgid "Sends {}"
+msgstr "Envia {}"
+
+#: src/ui/send_quality.rs
+#, rust-format
+msgid "Sends {size} (original: {original})"
+msgstr "Envia {size} (original: {original})"
+
+#: src/ui/send_quality.rs
+msgid "Videos are sent as they are, without recompression."
+msgstr "Os vídeos são enviados como estão, sem recompressão."
+
+#: src/ui/send_quality.rs
+msgid "WhatsApp only plays MP4, so this video goes as a document."
+msgstr "O WhatsApp só reproduz MP4, então este vídeo vai como documento."
+
+#: src/ui/send_quality.rs
+msgid "Goes as a document, with all its details (such as where it was taken) and no photo preview."
+msgstr "Vai como documento, com todos os detalhes (como o local onde foi tirada) e sem prévia de foto."
+
+#: src/ui/send_quality.rs
+msgid "View once always sends a photo."
+msgstr "Visualização única sempre envia uma foto."
+
+#: src/ui/send_quality.rs
+msgid "The photo goes with its motion."
+msgstr "A foto vai com o movimento."
+
+#: src/ui/send_quality.rs
+msgid "The motion stays inside the file."
+msgstr "O movimento fica dentro do arquivo."
+
+#: src/ui/send_quality.rs
+msgid "Only the picture goes: its motion cannot be sent."
+msgstr "Só a foto vai: o movimento não pode ser enviado."
+
+#: src/ui/send_quality.rs
+msgid "Photo quality"
+msgstr "Qualidade da foto"
 
 #: src/ui/sticker_maker.rs
 msgid "This video's own sound could not be read. You can add another one."

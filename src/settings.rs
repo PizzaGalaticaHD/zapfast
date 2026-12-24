@@ -494,6 +494,13 @@ pub struct Settings {
     /// Download attachments when they enter view instead of on click.
     #[serde(alias = "auto_download_images")]
     pub auto_download: bool,
+    /// Largest file that downloads without a click, in MiB; one of
+    /// [`DOWNLOAD_LIMITS_MIB`]. A click downloads any size.
+    pub download_limit_mib: u32,
+    /// How photos go out unless the attachment preview says otherwise.
+    pub photo_quality: crate::outgoing_media::PhotoQuality,
+    /// Whether a video of 30 seconds or less starts over when it ends.
+    pub repeat_short_videos: bool,
     /// Show the default doodle wallpaper behind conversations.
     pub show_wallpaper: bool,
     /// Colour selected in the wallpaper picker.
@@ -730,6 +737,9 @@ impl Default for Settings {
             send_read_receipts: true,
             send_typing: true,
             auto_download: true,
+            download_limit_mib: 64,
+            photo_quality: crate::outgoing_media::PhotoQuality::Standard,
+            repeat_short_videos: true,
             show_wallpaper: true,
             wallpaper_color: WallpaperColor::Theme,
             dark_wallpaper_color: WallpaperColor::Theme,
@@ -769,6 +779,17 @@ impl Default for Settings {
             incoming_calls: IncomingCallStyle::Compact,
             calls_on_top: true,
         }
+    }
+}
+
+/// What Settings offers as the automatic download limit, in MiB.
+pub const DOWNLOAD_LIMITS_MIB: [u32; 5] = [16, 32, 64, 128, 256];
+
+impl Settings {
+    /// The automatic download limit in bytes. A hand-edited file cannot turn
+    /// it off or make it absurd.
+    pub fn download_limit(&self) -> u64 {
+        u64::from(self.download_limit_mib.clamp(1, 4096)) * 1024 * 1024
     }
 }
 

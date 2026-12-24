@@ -18,6 +18,8 @@ pub enum Stop {
     ReviewAdd,
     ReviewEdit,
     ReviewClose,
+    /// The photo quality under the review, by its position.
+    ReviewQuality(u8),
     PhoneLink(u32),
     /// A document's Save to Desktop button, while it shows whole.
     DocumentButton(u32),
