@@ -25962,7 +25962,8 @@ mod tests {
         }
         app.apply(Action::SetSendQuality(PhotoQuality::Original), &ctx);
         let mut send = |app: &mut App| {
-            let typed = app.composer.clone();
+            // The composer hands its text over, as Send does.
+            let typed = std::mem::take(&mut app.composer);
             app.send_pending(account.clone(), chat.into(), typed, Vec::new());
             std::iter::from_fn(|| commands.try_recv().ok())
                 .find_map(|command| match command {
