@@ -4970,10 +4970,6 @@ msgid "Save reminder"
 msgstr "Salvar lembrete"
 
 #: src/ui/reminders.rs
-msgid "To: {name}"
-msgstr "Para: {name}"
-
-#: src/ui/reminders.rs
 msgid "Text to send"
 msgstr "Texto a enviar"
 
