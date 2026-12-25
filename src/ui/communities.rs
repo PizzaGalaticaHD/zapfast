@@ -13,7 +13,7 @@ use super::chats::row_layout;
 use super::focus::{Stop, TabStop};
 use super::widgets;
 
-fn groups_count_label(locale: Locale, count: usize) -> String {
+pub(super) fn groups_count_label(locale: Locale, count: usize) -> String {
     ngettext(
         locale,
         "{} group",
@@ -23,7 +23,7 @@ fn groups_count_label(locale: Locale, count: usize) -> String {
     .replace("{}", &count.to_string())
 }
 
-fn members_count_label(locale: Locale, count: usize) -> String {
+pub(super) fn members_count_label(locale: Locale, count: usize) -> String {
     ngettext(
         locale,
         "{} member",
@@ -56,7 +56,10 @@ fn is_joined(app: &App, id: &str) -> bool {
 
 /// Returns the non-locked subgroups of `community` visible to the current user.
 /// Hidden subgroups are shown only when the user is a current member.
-fn visible_subgroups<'a>(app: &App, community: &'a CommunityInfo) -> Vec<&'a CommunitySubgroup> {
+pub(super) fn visible_subgroups<'a>(
+    app: &App,
+    community: &'a CommunityInfo,
+) -> Vec<&'a CommunitySubgroup> {
     community
         .subgroups
         .iter()
@@ -750,6 +753,21 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                                 .tab_stop(next_stop(&mut overview_stop, Stop::CommunityOverview));
                         if refresh_btn.clicked() {
                             app.actions.push(Action::RefreshCommunities);
+                        }
+                        // Only for those who run it, as WhatsApp last said.
+                        if app.community_admin.manages(&community.id) {
+                            let manage = theme::pill_button(
+                                ui,
+                                &palette,
+                                gettext(locale, "Manage").as_ref(),
+                                false,
+                            )
+                            .tab_stop(next_stop(&mut overview_stop, Stop::CommunityOverview));
+                            if manage.clicked() {
+                                app.actions.push(Action::Community(
+                                    crate::community_admin::Act::Manage(community.id.clone()),
+                                ));
+                            }
                         }
                     });
 

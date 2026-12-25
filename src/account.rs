@@ -225,6 +225,8 @@ pub struct Account {
     pub communities_loading: bool,
     /// The community currently selected in the Communities tab.
     pub selected_community: Option<ChatId>,
+    /// Creating a community and managing the ones we run.
+    pub community_admin: crate::community_admin::State,
     /// Search text in the Communities tab.
     pub communities_search: String,
     /// Subgroups whose join request is currently in flight.
@@ -402,6 +404,7 @@ impl Account {
             communities: Vec::new(),
             communities_loading: false,
             selected_community: None,
+            community_admin: Default::default(),
             communities_search: String::new(),
             joining_subgroups: HashSet::new(),
         }

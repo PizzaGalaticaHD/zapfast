@@ -1844,9 +1844,8 @@ msgid "Blocked contacts"
 msgstr "Todos os contatos"
 
 #: src/ui/settings.rs:599
-#, fuzzy
 msgid "Manage"
-msgstr "Gerenciar etiquetas"
+msgstr "Gerenciar"
 
 #: src/ui/settings.rs:615
 msgid ""
@@ -5324,6 +5323,213 @@ msgstr "O público do seu status ainda não chegou a este aparelho"
 #: src/backend/worker/statuses.rs
 msgid "No contacts to share the status with"
 msgstr "Nenhum contato para compartilhar o status"
+
+msgid "Community admin"
+msgstr "Administrador da comunidade"
+
+msgid "Community owner"
+msgstr "Dono da comunidade"
+
+msgid "Connect to WhatsApp to manage the community."
+msgstr "Conecte-se ao WhatsApp para gerenciar a comunidade."
+
+msgid "WhatsApp says you are not allowed to do this."
+msgstr "O WhatsApp informou que você não tem permissão para fazer isso."
+
+msgid "WhatsApp did not confirm that you are an admin, so nothing was changed. Try again."
+msgstr "O WhatsApp não confirmou que você é administrador, então nada foi alterado. Tente de novo."
+
+msgid "You must be an admin of the group, and it cannot be in a community already."
+msgstr "Você precisa ser administrador do grupo, e ele não pode já estar em uma comunidade."
+
+msgid "This cannot be removed from the community."
+msgstr "Isto não pode ser removido da comunidade."
+
+msgid "It is no longer there."
+msgstr "Não está mais lá."
+
+msgid "WhatsApp did not accept it (code {code})."
+msgstr "O WhatsApp não aceitou (código {code})."
+
+msgid "Could not change the community."
+msgstr "Não foi possível alterar a comunidade."
+
+msgid "Linked to the community."
+msgstr "Vinculado à comunidade."
+
+msgid "Unlinked from the community."
+msgstr "Desvinculado da comunidade."
+
+msgid "Removed from the community."
+msgstr "Removido da comunidade."
+
+msgid "The community was deactivated."
+msgstr "A comunidade foi desativada."
+
+msgid "WhatsApp did not confirm this. It was not sent again: check the refreshed list before you try again."
+msgstr "O WhatsApp não confirmou. O pedido não foi reenviado: confira a lista atualizada antes de tentar de novo."
+
+msgid "Enter a name for the community."
+msgstr "Digite um nome para a comunidade."
+
+msgid "A community name can have at most {count} characters."
+msgstr "O nome da comunidade pode ter no máximo {count} caracteres."
+
+msgid "A community description can have at most {count} characters."
+msgstr "A descrição da comunidade pode ter no máximo {count} caracteres."
+
+msgid "Connect to WhatsApp to create a community."
+msgstr "Conecte-se ao WhatsApp para criar uma comunidade."
+
+msgid "A community is already being created."
+msgstr "Uma comunidade já está sendo criada."
+
+msgid "WhatsApp did not confirm the community. It may exist: check the refreshed list before creating it again, or you may end up with two."
+msgstr "O WhatsApp não confirmou a comunidade. Ela pode existir: confira a lista atualizada antes de criar de novo, ou você pode ficar com duas."
+
+msgid "WhatsApp does not allow this account to create communities right now."
+msgstr "O WhatsApp não permite que esta conta crie comunidades no momento."
+
+msgid "You have created too many communities recently. Try again later."
+msgstr "Você criou comunidades demais recentemente. Tente de novo mais tarde."
+
+msgid "WhatsApp did not accept this community's name or description."
+msgstr "O WhatsApp não aceitou o nome ou a descrição desta comunidade."
+
+msgid "Could not create the community. Try again."
+msgstr "Não foi possível criar a comunidade. Tente de novo."
+
+msgid "New community"
+msgstr "Nova comunidade"
+
+msgid "WhatsApp adds an Announcements group. You can link or create other groups after the community exists."
+msgstr "O WhatsApp adiciona um grupo de Avisos. Você pode vincular ou criar outros grupos depois que a comunidade existir."
+
+msgid "Creating the community…"
+msgstr "Criando a comunidade…"
+
+msgid "Create again"
+msgstr "Criar de novo"
+
+msgid "Add community photo"
+msgstr "Adicionar foto da comunidade"
+
+msgid "Community name (required)"
+msgstr "Nome da comunidade (obrigatório)"
+
+msgid "Community description (optional)"
+msgstr "Descrição da comunidade (opcional)"
+
+msgid "Manage community"
+msgstr "Gerenciar comunidade"
+
+msgid "This community is not in the list any more. It may have been deactivated."
+msgstr "Esta comunidade não está mais na lista. Ela pode ter sido desativada."
+
+msgid "Manage {community}"
+msgstr "Gerenciar {community}"
+
+msgid "Waiting for WhatsApp…"
+msgstr "Aguardando o WhatsApp…"
+
+msgid "Only the community's admins can create or link groups, remove members or deactivate it. You are a member."
+msgstr "Só os administradores da comunidade podem criar ou vincular grupos, remover membros ou desativá-la. Você é membro."
+
+msgid "Members"
+msgstr "Membros"
+
+msgid "WhatsApp did not send the community's members."
+msgstr "O WhatsApp não enviou os membros da comunidade."
+
+msgid "Deactivating deletes the community and unlinks its groups. It cannot be undone."
+msgstr "Desativar apaga a comunidade e desvincula os grupos dela. Não dá para desfazer."
+
+msgid "Deactivate community"
+msgstr "Desativar comunidade"
+
+msgid "Not everything went through"
+msgstr "Nem tudo deu certo"
+
+msgid "Link groups"
+msgstr "Vincular grupos"
+
+msgid "Announcements"
+msgstr "Avisos"
+
+msgid "Search members"
+msgstr "Pesquisar membros"
+
+msgid "No matching members"
+msgstr "Nenhum membro encontrado"
+
+msgid "Only groups you are an admin of, and that are in no community, can be linked. Their members join the community."
+msgstr "Só é possível vincular grupos que você administra e que não estão em nenhuma comunidade. Os membros deles entram na comunidade."
+
+msgid "Search groups"
+msgstr "Pesquisar grupos"
+
+msgid "No groups to link"
+msgstr "Nenhum grupo para vincular"
+
+msgid "Link"
+msgstr "Vincular"
+
+msgid "Unlink this group?"
+msgstr "Desvincular este grupo?"
+
+msgid "Remove from the community?"
+msgstr "Remover da comunidade?"
+
+msgid "Deactivate this community?"
+msgstr "Desativar esta comunidade?"
+
+msgid "Deactivate"
+msgstr "Desativar"
+
+msgid "{group} will no longer be part of {community}. The group keeps its members and messages, and nobody is removed from the community. You can link it again later."
+msgstr "{group} deixará de fazer parte de {community}. O grupo mantém os membros e as mensagens, e ninguém é removido da comunidade. Você pode vinculá-lo de novo depois."
+
+msgid "{name} will be removed from {community} and from all of its groups. They can only return if they are invited or added again."
+msgstr "{name} será removido de {community} e de todos os grupos dela. Só poderá voltar se for convidado ou adicionado de novo."
+
+msgid "{community} will be deleted for everyone in it, along with its Announcements group."
+msgstr "{community} será apagada para todos que estão nela, junto com o grupo de Avisos."
+
+msgid "These groups are unlinked, and keep their members and messages: {groups}."
+msgstr "Estes grupos são desvinculados e mantêm os membros e as mensagens: {groups}."
+
+msgid "This cannot be undone."
+msgstr "Não dá para desfazer."
+
+msgid "Community created."
+msgstr "Comunidade criada."
+
+msgid "WhatsApp did not confirm the community's description."
+msgstr "O WhatsApp não confirmou a descrição da comunidade."
+
+msgid "WhatsApp did not confirm the community's photo."
+msgstr "O WhatsApp não confirmou a foto da comunidade."
+
+msgid "WhatsApp did not confirm the community's description and photo."
+msgstr "O WhatsApp não confirmou a descrição e a foto da comunidade."
+
+msgid "Not every change to the community went through. Open Manage to see which."
+msgstr "Nem todas as alterações da comunidade deram certo. Abra Gerenciar para ver quais."
+
+msgid "New group in {community}"
+msgstr "Novo grupo em {community}"
+
+msgid "WhatsApp says you are not an admin of this community, so no group was created."
+msgstr "O WhatsApp informou que você não é administrador desta comunidade, então nenhum grupo foi criado."
+
+msgctxt "community group"
+msgid "Unlink"
+msgstr "Desvincular"
+
+msgid "{count} group linked to the community."
+msgid_plural "{count} groups linked to the community."
+msgstr[0] "{count} grupo vinculado à comunidade."
+msgstr[1] "{count} grupos vinculados à comunidade."
 
 #~ msgid "Back to the chats"
 #~ msgstr "Voltar para as conversas"

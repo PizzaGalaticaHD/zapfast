@@ -48,6 +48,7 @@ mod calls;
 mod catch_up_bench;
 mod channel_pictures;
 mod chat_export;
+mod community_admin;
 mod contact_names;
 mod device_store;
 mod disappearing;
@@ -1430,6 +1431,7 @@ pub async fn run(
         archive_sequence: 0,
         account_session: 0,
         communities_refresh_generation: 0,
+        community_admin: Default::default(),
         early_acks: HashMap::new(),
         pin_generation: HashMap::new(),
         withheld_pages: Vec::new(),
@@ -2121,6 +2123,8 @@ struct Worker {
     /// Bumped on every `refresh_communities` call so older snapshots cannot
     /// overwrite a newer refresh within the same account session.
     communities_refresh_generation: u64,
+    /// The communities being created or changed right now.
+    community_admin: community_admin::Pending,
     /// Description notices must outlive metadata requested before they arrived.
     description_generation: HashMap<String, u64>,
     /// Superseded metadata operations cannot update the archive or retry queue.
@@ -3038,10 +3042,23 @@ impl Worker {
         let session = self.account_session;
         self.communities_refresh_generation = self.communities_refresh_generation.wrapping_add(1);
         let generation = self.communities_refresh_generation;
+        let me = self.own_ids();
+        let lids = self.lid_to_pn.clone();
         tokio::spawn(async move {
             let mut communities: Vec<(crate::model::CommunityInfo, bool)> = Vec::new();
             match client.community().fetch_participating_metadata().await {
                 Ok(map) => {
+                    let roles = map
+                        .iter()
+                        .filter_map(|(jid, meta)| {
+                            community_admin::role_in(&meta.participants, &me, &lids)
+                                .map(|role| (jid.to_string(), role))
+                        })
+                        .collect();
+                    let _ = commands.send(Command::CommunityAnswered {
+                        session,
+                        answer: crate::community_admin::Answer::Roles(roles),
+                    });
                     for (jid, meta) in map {
                         let name = meta
                             .subject
@@ -10849,6 +10866,10 @@ impl Worker {
                 let _ = stored.send(saved);
             }
             Command::RefreshCommunities => self.refresh_communities(),
+            Command::Community(request) => self.community_request(request),
+            Command::CommunityAnswered { session, answer } => {
+                self.community_answered(session, answer);
+            }
             Command::GroupCommunityMeta {
                 chat,
                 request_generation,
@@ -24334,6 +24355,7 @@ mod receipt_tests {
             archive_sequence: 0,
             account_session: 0,
             communities_refresh_generation: 0,
+            community_admin: Default::default(),
             early_acks: HashMap::new(),
             pin_generation: HashMap::new(),
             withheld_pages: Vec::new(),

@@ -1473,7 +1473,21 @@ account's archive; the refresh button in the list's header reads them again.
 - In the chat list, a community's groups and Announcements carry a small
   badge with the community's name at the end of their name line. The
   community itself is not a chat, so it appears only under **Communities**.
-- ZapFast cannot create communities.
+- The plus button in the list's header creates a community, with a name and,
+  if you like, a description and a photo. WhatsApp adds its Announcements
+  group. If WhatsApp does not confirm that the community was created, ZapFast
+  says so, refreshes the list and never sends it again by itself.
+- **Manage**, on the page of a community you are an admin of, creates a group
+  in it, links groups you are an admin of, unlinks one, removes a member or
+  deactivates the community. ZapFast asks WhatsApp whether you are still an
+  admin before each change, and asks you before it unlinks, removes or
+  deactivates anything. Locked chats are not offered.
+- A change that only works for some groups says which, and why for the rest.
+- Unlinking a group keeps its members and messages. Removing a member takes
+  them out of every group of the community. Deactivating cannot be undone:
+  the groups stay, on their own.
+- Editing a community's name, description or photo, and choosing its admins,
+  still needs the phone.
 
 ## Notifications and the tray
 

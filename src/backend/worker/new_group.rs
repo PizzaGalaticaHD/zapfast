@@ -51,6 +51,19 @@ impl Worker {
         members: Vec<ChatId>,
         picture: Option<PathBuf>,
     ) {
+        self.create_group_in(request, subject, members, picture, None);
+    }
+
+    /// Creates a group, inside `community` when there is one: linked as it is
+    /// made, and only once WhatsApp confirms that we run the community.
+    pub(super) fn create_group_in(
+        &mut self,
+        request: u64,
+        subject: String,
+        members: Vec<ChatId>,
+        picture: Option<PathBuf>,
+        community: Option<ChatId>,
+    ) {
         let subject = subject.trim().to_owned();
         let mut picked: Vec<ChatId> = Vec::new();
         for member in members {
@@ -76,20 +89,43 @@ impl Worker {
         if whatsapp_rust::GroupSubject::new(subject.clone()).is_err() {
             return refuse(self, CreateFailure::NameTooLong);
         }
+        let parent = match &community {
+            Some(id) => match Self::jid_of(id) {
+                Some(jid) => Some(jid),
+                None => return refuse(self, CreateFailure::Failed),
+            },
+            None => None,
+        };
         let Some(client) = self.client.clone() else {
             return refuse(self, CreateFailure::Offline);
         };
         log::info!("creating a group with {} members", picked.len());
-        let me: Vec<String> = [self.me_pn.clone(), self.me_lid.clone()]
-            .into_iter()
-            .flatten()
-            .collect();
+        let me = self.own_ids();
         let lids = self.lid_to_pn.clone();
         let commands = self.commands.clone();
         let waker = self.waker.clone();
         tokio::spawn(async move {
-            let options = GroupCreateOptions::new(subject.clone())
+            if let Some(parent) = &parent
+                && let Err(failure) =
+                    super::community_admin::confirm_admin(&client, parent, &me, &lids).await
+            {
+                use crate::community_admin::Failure;
+                let failure = match failure {
+                    Failure::Offline => CreateFailure::Offline,
+                    Failure::NotAdmin => CreateFailure::NotCommunityAdmin,
+                    _ => CreateFailure::Failed,
+                };
+                let _ = commands.send(Command::GroupCreated {
+                    request,
+                    result: Err(failure),
+                    picture,
+                });
+                waker.wake();
+                return;
+            }
+            let mut options = GroupCreateOptions::new(subject.clone())
                 .with_participants(jids.into_iter().map(GroupParticipantOptions::new).collect());
+            options.linked_parent = parent;
             let result = match client.groups().create_group(options).await {
                 Ok(created) => {
                     let jid = created.metadata.id.clone();
@@ -130,15 +166,29 @@ impl Worker {
                             .and_then(|at| i64::try_from(at).ok())
                             .unwrap_or_else(crate::util::now),
                         unadded,
+                        community: community.clone(),
                     })
+                }
+                // In a community, a lost answer is never told as a refusal.
+                Err(error)
+                    if community.is_some() && super::community_admin::may_have_happened(&error) =>
+                {
+                    Err(CreateFailure::Timeout)
                 }
                 Err(error) => Err(create_failure(&error)),
             };
+            // The community's list shows the group, or whether a lost answer
+            // hid one that was made.
+            let refresh =
+                community.is_some() && matches!(result, Ok(_) | Err(CreateFailure::Timeout));
             let _ = commands.send(Command::GroupCreated {
                 request,
                 result,
                 picture,
             });
+            if refresh {
+                let _ = commands.send(Command::RefreshCommunities);
+            }
             waker.wake();
         });
     }
@@ -183,6 +233,11 @@ impl Worker {
         let _ = self.archive.set_group_settings(&chat, &group.settings);
         let _ = self.archive.set_group_description(&chat, "");
         let _ = self.archive.touch_activity(&chat, group.created_at);
+        if let Some(community) = &group.community {
+            let _ = self
+                .archive
+                .set_group_community_meta(&chat, Some(community), false, false);
+        }
         self.emit_chat(&chat);
         if let Some(path) = picture {
             match std::fs::read(&path) {
@@ -393,6 +448,7 @@ mod tests {
                     settings: Default::default(),
                     created_at: 1_700_000_000,
                     unadded: vec![grace.into()],
+                    community: Some("120363000000000009@g.us".into()),
                 }),
                 picture: None,
             })
@@ -403,6 +459,11 @@ mod tests {
         assert_eq!(row.participants, [me, ada]);
         assert!(row.can_edit_info(), "we are its admin");
         assert_eq!(row.last_activity, 1_700_000_000);
+        assert_eq!(
+            row.parent_group_jid.as_deref(),
+            Some("120363000000000009@g.us"),
+            "filed in the community it was made in"
+        );
         let filed: Vec<_> = events.try_iter().collect();
         let chat_at = filed
             .iter()

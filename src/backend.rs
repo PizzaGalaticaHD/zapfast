@@ -855,6 +855,15 @@ pub enum Command {
         members: Vec<ChatId>,
         picture: Option<std::path::PathBuf>,
     },
+    /// Creates a community or manages one, answered by
+    /// `Event::CommunityAdmin`.
+    Community(crate::community_admin::Request),
+    /// Internal: what a task learned from WhatsApp for `Command::Community`,
+    /// under the account session it was asked in.
+    CommunityAnswered {
+        session: u64,
+        answer: crate::community_admin::Answer,
+    },
     /// Internal: WhatsApp answered `CreateGroup`.
     GroupCreated {
         request: u64,
@@ -1525,6 +1534,8 @@ pub enum Event {
     Communities(Vec<crate::model::CommunityInfo>),
     /// Failed attempt to refresh participating WhatsApp Communities.
     CommunitiesRefreshFailed(String),
+    /// Our role in communities, or what came of creating or managing one.
+    CommunityAdmin(crate::community_admin::Answer),
     /// Outcome of joining a community subgroup.
     SubgroupJoined {
         community: ChatId,
@@ -2052,6 +2063,8 @@ pub struct CreatedGroup {
     /// The people picked whom WhatsApp did not add. Empty when the members
     /// could not be confirmed.
     pub unadded: Vec<ChatId>,
+    /// The community it was made in, if any.
+    pub community: Option<ChatId>,
 }
 
 /// Where a channel's picture lives on WhatsApp's media servers, as the

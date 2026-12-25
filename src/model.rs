@@ -3115,6 +3115,8 @@ pub enum Dialog {
     },
     /// Picks people to add to a group, with New group's check boxes.
     AddGroupMembers(ChatId),
+    /// Creates a community, or manages one we run.
+    Community(crate::community_admin::View),
     /// Confirms revoking a group's invite link for a new one.
     ConfirmResetInviteLink(ChatId),
     /// Confirms removing someone from a group.
@@ -3914,6 +3916,8 @@ pub enum Action {
     SelectCommunity(Option<ChatId>),
     /// Opens the Communities tab focused on a specific community.
     OpenCommunity(ChatId),
+    /// Creates a community or manages one.
+    Community(crate::community_admin::Act),
     /// Joins a subgroup inside a community.
     JoinCommunitySubgroup {
         community: ChatId,

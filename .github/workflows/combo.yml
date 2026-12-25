@@ -68,7 +68,10 @@ jobs:
           mkdir -p shots
           for page in call call-card-video call-unknown,portuguese call-unknown-said,portuguese call-screen,portuguese call-group-screen,portuguese call-bar call-bar-devices call-window \
                       settings emoji-keyboard gifs-keyboard sticker-keyboard group-description \
-                      invite communities stickers sticker-maker sticker-maker-video \
+                      invite communities community-create community-create-unsure community-manage \
+                      community-member community-link community-confirm community-partial \
+                      community-manage,portuguese community-confirm,portuguese \
+                      stickers sticker-maker sticker-maker-video \
                       sticker-maker-trim sticker-maker-sound sticker-maker-recording sticker-maker-preview assistant-reply \
                       assistant-reply-end unsupported interactive-document usernames username-info \
                       username-find username-key scam-warning scam-report location-request \

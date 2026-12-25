@@ -2864,6 +2864,77 @@ fn communities_sample(app: &mut App) {
     }
 }
 
+/// The sample community as its admin sees it, with a group left to link, or
+/// as a plain member does. `part` names the dialog.
+fn community_admin_sample(app: &mut App, part: &str) {
+    use crate::community_admin::{
+        Change, Details, Draft, Failure, Loading, Member, Outcome, Report, Role, View,
+    };
+    communities_sample(app);
+    app.page = Page::Communities;
+    app.open_chat = None;
+    app.selected_community = Some(COMMUNITY.into());
+    let role = if part == "community-member" {
+        Role::Member
+    } else {
+        Role::Owner
+    };
+    let person = |index: usize, role| Member {
+        id: SAMPLES[index].id.to_owned(),
+        role,
+        me: false,
+    };
+    let members = (role != Role::Member).then(|| {
+        vec![
+            Member {
+                id: "15550009999@s.whatsapp.net".into(),
+                role,
+                me: true,
+            },
+            person(0, Role::Admin),
+            person(2, Role::Member),
+            person(3, Role::Member),
+        ]
+    });
+    let family = SAMPLES[4].id.to_owned();
+    let state = &mut app.community_admin;
+    state.roles.insert(COMMUNITY.into(), role);
+    state.open = Some((COMMUNITY.into(), Loading::Known(Details { role, members })));
+    let view = match part {
+        "community-create" | "community-create-unsure" => {
+            state.draft = Some(Draft {
+                name: "Allotment Neighbours".into(),
+                description: "Seeds, tools and who waters when.".into(),
+                unsure: part == "community-create-unsure",
+                ..Draft::default()
+            });
+            View::Create
+        }
+        "community-link" => {
+            state.picked = vec![family];
+            View::Link(COMMUNITY.into())
+        }
+        "community-confirm" => View::Confirm {
+            community: COMMUNITY.into(),
+            change: Change::Deactivate,
+        },
+        "community-partial" => {
+            let linked = SAMPLES[1].id.to_owned();
+            state.report = Some(Report {
+                community: COMMUNITY.into(),
+                change: Change::Link(vec![linked.clone(), family.clone()]),
+                outcomes: vec![
+                    (linked, Outcome::Done),
+                    (family, Outcome::Failed(Failure::Ineligible)),
+                ],
+            });
+            View::Manage(COMMUNITY.into())
+        }
+        _ => View::Manage(COMMUNITY.into()),
+    };
+    app.dialog = Some(Dialog::Community(view));
+}
+
 /// A synthetic dusk gradient as the wallpaper image, shown at once. The file
 /// is never written: the sample hands the decoded image over directly.
 /// Sets the demo password ("demo-password") and locks.
@@ -5243,6 +5314,15 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                     _ => {}
                 }
             }
+            // Creating a community, and managing one as its admin or looking
+            // at the same dialog as a member.
+            "community-create"
+            | "community-create-unsure"
+            | "community-manage"
+            | "community-member"
+            | "community-link"
+            | "community-confirm"
+            | "community-partial" => community_admin_sample(app, part),
             // A community's group in the chat list and open, with its info
             // panel (`community-chat`) or without (`community-badges`).
             "community-chat" | "community-badges" => {
@@ -11728,6 +11808,15 @@ mod tests {
             "community-badges",
             "community-chat",
             "community-chat,light",
+            "community-create",
+            "community-create,light",
+            "community-create-unsure",
+            "community-manage",
+            "community-manage,light",
+            "community-member",
+            "community-link",
+            "community-confirm",
+            "community-partial",
             "chat-search",
             "chat-search-day",
             "chat-search-rtl",
@@ -13975,6 +14064,162 @@ mod tests {
         assert_eq!(name.top(), row.top() + layout::NAME_TOP);
         assert!(name.right() < badge.left(), "{name:?} runs into {badge:?}");
         assert!(badge.bottom() <= row.top() + layout::LINE_TOP);
+    }
+
+    /// Clicks the last text drawn as `label`, in the dialog on top.
+    fn click_drawn(app: &mut App, ctx: &egui::Context, page: &str, label: &str) {
+        let (_, drawn) = painted_texts(page);
+        let spot = drawn
+            .iter()
+            .rev()
+            .find(|(text, _)| text == label)
+            .unwrap_or_else(|| panic!("{label} is drawn"))
+            .1
+            .center();
+        let press = |pressed| egui::Event::PointerButton {
+            pos: spot,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame_sized(
+            app,
+            ctx,
+            780.0,
+            vec![egui::Event::PointerMoved(spot), press(true), press(false)],
+        );
+        render(app, ctx);
+    }
+
+    /// Only an admin is offered to manage the community, and a member who
+    /// gets to the dialog reads why nothing is there.
+    #[test]
+    fn managing_a_community_is_for_its_admins() {
+        let has = |page: &str, words: &str| {
+            painted_texts(page)
+                .1
+                .iter()
+                .any(|(text, _)| text.contains(words))
+        };
+        assert!(has("community-manage", "Manage Berlin Tech Community"));
+        assert!(has("community-manage", "Deactivate community"));
+        assert!(has("community-manage", "Unlink"));
+        assert!(has("community-member", "You are a member"));
+        for offered in ["Deactivate community", "Unlink", "Link groups", "Remove"] {
+            assert!(!has("community-member", offered), "{offered}");
+        }
+        assert!(!has("communities", "Manage"), "the role is not known");
+    }
+
+    /// Deactivating asks first, says what is lost and that it cannot be
+    /// undone, and goes out once however often the button is clicked.
+    #[test]
+    fn deactivating_a_community_asks_first_and_goes_out_once() {
+        use crate::backend::Command;
+        use crate::community_admin::{Change, Request, View};
+        let (_, drawn) = painted_texts("community-confirm");
+        for words in [
+            "Berlin Tech Community will be deleted for everyone",
+            "Rust Berlin, Weekend Workshops",
+            "This cannot be undone.",
+        ] {
+            assert!(
+                drawn.iter().any(|(text, _)| text.contains(words)),
+                "{words}: {drawn:?}"
+            );
+        }
+
+        let mut app = app();
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        apply_flags(&mut app, Some("community-confirm"));
+        app.link = LinkStatus::Connected;
+        app.backend.record_demo_commands();
+        render(&mut app, &ctx);
+        let changes = |app: &mut App| {
+            app.backend
+                .take_demo_commands()
+                .into_iter()
+                .filter(|command| matches!(command, Command::Community(Request::Change { .. })))
+                .count()
+        };
+        // Enter answers no question about taking something away.
+        frame_sized(
+            &mut app,
+            &ctx,
+            780.0,
+            vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        render(&mut app, &ctx);
+        assert_eq!(changes(&mut app), 0);
+
+        click_drawn(&mut app, &ctx, "community-confirm", "Deactivate");
+        app.dialog = Some(Dialog::Community(View::Confirm {
+            community: COMMUNITY.into(),
+            change: Change::Deactivate,
+        }));
+        render(&mut app, &ctx);
+        click_drawn(&mut app, &ctx, "community-confirm", "Deactivate");
+        assert_eq!(changes(&mut app), 1);
+    }
+
+    /// A batch half accepted says so group by group, and a chat locked since
+    /// is not named, nor offered to link.
+    #[test]
+    fn a_partial_link_is_told_group_by_group_without_locked_chats() {
+        let texts = |lock: bool, page: &str| {
+            let mut app = app();
+            let ctx = egui::Context::default();
+            app.attach(&ctx);
+            apply_flags(&mut app, Some(page));
+            // The chat list behind the dialog names it as well.
+            app.chats.retain(|chat| {
+                chat.id == SAMPLES[4].id || chat.id == SAMPLES[1].id || chat.id == SAMPLES[6].id
+            });
+            if lock {
+                for chat in &mut app.chats {
+                    chat.locked = chat.id == SAMPLES[4].id;
+                }
+            }
+            let linkable = app.linkable_groups("").len();
+            let name = |id: &str| {
+                let change = crate::community_admin::Change::Link(Vec::new());
+                app.community_target_name(COMMUNITY, &change, id)
+            };
+            (linkable, name(SAMPLES[4].id), name(SAMPLES[1].id))
+        };
+        let rust = Some("Rust Berlin".to_owned());
+        assert_eq!(
+            texts(false, "community-partial"),
+            (1, Some("Family".into()), rust.clone())
+        );
+        assert_eq!(texts(true, "community-partial"), (0, None, rust));
+        let (_, drawn) = painted_texts("community-partial");
+        for words in [
+            "Not everything went through",
+            "Linked to the community.",
+            "You must be an admin of the group",
+        ] {
+            assert!(
+                drawn.iter().any(|(text, _)| text.contains(words)),
+                "{words}"
+            );
+        }
+    }
+
+    /// A creation nobody confirmed warns before it is asked for again.
+    #[test]
+    fn an_unconfirmed_community_warns_before_another_try() {
+        let (_, drawn) = painted_texts("community-create-unsure");
+        let has = |words: &str| drawn.iter().any(|(text, _)| text.contains(words));
+        assert!(has("It may exist"));
+        assert!(has("Create again"));
     }
 
     /// The group dialog offers the pencil and the photo menu only when we may
