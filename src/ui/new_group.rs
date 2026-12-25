@@ -137,6 +137,9 @@ pub(super) fn body<R>(
     contents: impl FnOnce(&mut egui::Ui, f32) -> R,
 ) -> R {
     let height = (ui.ctx().content_rect().height() - BODY_INSET).max(1.0);
+    // A modal offers its contents the size it had last frame, so a list that
+    // arrives after it opened, or a taller step, would stay squeezed in it.
+    ui.set_max_height(height);
     egui::ScrollArea::vertical()
         .id_salt(id)
         .max_height(height)

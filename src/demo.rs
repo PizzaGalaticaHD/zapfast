@@ -13973,8 +13973,8 @@ mod tests {
             output
         };
         if height != 780.0 {
-            // `render` used the usual window: a dialog takes a few frames to
-            // grow into this one.
+            // `render` used the usual window: a dialog must grow into this
+            // one, which takes it a few frames.
             for _ in 0..3 {
                 frame();
             }
