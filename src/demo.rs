@@ -13942,6 +13942,12 @@ mod tests {
 
     /// Every text a frame of `page` paints, with where it painted it.
     pub(super) fn painted_texts(page: &str) -> (egui::Context, Vec<(String, egui::Rect)>) {
+        painted_texts_in(page, 780.0)
+    }
+
+    /// [`painted_texts`] in a window `height` points tall: what a scrolled
+    /// list keeps below its edge is not painted in the usual one.
+    fn painted_texts_in(page: &str, height: f32) -> (egui::Context, Vec<(String, egui::Rect)>) {
         let mut app = app();
         let ctx = egui::Context::default();
         app.attach(&ctx);
@@ -13951,7 +13957,7 @@ mod tests {
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
-                    egui::vec2(1180.0, 780.0),
+                    egui::vec2(1180.0, height),
                 )),
                 ..Default::default()
             },
@@ -14100,7 +14106,7 @@ mod tests {
     #[test]
     fn managing_a_community_is_for_its_admins() {
         let has = |page: &str, words: &str| {
-            painted_texts(page)
+            painted_texts_in(page, 1600.0)
                 .1
                 .iter()
                 .any(|(text, _)| text.contains(words))
