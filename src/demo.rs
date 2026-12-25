@@ -3770,7 +3770,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
             // picked, that row's chat at the call.
             // The Missed chip picked, and with no missed call to show.
             "calls" | "calls-chat" | "calls-info" | "new-call" | "calls-missed"
-            | "calls-missed-none" | "calls-link" => {
+            | "calls-missed-none" | "calls-link" | "calls-copying-link" => {
                 app.page = Page::Calls;
                 if part != "calls-chat" {
                     app.open_chat = None;
@@ -3818,14 +3818,22 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                         .push(crate::model::Action::PickCall { chat, message: id });
                 }
                 app.new_call = part == "new-call";
+                app.call_link_pending = (part == "calls-copying-link").then_some(1);
                 app.call_log = log;
                 app.call_log_loaded = true;
             }
             // The Updates page: the list of posters, the viewer on a text
             // post, a picture, a picture that failed to download and a video,
             // and the composer for a new status.
-            "updates" | "updates-viewer" | "updates-picture" | "updates-retry"
-            | "updates-video" | "updates-composer" | "updates-rtl" => {
+            "updates"
+            | "updates-viewer"
+            | "updates-picture"
+            | "updates-retry"
+            | "updates-video"
+            | "updates-composer"
+            | "updates-composer-video"
+            | "updates-composer-refused"
+            | "updates-rtl" => {
                 statuses_sample(app);
                 match part {
                     "updates-viewer" => {
@@ -3844,6 +3852,29 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                         app.status_composing = true;
                         app.status_text = "Off to the launch, back on Monday 🚀".into();
                         app.status_background = crate::ui::updates::BACKGROUNDS[1];
+                    }
+                    "updates-composer-video" => {
+                        app.status_composing = true;
+                        let clip = app
+                            .statuses
+                            .iter()
+                            .find_map(|status| match &status.content {
+                                Content::Video { media, .. } => media.path.clone(),
+                                _ => None,
+                            });
+                        app.status_video = clip.map(|path| {
+                            let check =
+                                crate::outgoing_media::status_video(&path).map(|(_, info)| info);
+                            crate::model::StatusVideo { path, check }
+                        });
+                        app.status_caption = "Liftoff".into();
+                    }
+                    "updates-composer-refused" => {
+                        app.status_composing = true;
+                        app.status_video = Some(crate::model::StatusVideo {
+                            path: "ferry-crossing.mp4".into(),
+                            check: Err(crate::model::StatusVideoRefusal::TooLong),
+                        });
                     }
                     _ => {}
                 }
@@ -11784,6 +11815,7 @@ mod tests {
             "call-link-confirm",
             "call-link-confirm-video",
             "calls-link",
+            "calls-copying-link",
             "call-video",
             "call-video,light",
             "call-video-incoming",
@@ -11798,6 +11830,8 @@ mod tests {
             "updates-retry",
             "updates-video",
             "updates-composer",
+            "updates-composer-video",
+            "updates-composer-refused",
             "updates-rtl",
             "pinned",
         ] {
@@ -13611,6 +13645,8 @@ mod tests {
             "updates-retry",
             "updates-video",
             "updates-composer",
+            "updates-composer-video",
+            "updates-composer-refused",
             "updates-rtl",
             "updates-viewer,light",
         ] {
@@ -13628,7 +13664,7 @@ mod tests {
             assert_eq!(left, right, "{page}");
             assert!(left > 0.0, "{page}");
             let below = 780.0 - card.bottom();
-            if page == "updates-composer" {
+            if page.starts_with("updates-composer") {
                 // The composer's controls sit between the card and the edge.
                 assert!(below > left, "{page}");
             } else {

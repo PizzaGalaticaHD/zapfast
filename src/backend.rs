@@ -643,6 +643,26 @@ pub enum Command {
         path: PathBuf,
         caption: Option<String>,
     },
+    /// Picks a video for a status post and checks whether it can go.
+    PickStatusVideo {
+        token: u64,
+    },
+    SendStatusVideo {
+        attempt: u64,
+        path: PathBuf,
+        caption: Option<String>,
+    },
+    /// Asks WhatsApp for a new call link, without joining or sending it.
+    CreateCallLink {
+        request: u64,
+        video: bool,
+    },
+    /// Internal: a call link request was answered, under `session`.
+    CallLinkCreated {
+        session: u64,
+        request: u64,
+        result: Result<String, String>,
+    },
     /// Picks a picture for a status post with the desktop picker; `token`
     /// comes back with the answer, so a late pick cannot fill a newer draft.
     PickStatusImage {
@@ -1880,6 +1900,18 @@ pub enum Event {
     StatusFailed {
         attempt: u64,
         error: String,
+    },
+    /// The video picked for a status post, under the pick that asked, or none
+    /// when the picker closed.
+    StatusVideoPicked {
+        token: u64,
+        video: Option<crate::model::StatusVideo>,
+    },
+    /// The answer to call link request `request`: the link, or why none was
+    /// created.
+    CallLinkCreated {
+        request: u64,
+        result: Result<String, String>,
     },
     /// The picture picked for a status post, under the pick that asked, or
     /// none when the picker closed.
