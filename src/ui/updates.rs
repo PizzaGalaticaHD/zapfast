@@ -9,7 +9,10 @@ use egui::{Align, Color32, Frame, Key, Layout, Margin, Rect, RichText, Sense, Ve
 
 use crate::app::App;
 use crate::i18n::{Locale, gettext};
-use crate::model::{Action, ChatId, Content, STATUS_LIFE_SECS, StatusUpdate};
+use crate::model::{
+    Action, ChatId, Content, STATUS_LIFE_SECS, STATUS_VIDEO_MAX_BYTES, STATUS_VIDEO_MAX_SECONDS,
+    StatusUpdate, StatusVideo,
+};
 use crate::theme::{self, Icon, Palette};
 use crate::ui::widgets;
 
@@ -997,6 +1000,10 @@ fn composer(app: &mut App, ui: &mut egui::Ui) {
             .data_mut(|data| data.insert_temp(card_rect_id(), card));
         ui.add_space(GAP);
         let radius = egui::CornerRadius::same(CARD_RADIUS);
+        if let Some(video) = app.status_video.clone() {
+            video_draft(app, ui, card, &video, &mut actions);
+            return;
+        }
         if let Some(path) = app.status_image.clone() {
             ui.painter().rect_filled(card, radius, palette.surface);
             let area = card.shrink(PAD);
@@ -1103,11 +1110,164 @@ fn composer(app: &mut App, ui: &mut egui::Ui) {
                     {
                         actions.push(Action::PickStatusImage);
                     }
+                    if theme::icon_button(
+                        ui,
+                        Icon::Video,
+                        18.0,
+                        palette.secondary,
+                        palette.text,
+                        gettext(locale, "Add a video").as_ref(),
+                    )
+                    .clicked()
+                    {
+                        actions.push(Action::PickStatusVideo);
+                    }
                 });
             },
         );
     });
     app.actions.extend(actions);
+}
+
+/// The composer with a video picked: its frame and size, or why it cannot be
+/// posted, and under it the caption and the button that posts it. A refused
+/// video has no button to post it.
+fn video_draft(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    card: Rect,
+    video: &StatusVideo,
+    actions: &mut Vec<Action>,
+) {
+    let palette = app.palette;
+    let locale = app.locale;
+    let posting = app.status_posting.is_some();
+    ui.painter()
+        .rect_filled(card, egui::CornerRadius::same(CARD_RADIUS), palette.surface);
+    let area = card.shrink(PAD);
+    let name = video
+        .path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let mut inside = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(area)
+            .layout(Layout::top_down(Align::Center)),
+    );
+    let line = |ui: &mut egui::Ui, text: String, color: Color32| {
+        ui.add(
+            egui::Label::new(RichText::new(text).font(theme::regular(14.0)).color(color))
+                .wrap()
+                .selectable(false),
+        );
+    };
+    match &video.check {
+        Ok(info) => {
+            // The two lines under the frame keep their room.
+            let room = vec2(area.width(), (area.height() - 56.0).max(0.0));
+            let uri = format!(
+                "bytes://status-video-{:?}.jpg",
+                egui::Id::unique(&info.thumbnail[..])
+            );
+            inside.add(
+                egui::Image::from_bytes(uri, info.thumbnail.clone()).fit_to_exact_size(
+                    vec2(info.width as f32, info.height as f32)
+                        * (room.x / info.width as f32).min(room.y / info.height as f32),
+                ),
+            );
+            inside.add_space(8.0);
+            line(
+                &mut inside,
+                format!(
+                    "{} · {}",
+                    crate::util::duration(info.seconds),
+                    crate::util::bytes(info.size)
+                ),
+                palette.secondary,
+            );
+            line(&mut inside, name, palette.secondary);
+        }
+        Err(refusal) => {
+            inside.add_space((area.height() / 2.0 - 48.0).max(0.0));
+            line(&mut inside, refusal.message(locale), palette.danger);
+            inside.add_space(8.0);
+            line(&mut inside, name, palette.secondary);
+            line(
+                &mut inside,
+                gettext(
+                    locale,
+                    "Choose an MP4 video in H.264 of up to {seconds} seconds and {size} MB.",
+                )
+                .replace("{seconds}", &STATUS_VIDEO_MAX_SECONDS.to_string())
+                .replace(
+                    "{size}",
+                    &(STATUS_VIDEO_MAX_BYTES / (1024 * 1024)).to_string(),
+                ),
+                palette.secondary,
+            );
+        }
+    }
+    ui.allocate_ui_with_layout(
+        vec2(ui.available_width(), CONTROLS),
+        Layout::left_to_right(Align::Center),
+        |ui| {
+            ui.spacing_mut().item_spacing.x = GAP;
+            if theme::icon_button(
+                ui,
+                Icon::Trash,
+                18.0,
+                palette.secondary,
+                palette.text,
+                gettext(locale, "Remove the video").as_ref(),
+            )
+            .clicked()
+            {
+                app.status_video = None;
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = GAP;
+                if video.check.is_err() {
+                    if theme::icon_button(
+                        ui,
+                        Icon::Video,
+                        18.0,
+                        palette.accent,
+                        palette.accent,
+                        gettext(locale, "Choose another video").as_ref(),
+                    )
+                    .clicked()
+                    {
+                        actions.push(Action::PickStatusVideo);
+                    }
+                    return;
+                }
+                let post = ui.add_enabled_ui(!posting, |ui| {
+                    theme::icon_button(
+                        ui,
+                        Icon::Send,
+                        18.0,
+                        palette.accent,
+                        palette.accent,
+                        gettext(locale, "Post").as_ref(),
+                    )
+                });
+                if post.inner.clicked() {
+                    let caption = (!app.status_caption.trim().is_empty())
+                        .then(|| app.status_caption.trim().to_owned());
+                    actions.push(Action::PostStatusVideo {
+                        path: video.path.clone(),
+                        caption,
+                    });
+                }
+                ui.add(
+                    egui::TextEdit::singleline(&mut app.status_caption)
+                        .hint_text(gettext(locale, "Caption").as_ref())
+                        .desired_width(ui.available_width()),
+                );
+            });
+        },
+    );
 }
 
 /// One background to pick for a text status.

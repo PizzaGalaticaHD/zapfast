@@ -42,6 +42,7 @@ mod archive_chats;
 mod blocking;
 mod bot_names;
 mod bot_replies;
+mod call_links;
 mod calls;
 #[cfg(test)]
 mod catch_up_bench;
@@ -8778,6 +8779,24 @@ impl Worker {
                 caption,
             } => self.send_status_image(attempt, path, caption),
             Command::PickStatusImage { token } => self.pick_status_image(token),
+            Command::PickStatusVideo { token } => self.pick_status_video(token),
+            Command::SendStatusVideo {
+                attempt,
+                path,
+                caption,
+            } => self.send_status_video(attempt, path, caption),
+            Command::CreateCallLink { request, video } => self.create_call_link(request, video),
+            Command::CallLinkCreated {
+                session,
+                request,
+                result,
+            } => {
+                // A link asked for before a logout belongs to the account
+                // that went away.
+                if session == self.account_session {
+                    self.emit(Event::CallLinkCreated { request, result });
+                }
+            }
             Command::MarkStatusViewed {
                 id,
                 sender,

@@ -252,6 +252,68 @@ impl ChatFilter {
     }
 }
 
+/// The largest video posted as a status. WhatsApp's apps recompress larger
+/// ones before posting; ZapFast converts nothing, so it refuses them.
+pub const STATUS_VIDEO_MAX_BYTES: u64 = 16 * 1024 * 1024;
+
+/// The longest video posted as a status, in seconds.
+pub const STATUS_VIDEO_MAX_SECONDS: u32 = 60;
+
+/// Why a picked video cannot be posted as it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StatusVideoRefusal {
+    /// Phones drop a video message in any container but MP4.
+    NotMp4,
+    /// Not a readable MP4 with a video track and a length.
+    Unreadable,
+    /// The picture is in a codec other than H.264.
+    Codec,
+    /// Over [`STATUS_VIDEO_MAX_BYTES`].
+    TooLarge,
+    /// Over [`STATUS_VIDEO_MAX_SECONDS`].
+    TooLong,
+}
+
+impl StatusVideoRefusal {
+    /// What the composer says, in the reader's language.
+    pub fn message(self, locale: crate::i18n::Locale) -> String {
+        use crate::i18n::gettext;
+        match self {
+            Self::NotMp4 => {
+                gettext(locale, "Only MP4 videos can be posted to the status").into_owned()
+            }
+            Self::Unreadable => gettext(locale, "This video could not be read").into_owned(),
+            Self::Codec => {
+                gettext(locale, "Only H.264 videos can be posted to the status").into_owned()
+            }
+            Self::TooLarge => gettext(locale, "This video is larger than {size} MB").replace(
+                "{size}",
+                &(STATUS_VIDEO_MAX_BYTES / (1024 * 1024)).to_string(),
+            ),
+            Self::TooLong => gettext(locale, "This video is longer than {seconds} seconds")
+                .replace("{seconds}", &STATUS_VIDEO_MAX_SECONDS.to_string()),
+        }
+    }
+}
+
+/// What a video that can be posted says about itself.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StatusVideoInfo {
+    pub size: u64,
+    pub seconds: u32,
+    pub width: u32,
+    pub height: u32,
+    /// A JPEG frame from its start, sent as the preview.
+    pub thumbnail: std::sync::Arc<[u8]>,
+}
+
+/// The video picked for a status post, and whether it can go.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StatusVideo {
+    pub path: PathBuf,
+    pub check: Result<StatusVideoInfo, StatusVideoRefusal>,
+}
+
 /// Call-history filter chosen from the chips under the Calls page's search
 /// field.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -3258,6 +3320,21 @@ pub enum Action {
         path: PathBuf,
         caption: Option<String>,
     },
+    /// Picks a video for the status composer.
+    PickStatusVideo,
+    /// Posts the composer's video with its caption. Ignored while a post is
+    /// already on its way, or when the video was refused.
+    PostStatusVideo {
+        path: PathBuf,
+        caption: Option<String>,
+    },
+    /// Asks WhatsApp for a new call link and copies it. It joins no call and
+    /// sends the link to nobody. Ignored while one is being created.
+    CreateCallLink {
+        video: bool,
+    },
+    /// Copies a call link that has just been created.
+    CopyCallLink(String),
     /// The viewer shows this status: it is marked viewed here and on
     /// WhatsApp, if the window shows it to the person.
     MarkStatusViewed {

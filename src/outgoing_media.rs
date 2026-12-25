@@ -8,6 +8,10 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::model::{
+    STATUS_VIDEO_MAX_BYTES, STATUS_VIDEO_MAX_SECONDS, StatusVideoInfo, StatusVideoRefusal,
+};
+
 /// How a photo goes out, chosen per send in the attachment preview, with a
 /// default in Settings.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -308,6 +312,71 @@ pub struct Plan {
     pub motion: MotionNote,
 }
 
+/// Reads a video picked for a status post and says whether it can go as it
+/// is, with its bytes when it can. Nothing is converted. Meant for a thread of
+/// its own.
+pub fn status_video(path: &Path) -> Result<(Vec<u8>, StatusVideoInfo), StatusVideoRefusal> {
+    if mime_guess2::from_path(path).first_or_octet_stream() != "video/mp4" {
+        return Err(StatusVideoRefusal::NotMp4);
+    }
+    // The size is asked before reading, so a huge file is never loaded.
+    let size = std::fs::metadata(path)
+        .map_err(|_| StatusVideoRefusal::Unreadable)?
+        .len();
+    if size > STATUS_VIDEO_MAX_BYTES {
+        return Err(StatusVideoRefusal::TooLarge);
+    }
+    let bytes = std::fs::read(path).map_err(|_| StatusVideoRefusal::Unreadable)?;
+    let info = inspect_status_video(&bytes)?;
+    Ok((bytes, info))
+}
+
+/// [`status_video`]'s checks of the file's contents.
+fn inspect_status_video(bytes: &[u8]) -> Result<StatusVideoInfo, StatusVideoRefusal> {
+    let size = bytes.len() as u64;
+    if size > STATUS_VIDEO_MAX_BYTES {
+        return Err(StatusVideoRefusal::TooLarge);
+    }
+    let mp4 = mp4::Mp4Reader::read_header(std::io::Cursor::new(bytes), size)
+        .map_err(|_| StatusVideoRefusal::Unreadable)?;
+    let track = mp4
+        .tracks()
+        .values()
+        .find(|track| track.track_type().ok() == Some(mp4::TrackType::Video))
+        .ok_or(StatusVideoRefusal::Unreadable)?;
+    if track.media_type().ok() != Some(mp4::MediaType::H264) {
+        return Err(StatusVideoRefusal::Codec);
+    }
+    check_status_length(mp4.duration())?;
+    let poster = crate::animation::poster(bytes).ok_or(StatusVideoRefusal::Unreadable)?;
+    // A frame that cannot be decoded here may not play on a phone either.
+    let picture = poster.picture.ok_or(StatusVideoRefusal::Codec)?;
+    let picture = image::DynamicImage::ImageRgb8(picture).thumbnail(320, 320);
+    let mut thumbnail = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut thumbnail, 70)
+        .encode_image(&picture.to_rgb8())
+        .map_err(|_| StatusVideoRefusal::Unreadable)?;
+    Ok(StatusVideoInfo {
+        size,
+        seconds: poster.seconds.max(1),
+        width: poster.width,
+        height: poster.height,
+        thumbnail: thumbnail.into(),
+    })
+}
+
+/// A length of zero is one the file does not tell, so it cannot be vouched
+/// for. A clip a fraction over the limit rounds down to it.
+fn check_status_length(length: std::time::Duration) -> Result<(), StatusVideoRefusal> {
+    if length.is_zero() {
+        Err(StatusVideoRefusal::Unreadable)
+    } else if length.as_secs_f64().round() > f64::from(STATUS_VIDEO_MAX_SECONDS) {
+        Err(StatusVideoRefusal::TooLong)
+    } else {
+        Ok(())
+    }
+}
+
 /// Reads a staged file and works out what sending it would upload. Meant for a
 /// thread of its own: a large photo takes a moment to recompress.
 pub fn plan(path: &Path, quality: PhotoQuality, view_once: bool, document: bool) -> Option<Plan> {
@@ -378,6 +447,119 @@ pub fn plan(path: &Path, quality: PhotoQuality, view_once: bool, document: bool)
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    const CLIP: &[u8] = include_bytes!("../tests/fixtures/video/sample.mp4");
+
+    fn picked(name: &str, bytes: &[u8]) -> (tempfile::TempDir, std::path::PathBuf) {
+        let directory = tempfile::tempdir().expect("a directory");
+        let path = directory.path().join(name);
+        std::fs::write(&path, bytes).expect("written");
+        (directory, path)
+    }
+
+    /// A one-sample MP4 lasting `length` milliseconds in `media`: enough of a
+    /// file for what the status checks read of its headers.
+    fn mp4_of(media: mp4::MediaConfig, length: u32) -> Vec<u8> {
+        let brand = mp4::FourCC::from(*b"isom");
+        let mut writer = mp4::Mp4Writer::write_start(
+            std::io::Cursor::new(Vec::new()),
+            &mp4::Mp4Config {
+                major_brand: brand,
+                minor_version: 512,
+                compatible_brands: vec![brand],
+                timescale: 1000,
+            },
+        )
+        .expect("starts");
+        let mut track = mp4::TrackConfig::from(media);
+        track.timescale = 1000;
+        writer.add_track(&track).expect("track");
+        writer
+            .write_sample(
+                1,
+                &mp4::Mp4Sample {
+                    start_time: 0,
+                    duration: length,
+                    rendering_offset: 0,
+                    is_sync: true,
+                    bytes: vec![0; 8].into(),
+                },
+            )
+            .expect("sample");
+        writer.write_end().expect("ends");
+        writer.into_writer().into_inner()
+    }
+
+    fn h264() -> mp4::MediaConfig {
+        mp4::MediaConfig::AvcConfig(mp4::AvcConfig {
+            width: 320,
+            height: 180,
+            seq_param_set: vec![0x67, 0x42, 0x00, 0x1e],
+            pic_param_set: vec![0x68, 0xce],
+        })
+    }
+
+    #[test]
+    fn a_small_h264_video_goes_to_the_status_as_it_is() {
+        let (_directory, path) = picked("clip.mp4", CLIP);
+        let (bytes, info) = status_video(&path).expect("accepted");
+        assert_eq!(bytes, CLIP, "nothing is converted");
+        assert_eq!((info.width, info.height, info.seconds), (320, 180, 3));
+        assert_eq!(info.size, CLIP.len() as u64);
+        assert!(info.thumbnail.starts_with(&[0xFF, 0xD8]), "a JPEG frame");
+    }
+
+    #[test]
+    fn a_status_video_that_cannot_go_says_why() {
+        let refusal = |name: &str, bytes: &[u8]| {
+            let (_directory, path) = picked(name, bytes);
+            status_video(&path).map(|_| ()).expect_err("refused")
+        };
+        assert_eq!(refusal("clip.mov", CLIP), StatusVideoRefusal::NotMp4);
+        assert_eq!(refusal("clip.webm", CLIP), StatusVideoRefusal::NotMp4);
+        assert_eq!(
+            refusal("broken.mp4", b"not a video"),
+            StatusVideoRefusal::Unreadable
+        );
+        let hevc = mp4::MediaConfig::HevcConfig(mp4::HevcConfig {
+            width: 320,
+            height: 180,
+        });
+        assert_eq!(
+            refusal("hevc.mp4", &mp4_of(hevc, 3000)),
+            StatusVideoRefusal::Codec
+        );
+        assert_eq!(
+            refusal("long.mp4", &mp4_of(h264(), 61_000)),
+            StatusVideoRefusal::TooLong
+        );
+        let (_directory, path) = picked("big.mp4", CLIP);
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .and_then(|file| file.set_len(STATUS_VIDEO_MAX_BYTES + 1))
+            .expect("grown");
+        assert_eq!(
+            status_video(&path).err(),
+            Some(StatusVideoRefusal::TooLarge)
+        );
+    }
+
+    #[test]
+    fn a_status_videos_length_is_held_to_the_limit() {
+        let millis = std::time::Duration::from_millis;
+        assert_eq!(check_status_length(millis(60_000)), Ok(()));
+        assert_eq!(check_status_length(millis(60_400)), Ok(()));
+        assert_eq!(
+            check_status_length(millis(60_600)),
+            Err(StatusVideoRefusal::TooLong)
+        );
+        assert_eq!(
+            check_status_length(millis(0)),
+            Err(StatusVideoRefusal::Unreadable),
+            "a length the file does not tell cannot be vouched for"
+        );
+    }
 
     fn jpeg(width: u32, height: u32) -> Vec<u8> {
         let image =
