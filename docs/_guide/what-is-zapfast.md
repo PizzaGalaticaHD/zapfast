@@ -67,7 +67,8 @@ Feature requests can be discussed within the project's
 ZapFast does not currently support:
 
 - Creating call links and screen sharing; status posts, creating new
-  communities, and publishing to channels. Group calls work, as an experiment
+  communities, and publishing photos, videos or voice messages to channels
+  (text works for a channel's owner and admins). Group calls work, as an experiment
   (see the guide).
 - Playing videos outside the supported H.264 MP4 format in the app; they open
   in your system player, when you ask. Attachments over the automatic download

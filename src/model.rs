@@ -358,6 +358,60 @@ pub struct Chat {
     pub is_parent_group: bool,
     /// Whether this group is a community's default Announcements channel.
     pub is_default_sub_group: bool,
+    /// What we are in this channel, as WhatsApp last said; `None` until it
+    /// has, and for every other kind of chat.
+    pub channel_role: Option<ChannelRole>,
+}
+
+/// What an account is in a channel (newsletter).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChannelRole {
+    Owner,
+    Admin,
+    Follower,
+}
+
+impl ChannelRole {
+    /// The text the archive keeps for this role.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Owner => "owner",
+            Self::Admin => "admin",
+            Self::Follower => "follower",
+        }
+    }
+
+    /// Reads a stored role. Anything unknown, as a later version may write,
+    /// allows nothing.
+    pub fn parse(key: &str) -> Option<Self> {
+        match key {
+            "owner" => Some(Self::Owner),
+            "admin" => Some(Self::Admin),
+            "follower" => Some(Self::Follower),
+            _ => None,
+        }
+    }
+
+    /// Whether this role may post in the channel.
+    pub fn publishes(self) -> bool {
+        matches!(self, Self::Owner | Self::Admin)
+    }
+}
+
+/// What a channel of ours says when it is given anything but text.
+pub fn channel_text_only(locale: crate::i18n::Locale) -> std::borrow::Cow<'static, str> {
+    crate::i18n::gettext(
+        locale,
+        "ZapFast posts only text in channels. Post photos and videos from your phone.",
+    )
+}
+
+/// Why a channel does not take a post from someone who only follows it.
+pub fn channel_not_admin(locale: crate::i18n::Locale) -> std::borrow::Cow<'static, str> {
+    crate::i18n::gettext(
+        locale,
+        "Not sent: only the channel’s owner and admins can post in it.",
+    )
 }
 
 /// A group's permissions and admins, as its metadata says. Kept in the
@@ -448,12 +502,30 @@ impl Chat {
             parent_group_jid: None,
             is_parent_group: false,
             is_default_sub_group: false,
+            channel_role: None,
         }
     }
 
-    /// Newsletter publishing permissions are not supported by this client.
+    /// Whether the chat takes every kind of message, replies and reactions
+    /// included. A channel never does, not even ours: see [`Self::can_publish`].
     pub fn can_send(&self) -> bool {
         !self.read_only && !self.left && !self.is_parent_group && self.kind != ChatKind::Broadcast
+    }
+
+    /// Whether this is a channel we may post in: its owner and its admins
+    /// may, a follower only reads. Such a chat takes text and nothing else,
+    /// because the library cannot upload a channel's unencrypted media.
+    pub fn can_publish(&self) -> bool {
+        self.is_channel()
+            && !self.read_only
+            && !self.left
+            && self.channel_role.is_some_and(ChannelRole::publishes)
+    }
+
+    /// Whether the message field is shown: a chat that takes messages, or a
+    /// channel of ours that takes text.
+    pub fn can_write(&self) -> bool {
+        self.can_send() || self.can_publish()
     }
 
     /// A followed WhatsApp channel (newsletter).
@@ -689,6 +761,13 @@ impl Message {
     pub fn known_to_phone(&self) -> bool {
         !timer_notice_id(&self.id)
             && !(self.from_me && matches!(self.status, Delivery::Pending | Delivery::Failed))
+    }
+
+    /// Whether an edit or deletion of this message can be sent. A channel post
+    /// WhatsApp has not confirmed, or refused, has nothing there to change.
+    pub fn can_change_post(&self) -> bool {
+        !self.chat.ends_with("@newsletter")
+            || !matches!(self.status, Delivery::Pending | Delivery::Failed)
     }
 
     /// Returns a valid individual sender only for an incoming, non-revoked group message.
@@ -4890,6 +4969,28 @@ mod tests {
         assert!(chat.can_leave(&[me]));
         chat.read_only = true;
         assert!(!chat.can_leave(&[me]));
+    }
+
+    #[test]
+    fn only_a_channels_owner_and_admins_may_write_in_it() {
+        let mut chat = Chat::new("1@newsletter".into(), "News".into());
+        assert!(!chat.can_write(), "an unknown role only reads");
+        chat.channel_role = Some(ChannelRole::Follower);
+        assert!(!chat.can_write(), "a follower only reads");
+        for role in [ChannelRole::Owner, ChannelRole::Admin] {
+            chat.channel_role = Some(role);
+            assert!(chat.can_publish() && chat.can_write(), "{role:?}");
+            assert!(!chat.can_send(), "a channel takes text only");
+            assert_eq!(ChannelRole::parse(role.key()), Some(role));
+        }
+        chat.left = true;
+        assert!(!chat.can_write(), "a channel we left takes nothing");
+        assert_eq!(ChannelRole::parse("moderator"), None);
+        // A role on any other chat gives it nothing.
+        let mut list = Chat::new("1@broadcast".into(), "List".into());
+        list.channel_role = Some(ChannelRole::Owner);
+        assert!(!list.can_write());
+        assert!(Chat::new("1@s.whatsapp.net".into(), "Ada".into()).can_write());
     }
 
     #[test]

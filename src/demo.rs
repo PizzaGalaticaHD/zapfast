@@ -1,5 +1,6 @@
 //! Offline sample data for screenshots, recorded tours, and headless UI tests.
 
+mod channels;
 mod identity;
 mod reminders;
 pub mod stock;
@@ -2922,7 +2923,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
         return;
     };
     for part in page.split(',').map(str::trim) {
-        if identity::show(app, part) || reminders::show(app, part) {
+        if identity::show(app, part) || reminders::show(app, part) || channels::show(app, part) {
             continue;
         }
         match part {
@@ -11602,6 +11603,9 @@ mod tests {
             "leave-group",
             "left-group",
             "leave-channel",
+            "channel-admin",
+            "channel-admin,light",
+            "channel-follower",
             "toasts",
             "delete-chat",
             "clear-chat",

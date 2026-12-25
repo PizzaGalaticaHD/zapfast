@@ -144,12 +144,21 @@ fn tabs(app: &mut App, ui: &mut egui::Ui, palette: &Palette, current: PickerTab)
     let emoji = gettext(locale, "Emoji");
     let gif = gettext(locale, "GIF");
     let stickers = gettext(locale, "Stickers");
+    // A channel takes text only, so GIFs and stickers are not offered there.
+    let text_only = app
+        .current_chat()
+        .is_some_and(crate::model::Chat::is_channel);
     ui.horizontal(|ui| {
         let entries = [
             (PickerTab::Emoji, Icon::Smile, emoji.as_ref()),
             (PickerTab::Gifs, Icon::Gif, gif.as_ref()),
             (PickerTab::Stickers, Icon::Sticker, stickers.as_ref()),
         ];
+        let entries = if text_only {
+            &entries[..1]
+        } else {
+            &entries[..]
+        };
         let spacing = ui.spacing().item_spacing.x;
         let total = entries
             .iter()
@@ -157,7 +166,7 @@ fn tabs(app: &mut App, ui: &mut egui::Ui, palette: &Palette, current: PickerTab)
             .sum::<f32>()
             + spacing * (entries.len() as f32 - 1.0);
         ui.add_space((ui.available_width() - total).max(0.0) / 2.0);
-        for (tab, icon, label) in entries {
+        for &(tab, icon, label) in entries {
             if theme::soft_button(ui, palette, Some(icon), label, tab == current).clicked()
                 && tab != current
             {

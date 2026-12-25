@@ -1586,7 +1586,10 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                 });
                 return;
             }
-            if !chat.can_send() {
+            // A channel of ours takes text only, so its field has no plus menu
+            // and no microphone.
+            let channel = chat.can_publish();
+            if !chat.can_write() {
                 if chat.kind == crate::model::ChatKind::Broadcast {
                     // A channel we left says so; the rest are only read-only.
                     ui.vertical_centered(|ui| {
@@ -1597,7 +1600,7 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                             } else {
                                 crate::i18n::gettext(
                                     app.locale,
-                                    "Channels are read-only in ZapFast",
+                                    "Only this channel’s owner and admins can post here",
                                 )
                             }
                             .as_ref(),
@@ -1710,6 +1713,21 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
             // Nearest the pill, under a reply. A caption goes without one.
             if app.pending.is_empty() && app.recording.is_none() {
                 link_preview_strip(app, ui);
+            }
+            if channel {
+                ui.horizontal_wrapped(|ui| {
+                    ui.add_space(16.0);
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(crate::model::channel_text_only(app.locale))
+                                .font(theme::regular(12.5))
+                                .color(palette.secondary),
+                        )
+                        .selectable(false)
+                        .wrap(),
+                    );
+                });
+                ui.add_space(4.0);
             }
             app.prepare_composer_undo(ui.ctx());
             let id = composer_id();
@@ -1848,6 +1866,7 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                 // the send button is in the right one.
                 ui.add_space((line / 2.0 - PLUS_EDGE / 2.0).max(0.0));
                 if app.editing.is_none() {
+                    if !channel {
                     let tools = last_line(ui, line, |ui| theme::icon_button(
                         ui,
                         Icon::Plus,
@@ -1864,6 +1883,7 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                     super::attach_menu::show(app, chat, &tools);
                     // Plus and emoji sit close together, as a pair.
                     ui.add_space(COMPOSER_PAIR_GAP - ui.spacing().item_spacing.x);
+                    }
                     let smile = last_line(ui, line, |ui| theme::icon_button(
                         ui,
                         Icon::Smile,
@@ -1874,7 +1894,11 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                             palette.secondary
                         },
                         palette.text,
-                        crate::i18n::gettext(app.locale, "Emoji, GIFs, and stickers").as_ref(),
+                        if channel {
+                            crate::i18n::gettext(app.locale, "Emoji")
+                        } else {
+                            crate::i18n::gettext(app.locale, "Emoji, GIFs, and stickers")
+                        }.as_ref(),
                     )).tab_stop(Stop::Emoji);
                     app.picker_anchor = Some(smile.rect);
                     if smile.clicked() {
@@ -1973,6 +1997,9 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                                     .hint_text(
                                         egui::RichText::new(if let Some(field) = &caption_field {
                                             field.hint.clone()
+                                        } else if channel {
+                                            crate::i18n::gettext(app.locale, "Write a post")
+                                                .into_owned()
                                         } else if app.pending.is_empty() {
                                             crate::i18n::gettext(app.locale, "Type a message")
                                                 .into_owned()
@@ -2241,7 +2268,7 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                     (palette.surface, palette.surface_hover, palette.dim)
                 };
                 if review_send.is_none() {
-                last_line(ui, line, |ui| if !ready && app.editing.is_none() {
+                last_line(ui, line, |ui| if !ready && app.editing.is_none() && !channel {
                     // An empty composer changes the send button to record.
                     if theme::circle_button(
                         ui,
@@ -2311,7 +2338,8 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                 app.actions.push(Action::SendRecording);
                 app.focus_composer = true;
             }
-            if app.settings.show_shortcut_hints && review_send.is_none() {
+            // The hints speak of pasting pictures, which a channel refuses.
+            if app.settings.show_shortcut_hints && review_send.is_none() && !channel {
                 let hint_text = if enter_sends {
                     crate::i18n::gettext(app.locale, "Enter sends · Shift+Enter for a new line · *bold* _italic_ ~strike~ · Ctrl+V pastes a picture")
                 } else {
@@ -3217,14 +3245,14 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
     // Never under a dialog, whose own controls hold focus.
     let composer_fallback = app.focus_composer
         && keyboard
-        && !chat.can_send()
+        && !chat.can_write()
         && app.selection.is_none()
         && app.image_preview.is_none()
         && app.dialog.is_none();
     // Declined with the pointer, the request is dropped, not left pending:
     // the field it names does not exist here, and a later Tab would
     // otherwise take it up and scroll the view to the current message.
-    if composer_fallback || (!chat.can_send() && !keyboard) {
+    if composer_fallback || (!chat.can_write() && !keyboard) {
         app.focus_composer = false;
     }
     // A pass that draws the list hidden (the first after a chat opens is)
@@ -8460,9 +8488,12 @@ fn context_menu(
     }
     let age = view.now - message.timestamp;
     let can_edit = message.from_me
+        && message.can_change_post()
+        && (!view.chat.is_channel() || view.chat.can_publish())
         && matches!(message.content, Content::Text { .. })
         && age <= crate::app::EDIT_WINDOW.as_secs() as i64;
-    let can_revoke = revoke_blocker(message, view.now).is_none();
+    let can_revoke = revoke_blocker(message, view.now).is_none()
+        && (!view.chat.is_channel() || view.chat.can_publish());
     if can_edit
         && widgets::menu_item(
             ui,

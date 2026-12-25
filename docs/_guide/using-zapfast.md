@@ -1230,6 +1230,15 @@ When the chips do not fit the chat list's width, the row fades at its edge:
 scroll it with the mouse wheel or a touchpad. The label row scrolls the same
 way.
 
+A followed channel is there to read. If you own or manage it, it also has a
+message field that posts text, and you can edit or delete posts sent from
+this computer. ZapFast asks WhatsApp for your role before each change, and
+shows a post as sent only once WhatsApp confirms it. If no answer comes, it
+says so and never sends the post again by itself: check the channel on your
+phone first. Photos, videos, voice messages, stickers, polls and replies are
+not available in channels; post those from your phone. A role you were given
+while ZapFast was connected appears at the next connection.
+
 Right-click a chat to pin, favorite, archive, mark as unread, or mute it for
 eight hours, one week, or indefinitely. These changes also apply on your
 phone. **Clear chat** is in this menu and in the chat header's menu; it needs a

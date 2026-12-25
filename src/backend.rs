@@ -1397,6 +1397,18 @@ pub enum Command {
         generation: u64,
         names: Vec<(String, String)>,
     },
+    /// Internal: what we are in every followed channel, from the query
+    /// numbered `generation`.
+    ChannelRoles {
+        generation: u64,
+        roles: Vec<(ChatId, Option<crate::model::ChannelRole>)>,
+    },
+    /// Internal: what became of handing a channel change to the connection,
+    /// by the post's id. The server's own answer comes later.
+    ChannelStep {
+        id: String,
+        step: ChannelStep,
+    },
     /// Internal: the pictures of followed channels, or `None` when the list
     /// could not be read.
     ChannelPictures(Option<Vec<(ChatId, ChannelPicture)>>),
@@ -2041,6 +2053,23 @@ pub enum Refusal {
     QuoteUnavailable,
     /// View-once sends must be one photo, not a document or batch.
     UnsupportedViewOnce,
+    /// Only a channel's owner and admins may post in it.
+    NotChannelAdmin,
+}
+
+/// How far a change to a channel got before the server answered it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChannelStep {
+    /// Written to the socket, which does not say that WhatsApp took it.
+    Written,
+    /// Not sent: we may no longer post in the channel.
+    NotAdmin(crate::model::ChannelRole),
+    /// Not sent: WhatsApp did not say what we are in the channel.
+    RoleUnknown,
+    /// Not sent: it certainly never reached the socket.
+    NotSent,
+    /// It failed after it may have left.
+    Unknown,
 }
 
 /// One attachment's caption, in wire form, and the people it mentions.
