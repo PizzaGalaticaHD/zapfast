@@ -66,9 +66,9 @@ Feature requests can be discussed within the project's
 [product boundaries](https://github.com/crmne/zapfast/blob/main/CONTRIBUTING.md#before-opening-an-issue).
 ZapFast does not currently support:
 
-- Sharing your own screen in a group call (one-to-one calls can share it, and you can see a screen anyone shares), and creating call links; status posts, creating new
-  communities, and publishing to channels. Group calls work, as an experiment
-  (see the guide).
+- Sharing your own screen in a group call (one-to-one calls can share it, and
+  you can see a screen anyone shares), creating new communities, and publishing
+  to channels. Group calls work, as an experiment (see the guide).
 - Playing videos outside the supported H.264 MP4 format in the app; they open
   in your system player, when you ask. Attachments over the automatic download
   limit (64 MiB unless you change it) download only when you click them.

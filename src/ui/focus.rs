@@ -65,6 +65,9 @@ pub enum Stop {
     All,
     /// The Calls page's Missed chip.
     Missed,
+    /// The Calls page's two buttons that copy a new call link.
+    CallLinkVoice,
+    CallLinkVideo,
     Unread,
     Private,
     Favorites,

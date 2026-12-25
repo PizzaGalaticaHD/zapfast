@@ -5217,6 +5217,114 @@ msgstr "{name} está compartilhando a tela"
 msgid "The screen could not be shared: {error}"
 msgstr "Não foi possível compartilhar a tela: {error}"
 
+#: src/model.rs
+msgid "Only MP4 videos can be posted to the status"
+msgstr "Só vídeos MP4 podem ser publicados no status"
+
+#: src/model.rs
+msgid "This video could not be read"
+msgstr "Não foi possível ler este vídeo"
+
+#: src/model.rs
+msgid "Only H.264 videos can be posted to the status"
+msgstr "Só vídeos em H.264 podem ser publicados no status"
+
+#: src/model.rs
+msgid "This video is larger than {size} MB"
+msgstr "Este vídeo tem mais de {size} MB"
+
+#: src/model.rs
+msgid "This video is longer than {seconds} seconds"
+msgstr "Este vídeo tem mais de {seconds} segundos"
+
+#: src/backend/worker/statuses.rs
+msgid "Choose a video for your status"
+msgstr "Escolha um vídeo para o seu status"
+
+#: src/backend/worker/statuses.rs
+msgid "Videos"
+msgstr "Vídeos"
+
+#: src/backend/worker/statuses.rs
+msgid "Could not upload the video. Nothing was posted."
+msgstr "Não foi possível enviar o vídeo. Nada foi publicado."
+
+#: src/backend/worker/statuses.rs
+msgid "WhatsApp did not confirm the status. Check your phone before posting it again."
+msgstr "O WhatsApp não confirmou o status. Confira no celular antes de publicar de novo."
+
+#: src/ui/updates.rs
+msgid "Add a video"
+msgstr "Adicionar um vídeo"
+
+#: src/ui/updates.rs
+msgid "Choose another video"
+msgstr "Escolher outro vídeo"
+
+#: src/ui/updates.rs
+msgid "Remove the video"
+msgstr "Remover o vídeo"
+
+#: src/ui/updates.rs
+msgid "Choose an MP4 video in H.264 of up to {seconds} seconds and {size} MB."
+msgstr "Escolha um vídeo MP4 em H.264 com até {seconds} segundos e {size} MB."
+
+#: src/ui/calls.rs
+msgid "Copy voice link"
+msgstr "Copiar link de voz"
+
+#: src/ui/calls.rs
+msgid "Copy video link"
+msgstr "Copiar link de vídeo"
+
+#: src/ui/calls.rs
+msgid "Creates a call link and copies it. Nobody is called."
+msgstr "Cria um link de chamada e o copia. Ninguém é chamado."
+
+#: src/ui/calls.rs
+msgid "Creating the call link…"
+msgstr "Criando o link da chamada…"
+
+#: src/app.rs
+msgid "Call link copied"
+msgstr "Link de chamada copiado"
+
+#: src/backend/worker/call_links.rs
+msgid "WhatsApp did not create the call link. Please try again."
+msgstr "O WhatsApp não criou o link da chamada. Tente de novo."
+
+#: src/ui/updates.rs
+msgid "Post"
+msgstr "Publicar"
+
+#: src/ui/updates.rs
+msgid "Caption"
+msgstr "Legenda"
+
+#: src/ui/updates.rs
+msgid "Add a picture"
+msgstr "Adicionar uma foto"
+
+#: src/ui/updates.rs
+msgid "Remove the picture"
+msgstr "Remover a foto"
+
+#: src/ui/updates.rs
+msgid "New status"
+msgstr "Novo status"
+
+#: src/ui/updates.rs
+msgid "Type a status"
+msgstr "Digite um status"
+
+#: src/backend/worker/statuses.rs
+msgid "Your status audience has not reached this device yet"
+msgstr "O público do seu status ainda não chegou a este aparelho"
+
+#: src/backend/worker/statuses.rs
+msgid "No contacts to share the status with"
+msgstr "Nenhum contato para compartilhar o status"
+
 #~ msgid "Back to the chats"
 #~ msgstr "Voltar para as conversas"
 

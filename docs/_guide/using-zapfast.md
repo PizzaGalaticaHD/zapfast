@@ -1040,6 +1040,11 @@ window the list takes the whole window beside the rail, and a picked call's
 chat opens over both, with a Back button. Group calls show up in the history
 under their group, named by who called; they are started on the phone.
 
+**Copy voice link** and **Copy video link**, over the history, ask WhatsApp for
+a new call link and put it on the clipboard. ZapFast does not join that call or
+send the link to anyone: you paste it where you want. Anyone who has the link
+can ask to join, so share it with care.
+
 ## Updates
 
 **Updates** in the rail (`Ctrl+Shift+3`, Command on macOS) shows the
@@ -1059,8 +1064,12 @@ could not be downloaded offers **Try again** while the post is live. Posts
 older than 24 hours disappear on their own, even while the page stays open.
 
 The **New status** button in the list's header opens the composer. Write text
-and pick one of the background colours, or add a picture with the picture
-button and an optional caption. **Post** sends it to the audience your phone's
+and pick one of the background colours, or add a picture or a video with their
+buttons and an optional caption. A video goes as it is: an MP4 in H.264 of up
+to 60 seconds and 16 MB. ZapFast converts nothing, and the composer says why
+it refuses any other before anything is sent. If WhatsApp does not confirm a
+video post, ZapFast does not send it again: check your phone first.
+**Post** sends it to the audience your phone's
 status privacy setting names: all contacts, only some, or everyone but some.
 A restricted audience that resolves to nobody refuses the post rather than
 sending it wider. If your phone has not sent its status privacy setting to

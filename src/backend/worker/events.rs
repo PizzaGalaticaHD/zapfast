@@ -454,19 +454,15 @@ impl Worker {
                 let link = match media {
                     None => None,
                     Some(media) => Some(
-                        client
-                            .voip()
-                            .create_call_link(media)
+                        super::call_links::new_call_link(&client, media)
                             .await
-                            .map_err(|_| {
+                            .ok_or_else(|| {
                                 crate::i18n::gettext(
                                     locale,
                                     "WhatsApp did not create the call link. The event was not sent.",
                                 )
                                 .into_owned()
-                            })?
-                            .url()
-                            .to_string(),
+                            })?,
                     ),
                 };
                 let event = proto(&plan, link.clone());

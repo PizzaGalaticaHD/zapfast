@@ -4804,7 +4804,28 @@ impl App {
                     && let Some(path) = path
                 {
                     self.status_image = Some(path);
+                    self.status_video = None;
                     self.status_caption.clear();
+                }
+            }
+            Event::StatusVideoPicked { token, video } => {
+                if token == self.status_pick_token
+                    && self.status_composing
+                    && let Some(video) = video
+                {
+                    self.status_video = Some(video);
+                    self.status_image = None;
+                    self.status_caption.clear();
+                }
+            }
+            Event::CallLinkCreated { request, result } => {
+                if self.call_link_pending == Some(request) {
+                    self.call_link_pending = None;
+                    match result {
+                        // Copying is an action, so the app lock holds for it.
+                        Ok(url) => self.actions.push(Action::CopyCallLink(url)),
+                        Err(error) => self.toast_error(error),
+                    }
                 }
             }
             Event::Labels(labels) => {
@@ -6354,9 +6375,11 @@ impl App {
                 self.status_composing = false;
                 self.status_text.clear();
                 self.status_image = None;
+                self.status_video = None;
                 self.status_caption.clear();
                 self.status_posting = None;
                 self.status_pick_token += 1;
+                self.call_link_pending = None;
                 if live {
                     self.pending.clear();
                     self.pending_view_once = false;
@@ -9225,6 +9248,41 @@ impl App {
                     path,
                     caption,
                 });
+            }
+            Action::PickStatusVideo => {
+                self.status_pick_token += 1;
+                let token = self.status_pick_token;
+                self.backend.send(Command::PickStatusVideo { token });
+            }
+            Action::PostStatusVideo { path, caption } => {
+                // One post at a time, and only the video that passed.
+                let ready = self
+                    .status_video
+                    .as_ref()
+                    .is_some_and(|video| video.path == path && video.check.is_ok());
+                if ready && self.status_posting.is_none() {
+                    self.status_attempt += 1;
+                    let attempt = self.status_attempt;
+                    self.status_posting = Some((attempt, self.status_draft()));
+                    self.backend.send(Command::SendStatusVideo {
+                        attempt,
+                        path,
+                        caption,
+                    });
+                }
+            }
+            Action::CreateCallLink { video } => {
+                if self.call_link_pending.is_none() {
+                    self.call_link_request += 1;
+                    let request = self.call_link_request;
+                    self.call_link_pending = Some(request);
+                    self.backend
+                        .send(Command::CreateCallLink { request, video });
+                }
+            }
+            Action::CopyCallLink(url) => {
+                ctx.copy_text(url);
+                self.toast(crate::i18n::gettext(self.locale, "Call link copied"));
             }
             Action::RetryStatusMedia { id } => {
                 self.status_videos_asked.insert(id.clone());
@@ -31317,6 +31375,211 @@ mod name_tests {
         app.apply_backend_event(Event::StatusPosted { attempt: 2 }, true);
         assert!(app.status_text.is_empty());
         assert!(!app.status_composing);
+    }
+
+    /// A status video ready to post, as the worker's check of the pick reads.
+    fn status_video(
+        name: &str,
+        check: Result<crate::model::StatusVideoInfo, crate::model::StatusVideoRefusal>,
+    ) -> crate::model::StatusVideo {
+        crate::model::StatusVideo {
+            path: PathBuf::from(name),
+            check,
+        }
+    }
+
+    fn accepted() -> crate::model::StatusVideoInfo {
+        crate::model::StatusVideoInfo {
+            size: 10,
+            seconds: 3,
+            width: 320,
+            height: 180,
+            thumbnail: Vec::new().into(),
+        }
+    }
+
+    /// A second click while a video is on its way posts nothing, a failure
+    /// (one WhatsApp never confirmed included) keeps the draft and sends
+    /// nothing on its own, and only the person's next click tries again.
+    #[test]
+    fn a_status_video_is_posted_once_per_click_that_counts() {
+        let mut app = app();
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        let ctx = egui::Context::default();
+        app.status_composing = true;
+        app.status_pick_token = 1;
+        app.status_image = Some("photo.jpg".into());
+        app.apply_backend_event(
+            Event::StatusVideoPicked {
+                token: 1,
+                video: Some(status_video("clip.mp4", Ok(accepted()))),
+            },
+            true,
+        );
+        assert!(app.status_image.is_none(), "a picture or a video");
+        let post = || Action::PostStatusVideo {
+            path: "clip.mp4".into(),
+            caption: None,
+        };
+        app.apply(post(), &ctx);
+        app.apply(post(), &ctx);
+        assert!(matches!(
+            commands.try_recv().expect("sent"),
+            Command::SendStatusVideo { attempt: 1, .. }
+        ));
+        assert!(
+            commands.try_recv().is_err(),
+            "the second click sends nothing"
+        );
+
+        app.apply_backend_event(
+            Event::StatusFailed {
+                attempt: 1,
+                error: "not confirmed".into(),
+            },
+            true,
+        );
+        app.apply_actions(&ctx);
+        assert!(app.status_video.is_some(), "kept to post again");
+        assert!(commands.try_recv().is_err(), "never sent again on its own");
+        app.apply(post(), &ctx);
+        assert!(matches!(
+            commands.try_recv().expect("sent"),
+            Command::SendStatusVideo { attempt: 2, .. }
+        ));
+        app.apply_backend_event(Event::StatusPosted { attempt: 2 }, true);
+        assert!(app.status_video.is_none());
+        assert!(!app.status_composing);
+    }
+
+    #[test]
+    fn a_refused_status_video_is_never_sent() {
+        let mut app = app();
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        let ctx = egui::Context::default();
+        app.status_composing = true;
+        app.status_video = Some(status_video(
+            "long.mp4",
+            Err(crate::model::StatusVideoRefusal::TooLong),
+        ));
+        app.apply(
+            Action::PostStatusVideo {
+                path: "long.mp4".into(),
+                caption: None,
+            },
+            &ctx,
+        );
+        assert!(commands.try_recv().is_err());
+        assert!(app.status_posting.is_none());
+        // A pick answered after a newer one began fills nothing.
+        app.status_pick_token = 5;
+        app.apply_backend_event(
+            Event::StatusVideoPicked {
+                token: 4,
+                video: Some(status_video("stale.mp4", Ok(accepted()))),
+            },
+            true,
+        );
+        assert_eq!(
+            app.status_video.as_ref().map(|video| video.path.clone()),
+            Some(PathBuf::from("long.mp4"))
+        );
+    }
+
+    fn copied(ctx: &egui::Context) -> Vec<String> {
+        ctx.output(|output| {
+            output
+                .commands
+                .iter()
+                .filter_map(|command| match command {
+                    egui::OutputCommand::CopyText(text) => Some(text.clone()),
+                    _ => None,
+                })
+                .collect()
+        })
+    }
+
+    #[test]
+    fn a_call_link_is_asked_for_once_and_copied() {
+        let mut app = app();
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        let ctx = egui::Context::default();
+        app.apply(Action::CreateCallLink { video: true }, &ctx);
+        app.apply(Action::CreateCallLink { video: false }, &ctx);
+        assert!(matches!(
+            commands.try_recv().expect("asked"),
+            Command::CreateCallLink {
+                request: 1,
+                video: true
+            }
+        ));
+        assert!(commands.try_recv().is_err(), "one link at a time");
+
+        // Another request's answer is not this one's.
+        let link = "https://call.whatsapp.com/video/fixture";
+        app.apply_backend_event(
+            Event::CallLinkCreated {
+                request: 0,
+                result: Ok(link.into()),
+            },
+            true,
+        );
+        assert_eq!(app.call_link_pending, Some(1));
+        app.apply_backend_event(
+            Event::CallLinkCreated {
+                request: 1,
+                result: Ok(link.into()),
+            },
+            true,
+        );
+        app.apply_actions(&ctx);
+        assert_eq!(copied(&ctx), [link]);
+        assert!(app.call_link_pending.is_none());
+        assert!(commands.try_recv().is_err(), "it is sent to nobody");
+
+        // A failure says so and leaves the next click to ask again.
+        app.apply(Action::CreateCallLink { video: false }, &ctx);
+        app.apply_backend_event(
+            Event::CallLinkCreated {
+                request: 2,
+                result: Err("no link".into()),
+            },
+            true,
+        );
+        assert_eq!(
+            app.toasts.last().map(|toast| toast.message.as_str()),
+            Some("no link")
+        );
+        assert!(app.call_link_pending.is_none());
+    }
+
+    #[test]
+    fn a_call_link_is_not_copied_behind_the_app_lock() {
+        let mut app = app();
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        let ctx = egui::Context::default();
+        app.apply(Action::CreateCallLink { video: false }, &ctx);
+        let _ = commands.try_recv();
+        app.settings.app_lock_hash = Some("fixture".into());
+        app.lock_app();
+        app.apply_backend_event(
+            Event::CallLinkCreated {
+                request: 1,
+                result: Ok("https://call.whatsapp.com/voice/fixture".into()),
+            },
+            true,
+        );
+        app.apply_actions(&ctx);
+        assert!(copied(&ctx).is_empty());
+        app.apply(Action::CreateCallLink { video: false }, &ctx);
+        assert!(
+            app.call_link_pending.is_none(),
+            "nothing is asked for locked"
+        );
     }
 
     /// The viewer marks what it shows as seen only while the person sees it:

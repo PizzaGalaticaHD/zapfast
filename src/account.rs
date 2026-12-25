@@ -202,6 +202,9 @@ pub struct Account {
     pub status_text: String,
     pub status_background: u32,
     pub status_image: Option<PathBuf>,
+    /// The video picked for the post, refused or not. A draft holds a picture
+    /// or a video, never both.
+    pub status_video: Option<crate::model::StatusVideo>,
     pub status_caption: String,
     /// The post in flight, by its attempt number, with the draft it carries:
     /// kept until its answer, so a failed post leaves the draft to retry and
@@ -209,8 +212,13 @@ pub struct Account {
     pub status_posting: Option<(u64, StatusDraft)>,
     /// The last post attempt's number.
     pub status_attempt: u64,
-    /// The picture pick asking now: only its answer fills the draft.
+    /// The picture or video pick asking now: only its answer fills the draft.
     pub status_pick_token: u64,
+    /// The call link being created, by its request number: no other is asked
+    /// for until its answer.
+    pub call_link_pending: Option<u64>,
+    /// The last call link request's number.
+    pub call_link_request: u64,
     /// Participating WhatsApp Communities and their linked subgroups.
     pub communities: Vec<crate::model::CommunityInfo>,
     /// Whether a community refresh is currently in flight.
@@ -229,6 +237,7 @@ pub struct StatusDraft {
     pub text: String,
     pub background: u32,
     pub image: Option<PathBuf>,
+    pub video: Option<PathBuf>,
     pub caption: String,
 }
 
@@ -239,6 +248,7 @@ impl Account {
             text: self.status_text.clone(),
             background: self.status_background,
             image: self.status_image.clone(),
+            video: self.status_video.as_ref().map(|video| video.path.clone()),
             caption: self.status_caption.clone(),
         }
     }
@@ -247,6 +257,7 @@ impl Account {
     pub fn clear_status_draft(&mut self) {
         self.status_text.clear();
         self.status_image = None;
+        self.status_video = None;
         self.status_caption.clear();
     }
 
@@ -381,10 +392,13 @@ impl Account {
             status_text: String::new(),
             status_background: crate::ui::updates::BACKGROUNDS[0],
             status_image: None,
+            status_video: None,
             status_caption: String::new(),
             status_posting: None,
             status_attempt: 0,
             status_pick_token: 0,
+            call_link_pending: None,
+            call_link_request: 0,
             communities: Vec::new(),
             communities_loading: false,
             selected_community: None,

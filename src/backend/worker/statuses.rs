@@ -9,7 +9,9 @@
 
 use super::*;
 
-use crate::model::{STATUS_LIFE_SECS, StatusUpdate};
+use crate::model::{
+    STATUS_LIFE_SECS, StatusUpdate, StatusVideo, StatusVideoInfo, StatusVideoRefusal,
+};
 
 /// Why a status has nobody to go to.
 #[derive(Debug, PartialEq, Eq)]
@@ -104,6 +106,42 @@ fn status_audience(
         Err(NoAudience::Nobody)
     } else {
         Ok(recipients)
+    }
+}
+
+/// A picked file with the word on whether it can be posted.
+fn checked_status_video(path: PathBuf) -> StatusVideo {
+    let check = crate::outgoing_media::status_video(&path).map(|(_, info)| info);
+    StatusVideo { path, check }
+}
+
+/// What a video post's failed send says: the post may be out, so the reader
+/// looks before posting it again.
+fn status_unconfirmed(locale: crate::i18n::Locale) -> String {
+    crate::i18n::gettext(
+        locale,
+        "WhatsApp did not confirm the status. Check your phone before posting it again.",
+    )
+    .into_owned()
+}
+
+/// Our posted video as the Updates page files it, playing from the file that
+/// was picked.
+fn video_status_content(path: PathBuf, caption: Option<String>, info: &StatusVideoInfo) -> Content {
+    Content::Video {
+        caption,
+        media: Media {
+            mime: "video/mp4".to_owned(),
+            size: info.size,
+            width: Some(info.width),
+            height: Some(info.height),
+            album: None,
+            path: Some(path),
+            state: Default::default(),
+        },
+        seconds: Some(info.seconds),
+        gif: false,
+        note: false,
     }
 }
 
@@ -283,6 +321,15 @@ impl Worker {
         &self,
         client: &Client,
     ) -> Result<(Vec<Jid>, whatsapp_rust::StatusPrivacySetting), String> {
+        self.audience_recipients(client.status().audience().as_deref())
+    }
+
+    /// [`Self::status_recipients`] for what the phone said its audience is, or
+    /// nothing yet. Every kind of post goes through here.
+    fn audience_recipients(
+        &self,
+        audience: Option<&wa::sync_action_value::StatusPrivacyAction>,
+    ) -> Result<(Vec<Jid>, whatsapp_rust::StatusPrivacySetting), String> {
         use wa::sync_action_value::status_privacy_action::StatusDistributionMode as Mode;
         use whatsapp_rust::StatusPrivacySetting;
         let locale = self.locale;
@@ -295,7 +342,7 @@ impl Worker {
         };
         let none =
             || crate::i18n::gettext(locale, "No contacts to share the status with").into_owned();
-        let Some(audience) = client.status().audience() else {
+        let Some(audience) = audience else {
             return Err(unsynced());
         };
         // An unknown mode is not permission to use everyone.
@@ -477,6 +524,73 @@ impl Worker {
         });
     }
 
+    /// Posts a video status. The file is checked again as it is read, so
+    /// what goes is what was checked. One attempt: a post WhatsApp did not
+    /// confirm may be out, so nothing sends it again but the person.
+    pub(super) fn send_status_video(
+        &mut self,
+        attempt: u64,
+        path: PathBuf,
+        caption: Option<String>,
+    ) {
+        let Some((client, recipients, privacy)) = self.status_send_target(attempt) else {
+            return;
+        };
+        let options = whatsapp_rust::StatusSendOptions::default().with_privacy(privacy);
+        let session = self.account_session;
+        let commands = self.commands.clone();
+        let locale = self.locale;
+        tokio::spawn(async move {
+            let send = async {
+                let file = path.clone();
+                let (bytes, info) =
+                    tokio::task::spawn_blocking(move || crate::outgoing_media::status_video(&file))
+                        .await
+                        .map_err(|_| StatusVideoRefusal::Unreadable.message(locale))?
+                        .map_err(|refusal| refusal.message(locale))?;
+                let upload = client
+                    .upload(bytes, MediaType::Video, UploadOptions::default())
+                    .await
+                    .map_err(|_| {
+                        crate::i18n::gettext(
+                            locale,
+                            "Could not upload the video. Nothing was posted.",
+                        )
+                        .into_owned()
+                    })?;
+                let sent = client
+                    .status()
+                    .send_video(
+                        upload,
+                        info.thumbnail.to_vec(),
+                        info.seconds,
+                        caption.as_deref(),
+                        &recipients,
+                        options,
+                    )
+                    .await
+                    .map_err(|_| status_unconfirmed(locale))?;
+                Ok::<_, String>((sent.message_id.to_string(), info))
+            }
+            .await;
+            let command = match send {
+                Ok((id, info)) => Command::StatusPosted {
+                    session,
+                    attempt,
+                    id,
+                    content: video_status_content(path, caption, &info),
+                    background: None,
+                },
+                Err(error) => Command::StatusFailed {
+                    session,
+                    attempt,
+                    error,
+                },
+            };
+            let _ = commands.send(command);
+        });
+    }
+
     /// Files a status we posted, so it shows among our own updates.
     pub(super) fn status_posted(
         &mut self,
@@ -521,6 +635,30 @@ impl Worker {
             });
         }
         self.emit_statuses();
+    }
+
+    /// Picks a video for a status post with the desktop picker, and says
+    /// whether it can go before anything is sent. Other containers are
+    /// offered too, so the composer can say why they are refused.
+    pub(super) fn pick_status_video(&self, token: u64) {
+        let events = self.events.clone();
+        let waker = self.waker.clone();
+        let locale = self.locale;
+        tokio::task::spawn_blocking(move || {
+            let video = rfd::FileDialog::new()
+                .set_title(crate::i18n::gettext(
+                    locale,
+                    "Choose a video for your status",
+                ))
+                .add_filter(
+                    crate::i18n::gettext(locale, "Videos"),
+                    &["mp4", "m4v", "mov", "mkv", "webm", "avi", "3gp"],
+                )
+                .pick_file()
+                .map(checked_status_video);
+            let _ = events.send(Event::StatusVideoPicked { token, video });
+            waker.wake();
+        });
     }
 
     /// Picks a picture for a status post with the desktop picker.
@@ -629,6 +767,97 @@ mod tests {
 
     fn jid(id: &str) -> Jid {
         id.parse().expect("a jid")
+    }
+
+    /// Every kind of post, video included, takes its recipients from the one
+    /// resolution of the phone's audience, which never guesses.
+    #[test]
+    fn a_post_goes_to_the_audience_the_phone_named_and_no_one_else() {
+        use wa::sync_action_value::status_privacy_action::StatusDistributionMode as Mode;
+        use whatsapp_rust::StatusPrivacySetting;
+        let (mut worker, _events, _commands, _wa) = super::super::receipt_tests::worker();
+        let ada = "15550000001@s.whatsapp.net";
+        let grace = "15550000002@s.whatsapp.net";
+        let stranger = "15550000003@s.whatsapp.net";
+        for (id, saved) in [(ada, true), (grace, true), (stranger, false)] {
+            worker.contacts.insert(
+                id.into(),
+                crate::model::Contact {
+                    id: id.into(),
+                    saved,
+                    ..Default::default()
+                },
+            );
+        }
+        assert!(worker.audience_recipients(None).is_err(), "not synced yet");
+        let mut action = wa::sync_action_value::StatusPrivacyAction::default();
+        assert!(
+            worker.audience_recipients(Some(&action)).is_err(),
+            "no mode is not everyone"
+        );
+        action.mode = Some(Mode::DENY_LIST.into());
+        action.user_jid = vec![grace.into()];
+        let (recipients, privacy) = worker.audience_recipients(Some(&action)).expect("someone");
+        assert_eq!(recipients, [jid(ada)]);
+        assert_eq!(privacy, StatusPrivacySetting::DenyList);
+        action.mode = Some(Mode::CLOSE_FRIENDS.into());
+        assert!(
+            worker.audience_recipients(Some(&action)).is_err(),
+            "an empty list stays empty"
+        );
+    }
+
+    /// A video with nobody to go to is refused before its file is read or
+    /// anything is uploaded.
+    #[test]
+    fn a_video_post_that_cannot_be_addressed_fails_at_once() {
+        let (mut worker, events, mut commands, _wa) = super::super::receipt_tests::worker();
+        worker.send_status_video(4, PathBuf::from("missing.mp4"), None);
+        assert!(
+            events
+                .try_iter()
+                .any(|event| matches!(event, Event::StatusFailed { attempt: 4, .. }))
+        );
+        assert!(commands.try_recv().is_err(), "nothing to try again");
+    }
+
+    #[test]
+    fn a_posted_video_is_filed_among_our_updates() {
+        let (mut worker, events, _commands, _wa) = super::super::receipt_tests::worker();
+        let info = StatusVideoInfo {
+            size: 1234,
+            seconds: 12,
+            width: 720,
+            height: 1280,
+            thumbnail: Vec::new().into(),
+        };
+        let content = video_status_content("clip.mp4".into(), Some("Hi".into()), &info);
+        worker.status_posted(2, "status-clip".into(), content, None);
+        let stored = worker
+            .archive
+            .status("status-clip")
+            .expect("read")
+            .expect("there");
+        assert!(stored.from_me && stored.viewed);
+        assert!(matches!(
+            stored.content,
+            Content::Video {
+                seconds: Some(12),
+                gif: false,
+                ..
+            }
+        ));
+        assert!(
+            events
+                .try_iter()
+                .any(|event| matches!(event, Event::StatusPosted { attempt: 2 }))
+        );
+    }
+
+    #[test]
+    fn a_picked_file_carries_why_it_cannot_go() {
+        let video = checked_status_video("holiday.mov".into());
+        assert_eq!(video.check, Err(StatusVideoRefusal::NotMp4));
     }
 
     #[test]

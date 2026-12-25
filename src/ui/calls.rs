@@ -195,8 +195,74 @@ pub fn list(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
+/// The buttons over the history that make a call link and copy it. Neither
+/// joins the call nor sends the link to anyone. They stay focusable while one
+/// is being made, so the keyboard keeps its place; the app asks for no other
+/// until the answer.
+fn call_link_buttons(app: &mut App, ui: &mut egui::Ui) {
+    let palette = app.palette;
+    let locale = app.locale;
+    let pending = app.call_link_pending.is_some();
+    let mut asked = None;
+    Frame::new()
+        .inner_margin(Margin::symmetric(14, 6))
+        .show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                for video in [false, true] {
+                    let (icon, label, stop) = if video {
+                        (
+                            Icon::Video,
+                            gettext(locale, "Copy video link"),
+                            Stop::CallLinkVideo,
+                        )
+                    } else {
+                        (
+                            Icon::Phone,
+                            gettext(locale, "Copy voice link"),
+                            Stop::CallLinkVoice,
+                        )
+                    };
+                    let button =
+                        theme::soft_button(ui, &palette, Some(icon), label.as_ref(), false)
+                            .tab_stop(stop)
+                            .on_hover_text(
+                                gettext(
+                                    locale,
+                                    "Creates a call link and copies it. Nobody is called.",
+                                )
+                                .as_ref(),
+                            );
+                    ui.ctx()
+                        .data_mut(|data| data.insert_temp(call_link_id(video), button.rect));
+                    if button.clicked() {
+                        asked = Some(video);
+                    }
+                }
+            });
+            if pending {
+                ui.add_space(4.0);
+                theme::text(
+                    ui,
+                    gettext(locale, "Creating the call link…"),
+                    theme::regular(12.5),
+                    palette.secondary,
+                );
+            }
+        });
+    if let Some(video) = asked {
+        app.actions.push(Action::CreateCallLink { video });
+    }
+}
+
+/// Stable id of a call link button, for tests.
+pub fn call_link_id(video: bool) -> egui::Id {
+    egui::Id::unique(("call-link", video))
+}
+
 /// Every call of the account, newest first, a row per run of alike calls.
 fn history(app: &mut App, ui: &mut egui::Ui) {
+    call_link_buttons(app, ui);
     let palette = app.palette;
     let calls = visible_calls(app);
     if calls.is_empty() {
@@ -960,6 +1026,24 @@ mod tests {
         frame(&mut app, &ctx, click(row.right_center() - vec2(30.0, 0.0)));
         frame(&mut app, &ctx, vec![]);
         assert!(app.actions.is_empty(), "{:?}", app.actions);
+    }
+
+    /// Each button asks for its kind of link, and nothing else: no call is
+    /// started. They are offered before the first call, too.
+    #[test]
+    fn the_link_buttons_ask_for_a_link_and_call_nobody() {
+        let (_directory, mut app, ctx) = calls_app();
+        app.call_log.clear();
+        frame(&mut app, &ctx, vec![]);
+        for video in [false, true] {
+            let button: Rect = ctx
+                .data(|data| data.get_temp(call_link_id(video)))
+                .expect("the button is drawn");
+            app.actions.clear();
+            frame(&mut app, &ctx, click(button.center()));
+            frame(&mut app, &ctx, vec![]);
+            assert_eq!(app.actions, [Action::CreateCallLink { video }]);
+        }
     }
 
     #[test]
