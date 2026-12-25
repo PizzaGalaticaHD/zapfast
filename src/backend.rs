@@ -602,6 +602,11 @@ pub enum Command {
     DeclineCall {
         generation: u64,
     },
+    /// Leaves the ringing incoming call with the given generation to the phone: nothing is sent to
+    /// the caller, and another call can ring here.
+    LeaveCallToPhone {
+        generation: u64,
+    },
     /// Ends the current call if it matches the given generation.
     HangupCall {
         generation: u64,

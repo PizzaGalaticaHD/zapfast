@@ -66,7 +66,7 @@ jobs:
         run: |
           cargo build --locked --features demo
           mkdir -p shots
-          for page in call call-card-video call-bar call-bar-devices call-window \
+          for page in call call-card-video call-unknown,portuguese call-unknown-said,portuguese call-bar call-bar-devices call-window \
                       settings emoji-keyboard gifs-keyboard sticker-keyboard group-description \
                       invite communities stickers sticker-maker sticker-maker-video \
                       sticker-maker-trim sticker-maker-sound sticker-maker-recording sticker-maker-preview assistant-reply \

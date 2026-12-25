@@ -1138,7 +1138,13 @@ fn card_contents(ui: &mut egui::Ui, app: &mut App, embedded: bool) {
         egui::pos2(inner.right() - SMALL_CONTROL, inner.top()),
         Vec2::splat(SMALL_CONTROL),
     );
-    let line = if ringing && !answering {
+    let asking = app.call_asks_reason();
+    let line = if ringing && !answering && asking {
+        match call.stranger.as_ref().and_then(|who| who.said.as_deref()) {
+            Some(said) => format!("“{said}”"),
+            None => gettext(locale, "Unknown caller, not ringing").into_owned(),
+        }
+    } else if ringing && !answering {
         incoming_text(locale, &call, caller.as_deref())
     } else if ringing {
         gettext(locale, "Connecting…").into_owned()
@@ -1200,7 +1206,11 @@ fn card_contents(ui: &mut egui::Ui, app: &mut App, embedded: bool) {
         app.actions.push(Action::DeclineCall);
     }
     if reply {
-        let label = gettext(locale, "Reply with message");
+        let label = if asking {
+            gettext(locale, "Ask the reason")
+        } else {
+            gettext(locale, "Reply with message")
+        };
         let response = card_answer(
             ui,
             column(1),
@@ -3202,6 +3212,7 @@ mod tests {
             outcome: None,
             peer_audio: None,
             lost_devices: Vec::new(),
+            stranger: None,
             microphone: None,
             speaker: None,
             camera: None,
@@ -3247,6 +3258,7 @@ mod tests {
             video_requested: false,
             peer_audio: None,
             lost_devices: Vec::new(),
+            stranger: None,
             microphone: None,
             speaker: None,
             camera: None,

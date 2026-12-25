@@ -389,6 +389,32 @@ impl IncomingCallStyle {
     }
 }
 
+/// What a call from someone unknown does here. The phone keeps its own rule.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UnknownCallers {
+    /// Rings like any other call.
+    #[default]
+    Ring,
+    /// Shows the compact card without a ringtone, with what the caller wrote
+    /// and a way to ask why they call.
+    Ask,
+    /// Shows nothing: the call is left to the phone and the Calls list.
+    Silence,
+}
+
+impl UnknownCallers {
+    pub const ALL: [UnknownCallers; 3] = [Self::Ring, Self::Ask, Self::Silence];
+
+    pub fn label(self, locale: crate::i18n::Locale) -> std::borrow::Cow<'static, str> {
+        match self {
+            Self::Ring => crate::i18n::gettext(locale, "Ring normally"),
+            Self::Ask => crate::i18n::gettext(locale, "Ask the reason first"),
+            Self::Silence => crate::i18n::gettext(locale, "Silence"),
+        }
+    }
+}
+
 /// Which chats show one notification, then stay quiet for ten minutes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -601,6 +627,8 @@ pub struct Settings {
     /// Keep a ringing call's card or window, and the thin bar of an answered
     /// voice call, above other windows.
     pub calls_on_top: bool,
+    /// What a call from someone unknown does here.
+    pub unknown_callers: UnknownCallers,
 }
 
 /// The devices picked in Settings, each by the system's own id for it
@@ -778,6 +806,7 @@ impl Default for Settings {
             devices: DevicePreferences::default(),
             incoming_calls: IncomingCallStyle::Compact,
             calls_on_top: true,
+            unknown_callers: UnknownCallers::Ring,
         }
     }
 }
@@ -1167,15 +1196,18 @@ mod tests {
         let mut settings = Settings::load(&path);
         assert_eq!(settings.incoming_calls, IncomingCallStyle::Compact);
         assert!(settings.calls_on_top);
+        assert_eq!(settings.unknown_callers, UnknownCallers::Ring);
         assert!(!settings.notifications, "the rest of the file is kept");
         assert_eq!(settings.zoom, 1.25);
 
         settings.incoming_calls = IncomingCallStyle::FullScreen;
         settings.calls_on_top = false;
+        settings.unknown_callers = UnknownCallers::Ask;
         std::fs::write(&path, serde_json::to_string(&settings).unwrap()).unwrap();
         let saved = Settings::load(&path);
         assert_eq!(saved.incoming_calls, IncomingCallStyle::FullScreen);
         assert!(!saved.calls_on_top);
+        assert_eq!(saved.unknown_callers, UnknownCallers::Ask);
     }
 
     #[test]

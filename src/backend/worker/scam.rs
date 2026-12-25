@@ -12,6 +12,11 @@ use whatsapp_rust::{SpamFlow, SpamReportRequest};
 const REVIEWED: usize = 50;
 /// How long WhatsApp has to take a report.
 const REPORT_PATIENCE: Duration = Duration::from_secs(30);
+/// How old, in seconds, what a stranger wrote may be and still be about the
+/// call they place.
+const SAID_RECENTLY: i64 = 24 * 60 * 60;
+/// How many characters of it the call card gets.
+const SAID_LENGTH: usize = 160;
 
 impl Worker {
     /// Tells the window when `chat` deserves a warning.
@@ -37,15 +42,57 @@ impl Worker {
         }
     }
 
-    fn is_stranger(&self, chat: &str) -> bool {
+    /// Whether `chat` is neither a saved contact nor anyone we ever wrote to
+    /// or called.
+    fn is_unknown(&self, chat: &str) -> bool {
         let saved = self
             .contacts
             .get(chat)
             .and_then(|contact| contact.full_name.as_deref())
             .is_some_and(|name| !name.is_empty());
         // An archive that cannot be read says nothing about the person.
-        !saved
-            && self.archive.has_answered(chat).is_ok_and(|yes| !yes)
+        !saved && self.archive.has_answered(chat).is_ok_and(|yes| !yes)
+    }
+
+    /// Who is calling from `chat`, when it is nobody we know, with what they
+    /// wrote lately. `None` until any saved contact has arrived: everyone
+    /// would look unknown.
+    pub(super) fn stranger_calling(&self, chat: &str) -> Option<crate::calls::Stranger> {
+        if ChatKind::from_id(chat) != ChatKind::Direct || chat == self.me() || self.is_me(chat) {
+            return None;
+        }
+        let contacts_known = self.contacts.values().any(|contact| {
+            contact
+                .full_name
+                .as_deref()
+                .is_some_and(|name| !name.is_empty())
+        });
+        if !contacts_known || !self.is_unknown(chat) {
+            return None;
+        }
+        let since = crate::util::now() - SAID_RECENTLY;
+        let said = self
+            .archive
+            .messages(chat, None, REVIEWED)
+            .unwrap_or_default()
+            .iter()
+            .filter(|message| !message.from_me && message.timestamp >= since)
+            .filter_map(|message| match &message.content {
+                Content::Text { text, .. } if !text.trim().is_empty() => {
+                    Some((message.timestamp, text))
+                }
+                _ => None,
+            })
+            .max_by_key(|(at, _)| *at)
+            .map(|(_, text)| {
+                let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                line.chars().take(SAID_LENGTH).collect()
+            });
+        Some(crate::calls::Stranger { said })
+    }
+
+    fn is_stranger(&self, chat: &str) -> bool {
+        self.is_unknown(chat)
             && self
                 .archive
                 .scam_warning_dismissed(chat)
@@ -149,6 +196,68 @@ mod tests {
         events.try_iter().any(|event| {
             matches!(event, Event::ScamWarning { reasons, .. } if reasons == [Reason::AsksForCode])
         })
+    }
+
+    #[test]
+    fn a_caller_is_unknown_until_saved_or_written_to() {
+        let (mut worker, _events, _, _) = super::super::receipt_tests::worker();
+        let now = crate::util::now();
+        worker.contacts.clear();
+        assert_eq!(
+            worker.stranger_calling(STRANGER),
+            None,
+            "before the contacts arrive nobody is called unknown"
+        );
+        let friend = "15550100088@s.whatsapp.net";
+        let saved = |id: &str| Contact {
+            id: id.into(),
+            full_name: Some("Ana".into()),
+            ..Contact::default()
+        };
+        worker.contacts.insert(friend.into(), saved(friend));
+        assert_eq!(worker.stranger_calling(friend), None);
+        assert_eq!(worker.stranger_calling("120363000000000001@g.us"), None);
+        assert_eq!(
+            worker.stranger_calling(STRANGER),
+            Some(crate::calls::Stranger::default())
+        );
+
+        // Only what they wrote lately is about the call, on one line.
+        say(
+            &worker,
+            STRANGER,
+            "old",
+            false,
+            now - 2 * SAID_RECENTLY,
+            "Old",
+        );
+        assert_eq!(
+            worker.stranger_calling(STRANGER),
+            Some(crate::calls::Stranger::default())
+        );
+        say(
+            &worker,
+            STRANGER,
+            "why",
+            false,
+            now - 60,
+            "About\n the  delivery",
+        );
+        assert_eq!(
+            worker.stranger_calling(STRANGER).and_then(|who| who.said),
+            Some("About the delivery".to_owned())
+        );
+        say(&worker, STRANGER, "long", false, now - 30, &"é".repeat(500));
+        assert_eq!(
+            worker
+                .stranger_calling(STRANGER)
+                .and_then(|who| who.said)
+                .map(|said| said.chars().count()),
+            Some(SAID_LENGTH)
+        );
+
+        say(&worker, STRANGER, "answer", true, now, "Hi");
+        assert_eq!(worker.stranger_calling(STRANGER), None, "written to");
     }
 
     #[test]

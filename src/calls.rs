@@ -156,6 +156,13 @@ pub enum PeerAudio {
     Stalled,
 }
 
+/// Who is calling when it is nobody we know: not a saved contact, and never written to or called.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Stranger {
+    /// What they last wrote, when that was recent enough to be about this call.
+    pub said: Option<String>,
+}
+
 /// One snapshot of the live call, or of the call that just ended.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CallUpdate {
@@ -163,6 +170,8 @@ pub struct CallUpdate {
     pub generation: u64,
     /// The chat the call belongs to, as an archive id.
     pub chat: String,
+    /// Set while a call from someone unknown rings.
+    pub stranger: Option<Stranger>,
     /// Which side placed the call.
     pub direction: CallDirection,
     /// Whether this call carries video.
@@ -246,6 +255,7 @@ impl CallUpdate {
             outcome: None,
             peer_audio: None,
             lost_devices: Vec::new(),
+            stranger: None,
             microphone: None,
             speaker: None,
             camera: None,
@@ -2542,6 +2552,7 @@ impl Call {
             outcome: self.outcome,
             peer_audio: self.peer_audio,
             lost_devices: self.lost_devices.clone(),
+            stranger: None,
             microphone: self.microphone.clone(),
             speaker: self.speaker_device.clone(),
             camera: self.camera.clone(),
@@ -4295,6 +4306,7 @@ mod tests {
             outcome: None,
             peer_audio: None,
             lost_devices: Vec::new(),
+            stranger: None,
             microphone: None,
             speaker: None,
             camera: None,

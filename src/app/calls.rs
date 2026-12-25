@@ -21,7 +21,7 @@ use crate::backend::{Backend, Command};
 use crate::call_tones::Tone;
 use crate::calls::{CallPhase, CallUpdate};
 use crate::model::{AccountId, Action, CallDirection, Chat, ChatId};
-use crate::settings::{IncomingCallStyle, NotificationSound};
+use crate::settings::{IncomingCallStyle, NotificationSound, UnknownCallers};
 
 /// Which shape the call window takes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -178,7 +178,9 @@ impl App {
     /// the call alone, which closes with it.
     fn present_incoming_call(&mut self) {
         let private = self.call_is_private();
-        self.call_card = self.settings.incoming_calls == IncomingCallStyle::Compact;
+        // A stranger still to say why they call never takes the screen.
+        self.call_card =
+            self.settings.incoming_calls == IncomingCallStyle::Compact || self.call_asks_reason();
         self.call_bar_devices = false;
         self.call_surface_hidden = private || self.call_card;
         self.call_window_pinned = self.call_card && self.settings.calls_on_top;
@@ -204,6 +206,16 @@ impl App {
         }
     }
 
+    /// Whether the ringing call is a stranger's, shown without ringing so the
+    /// reader can ask why they call, as Settings asks.
+    pub(crate) fn call_asks_reason(&self) -> bool {
+        self.settings.unknown_callers == UnknownCallers::Ask
+            && self
+                .call
+                .as_ref()
+                .is_some_and(|call| call.phase == CallPhase::Incoming && call.stranger.is_some())
+    }
+
     /// Whether the main window about to be made comes back minimized, after
     /// standing aside for a call.
     pub fn restores_minimized(&self) -> bool {
@@ -211,7 +223,8 @@ impl App {
     }
 
     /// Declines the ringing call and opens its chat with the message field
-    /// ready. Nothing is written or sent: that is the reader's own to do.
+    /// ready. A stranger still to say why they call finds the question written
+    /// there. Nothing is sent: that is the reader's own to do.
     fn reply_to_call(&mut self, ctx: &egui::Context) {
         let Some(call) = self
             .call
@@ -224,6 +237,7 @@ impl App {
             return;
         }
         let account = self.call_account.clone();
+        let ask = self.call_asks_reason();
         self.send_call_command(Command::DeclineCall {
             generation: call.generation,
         });
@@ -234,6 +248,7 @@ impl App {
         // The reader asked to be brought to the chat: the main window comes
         // forward, and not minimized.
         self.call_window_from_minimized = false;
+        let chat = call.chat.clone();
         if self.chat(&call.chat).is_some() {
             self.apply(Action::OpenChat(call.chat), ctx);
         } else {
@@ -246,6 +261,15 @@ impl App {
                 },
                 ctx,
             );
+        }
+        if ask
+            && self.open_chat.as_deref() == Some(chat.as_str())
+            && self.editing.is_none()
+            && self.composer.trim().is_empty()
+        {
+            self.composer =
+                crate::i18n::gettext(self.locale, "Hi! Who is this, and what is the call about?")
+                    .into_owned();
         }
         self.apply(Action::FocusComposer, ctx);
         self.apply(Action::ShowWindow, ctx);
@@ -540,16 +564,24 @@ impl App {
     /// A finished call keeps its surface for a moment so the outcome can be
     /// read, then goes; the backend has already released the media.
     pub(super) fn handle_call_update(&mut self, update: CallUpdate) {
-        // A muted account's calls ring on its phone alone: nothing is drawn,
-        // played or declined here, and the call slot stays free for the other
-        // accounts. A call already on screen keeps its updates.
+        // A muted account's calls ring on its phone alone, and so do those of
+        // strangers when Settings silences them: nothing is drawn, played or
+        // declined here, and the call slot stays free for other calls. A call
+        // already on screen keeps its updates.
+        let silenced =
+            self.settings.unknown_callers == UnknownCallers::Silence && update.stranger.is_some();
         if update.direction == CallDirection::Incoming
-            && !self.account().settings.notifications
+            && (!self.account().settings.notifications || silenced)
             && self
                 .call
                 .as_ref()
                 .is_none_or(|current| current.generation != update.generation)
         {
+            if update.phase == CallPhase::Incoming {
+                self.backend.send(Command::LeaveCallToPhone {
+                    generation: update.generation,
+                });
+            }
             return;
         }
         let account = self.account().id.clone();
@@ -827,7 +859,7 @@ impl App {
         // shows. The notification itself stays quiet so the two never play
         // over each other.
         let sound = notification_sound(&self.settings, chat_sound, false, false);
-        if sound != NotificationSound::None {
+        if sound != NotificationSound::None && !self.call_asks_reason() {
             self.call_rings = Some(call.generation);
         }
         let waker = self.waker.clone();
@@ -1204,6 +1236,7 @@ mod tests {
             outcome: None,
             peer_audio: None,
             lost_devices: Vec::new(),
+            stranger: None,
             microphone: None,
             speaker: None,
             camera: None,
@@ -2910,6 +2943,104 @@ mod tests {
         app.handle_call_update(update(1, CallPhase::Incoming));
         assert!(!app.call_floating());
         assert!(!app.call_window_open());
+    }
+
+    fn from_stranger(generation: u64, said: Option<&str>) -> CallUpdate {
+        let mut update = update(generation, CallPhase::Incoming);
+        update.stranger = Some(crate::calls::Stranger {
+            said: said.map(str::to_owned),
+        });
+        update
+    }
+
+    #[test]
+    fn a_silenced_stranger_is_left_to_the_phone_and_frees_the_line() {
+        for style in IncomingCallStyle::ALL {
+            let directory = tempfile::tempdir().unwrap();
+            let (mut app, mut commands) = app(directory.path());
+            app.settings.incoming_calls = style;
+            app.settings.unknown_callers = UnknownCallers::Silence;
+            app.window_hidden = true;
+            app.handle_call_update(from_stranger(1, None));
+            assert!(app.call.is_none(), "{style:?}");
+            assert!(!app.wants_show);
+            assert_eq!(app.call_tone(), None);
+            assert!(app.notifications.shown.is_empty());
+            let sent = sent(&mut commands);
+            assert!(
+                sent.iter()
+                    .any(|command| matches!(command, Command::LeaveCallToPhone { generation: 1 })),
+                "{sent:?}"
+            );
+            assert!(
+                !sent
+                    .iter()
+                    .any(|command| matches!(command, Command::DeclineCall { .. })),
+                "{sent:?}"
+            );
+            // Someone known still rings.
+            app.handle_call_update(update(2, CallPhase::Incoming));
+            assert!(app.call_live());
+            assert_eq!(app.call_tone(), Some(Tone::Ringtone));
+        }
+    }
+
+    #[test]
+    fn a_stranger_asked_first_shows_a_card_that_does_not_ring() {
+        for style in IncomingCallStyle::ALL {
+            let directory = tempfile::tempdir().unwrap();
+            let (mut app, _) = app(directory.path());
+            app.settings.incoming_calls = style;
+            app.settings.unknown_callers = UnknownCallers::Ask;
+            app.handle_call_update(from_stranger(1, Some("About the delivery")));
+            assert_eq!(app.call_layout(), CallLayout::Card, "{style:?}");
+            assert!(!app.call_fullscreen);
+            assert_eq!(app.call_tone(), None);
+            assert_eq!(app.notifications.shown.len(), 1);
+        }
+        // The default rings a stranger like anyone.
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _) = app(directory.path());
+        app.handle_call_update(from_stranger(1, None));
+        assert_eq!(app.call_tone(), Some(Tone::Ringtone));
+    }
+
+    #[test]
+    fn asking_a_stranger_writes_the_question_and_sends_nothing() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, mut commands) = app(directory.path());
+        let ctx = egui::Context::default();
+        app.settings.unknown_callers = UnknownCallers::Ask;
+        app.handle_call_update(from_stranger(1, None));
+        app.apply(Action::ReplyToCall, &ctx);
+        assert_eq!(app.open_chat.as_deref(), Some(ADA));
+        assert_eq!(app.composer, "Hi! Who is this, and what is the call about?");
+        let sent = sent(&mut commands);
+        assert!(
+            !sent
+                .iter()
+                .any(|command| matches!(command, Command::SendText { .. })),
+            "{sent:?}"
+        );
+
+        // What the reader was already writing stays.
+        app.composer = "Mine".into();
+        app.handle_call_update(from_stranger(2, None));
+        app.apply(Action::ReplyToCall, &ctx);
+        assert_eq!(app.composer, "Mine");
+    }
+
+    #[test]
+    fn a_locked_strangers_chat_says_nothing_when_asking_first() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _) = app(directory.path());
+        app.settings.unknown_callers = UnknownCallers::Ask;
+        app.settings.set_chat_lock_code(Some("test-code"));
+        app.chats[0].locked = true;
+        app.handle_call_update(from_stranger(1, Some("private words")));
+        assert!(!app.call_floating());
+        assert!(!app.call_window_open());
+        assert!(app.notifications.shown.is_empty());
     }
 
     /// Hands the app one call update as the second account's backend does

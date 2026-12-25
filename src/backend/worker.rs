@@ -8755,6 +8755,7 @@ impl Worker {
             Command::DeclineCall { generation } => {
                 self.decline_call(generation).await;
             }
+            Command::LeaveCallToPhone { generation } => self.leave_call_to_phone(generation),
             Command::HangupCall { generation } => self.hangup_call(generation).await,
             Command::SetCallMuted(muted) => self.set_call_muted(muted).await,
             Command::SetCallSpeakerMuted(muted) => self.set_call_speaker_muted(muted),

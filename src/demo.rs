@@ -3567,6 +3567,18 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
             // `call-window` the full window Settings can ask for.
             "call" | "call-card" => call_sample(app, true, false),
             "call-card-video" => call_sample(app, true, true),
+            // A stranger's call that waits without ringing: with nothing
+            // said yet, and with what they wrote just before calling.
+            "call-unknown" | "call-unknown-said" => {
+                app.settings.unknown_callers = crate::settings::UnknownCallers::Ask;
+                call_sample(app, true, false);
+                if let Some(call) = app.call.as_mut() {
+                    call.stranger = Some(crate::calls::Stranger {
+                        said: (part == "call-unknown-said")
+                            .then(|| "Olá, é sobre a entrega de hoje, posso ligar?".to_owned()),
+                    });
+                }
+            }
             "call-window" => {
                 app.settings.incoming_calls = crate::settings::IncomingCallStyle::Window;
                 call_sample(app, true, false);
@@ -5812,6 +5824,7 @@ pub fn call_sample(app: &mut App, incoming: bool, video: bool) {
         outcome: None,
         peer_audio: None,
         lost_devices: Vec::new(),
+        stranger: None,
         microphone: None,
         speaker: None,
         camera: None,
@@ -5858,6 +5871,7 @@ pub(crate) fn ringing_sample() -> CallUpdate {
         outcome: None,
         peer_audio: None,
         lost_devices: Vec::new(),
+        stranger: None,
         microphone: None,
         speaker: None,
         camera: None,

@@ -9,7 +9,7 @@ use crate::calls::DeviceKind;
 use crate::i18n::Locale;
 use crate::model::{Action, Dialog, Page};
 use crate::privacy::{PrivacyChoice, PrivacyKind};
-use crate::settings::{IncomingCallStyle, Settings, ThemeChoice, WallpaperColor};
+use crate::settings::{IncomingCallStyle, Settings, ThemeChoice, UnknownCallers, WallpaperColor};
 use crate::theme::{self, Icon, Palette};
 use crate::wallpaper;
 
@@ -696,6 +696,14 @@ fn sections(app: &App) -> Vec<Section> {
             "A compact card takes neither the focus nor the screen; a voice call answered from it keeps to a thin bar.",
         ),
         incoming_call_picker,
+    );
+    devices.row(
+        translated(locale, "Calls from unknown people"),
+        translated(
+            locale,
+            "People not in your contacts whom you never wrote to or called. Asking shows the card without ringing, and you send the question yourself. A silenced call stays in the Calls list. Your phone may still ring.",
+        ),
+        unknown_callers_picker,
     );
     devices.toggle(
         translated(locale, "Keep calls on top"),
@@ -2383,6 +2391,25 @@ fn incoming_call_picker(ui: &mut egui::Ui, app: &mut App) {
             for style in IncomingCallStyle::ALL {
                 if theme_option(ui, &palette, &style.label(app.locale), current == style) {
                     app.settings.incoming_calls = style;
+                    app.actions.push(Action::SettingsChanged);
+                }
+            }
+        });
+    theme::reveal_focus(&response.response);
+}
+
+/// What a call from someone unknown does.
+fn unknown_callers_picker(ui: &mut egui::Ui, app: &mut App) {
+    let palette = app.palette;
+    let current = app.settings.unknown_callers;
+    let response = egui::ComboBox::from_id_salt("settings-unknown-callers")
+        .selected_text(current.label(app.locale))
+        .width(240.0_f32.min(ui.available_width()))
+        .truncate()
+        .show_ui(ui, |ui| {
+            for choice in UnknownCallers::ALL {
+                if theme_option(ui, &palette, &choice.label(app.locale), current == choice) {
+                    app.settings.unknown_callers = choice;
                     app.actions.push(Action::SettingsChanged);
                 }
             }

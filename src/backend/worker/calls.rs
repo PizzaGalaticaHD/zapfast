@@ -190,6 +190,9 @@ impl Worker {
             let me = self.me();
             group.participants.retain(|person| person.id != me);
         }
+        if update.phase == calls::CallPhase::Incoming && update.group.is_none() {
+            update.stranger = self.stranger_calling(&update.chat);
+        }
         update
     }
 
@@ -205,6 +208,40 @@ impl Worker {
         if let Some(update) = update {
             self.emit_call(update);
         }
+        // One left to the phone has no other end either, and is filed all the same.
+        while let Some(index) = self
+            .phone_only_calls
+            .iter()
+            .position(|call| call.ring_lapsed(now))
+        {
+            match self.phone_only_calls[index].lapse_ring() {
+                Some(update) => self.phone_only_changed(index, update),
+                None => break,
+            }
+        }
+    }
+
+    /// Stops ringing here for the call `generation` without a word to the caller: the phone keeps
+    /// it, it is filed as it ends, and this worker is free for another call in the meantime.
+    pub(super) fn leave_call_to_phone(&mut self, generation: u64) {
+        let ringing = self.call.as_ref().is_some_and(|runtime| {
+            runtime.call.generation() == generation
+                && runtime.call.update().phase == calls::CallPhase::Incoming
+        });
+        if !ringing {
+            return;
+        }
+        if let Some(runtime) = self.call.take() {
+            self.keep_for_phone(runtime.call);
+        }
+    }
+
+    /// Follows a call that rings on the phone only until it ends.
+    fn keep_for_phone(&mut self, call: Call) {
+        if self.phone_only_calls.len() >= MAX_PHONE_ONLY_CALLS {
+            self.phone_only_calls.remove(0);
+        }
+        self.phone_only_calls.push(call);
     }
 
     /// Whether a call is already up, which every entry point refuses to double. A ring that lapsed
@@ -927,10 +964,7 @@ impl Worker {
             call.call_id()
         );
         let update = self.canonical_call(call.update());
-        if self.phone_only_calls.len() >= MAX_PHONE_ONLY_CALLS {
-            self.phone_only_calls.remove(0);
-        }
-        self.phone_only_calls.push(call);
+        self.keep_for_phone(call);
         self.emit(Event::PhoneOnlyCall(Box::new(update)));
     }
 
@@ -1813,6 +1847,42 @@ mod tests {
             .expect("the window hears the ring ended");
         assert_eq!(ended.phase, calls::CallPhase::Failed);
         assert_eq!(ended.outcome, Some(calls::CallOutcome::Missed));
+    }
+
+    /// A call left to the phone sends the caller nothing, frees the slot for
+    /// the next one, and is filed as missed even when its end never arrives.
+    #[test]
+    fn a_call_left_to_the_phone_frees_the_slot_and_is_still_filed() {
+        use crate::calls::test_offers::{GROUP, group_offer};
+        let (mut worker, events, _, _) = super::super::receipt_tests::worker();
+        let call = Call::ringing(GROUP.to_owned(), Box::new(group_offer(Vec::new())), false);
+        let generation = call.generation();
+        worker.call = Some(CallRuntime::new(call, None));
+        worker.leave_call_to_phone(generation + 1);
+        assert!(worker.call.is_some(), "another call's word is stale");
+
+        worker.leave_call_to_phone(generation);
+        assert!(!worker.call_busy(), "another call can ring");
+        assert_eq!(worker.phone_only_calls.len(), 1);
+        assert!(
+            !events
+                .try_iter()
+                .any(|event| matches!(event, Event::Call(_) | Event::PhoneOnlyCall(_)))
+        );
+        assert!(worker.archive.call_log(10).unwrap().is_empty());
+
+        worker.phone_only_calls[0].rang_ago(calls::RING_LIMIT + std::time::Duration::from_secs(1));
+        worker.let_lapsed_ring_go();
+        assert!(worker.phone_only_calls.is_empty());
+        let filed = worker.archive.call_log(10).unwrap();
+        assert_eq!(filed.len(), 1);
+        assert!(matches!(
+            filed[0].content,
+            Content::Call {
+                status: calls::CallOutcome::Missed,
+                ..
+            }
+        ));
     }
 
     /// The call history is the worker's own doing: a call that only rang is

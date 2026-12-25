@@ -4100,6 +4100,38 @@ msgid "A compact card takes neither the focus nor the screen; a voice call answe
 msgstr "O cartão compacto não tira o foco nem ocupa a tela; a chamada de voz atendida por ele fica numa barra fina."
 
 #: src/ui/settings.rs
+msgid "Calls from unknown people"
+msgstr "Chamadas de desconhecidos"
+
+#: src/ui/settings.rs
+msgid "People not in your contacts whom you never wrote to or called. Asking shows the card without ringing, and you send the question yourself. A silenced call stays in the Calls list. Your phone may still ring."
+msgstr "Quem não está nos seus contatos e para quem você nunca escreveu nem ligou. Perguntar mostra o cartão sem tocar, e quem envia a pergunta é você. Uma chamada silenciada fica na lista de chamadas. O celular ainda pode tocar."
+
+#: src/settings.rs
+msgid "Ring normally"
+msgstr "Tocar normalmente"
+
+#: src/settings.rs
+msgid "Ask the reason first"
+msgstr "Perguntar o motivo antes"
+
+#: src/settings.rs
+msgid "Silence"
+msgstr "Silenciar"
+
+#: src/ui/call.rs
+msgid "Unknown caller, not ringing"
+msgstr "Desconhecido, sem tocar"
+
+#: src/ui/call.rs
+msgid "Ask the reason"
+msgstr "Perguntar o motivo"
+
+#: src/app/calls.rs
+msgid "Hi! Who is this, and what is the call about?"
+msgstr "Olá! Quem fala, e qual é o motivo da ligação?"
+
+#: src/ui/settings.rs
 msgid "Keep calls on top"
 msgstr "Manter chamadas por cima"
 
