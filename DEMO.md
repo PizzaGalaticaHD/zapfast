@@ -124,6 +124,11 @@ Use `--demo-page communities` for the Communities tab with a community's
 overview, `communities-list` for the list alone, `communities-chat` for one of
 its groups open beside the list, and `community-chat` for a linked group with
 its chat-list community badge, header switcher, and info panel community card.
+`community-create` is the new community's form (`community-create-unsure` after
+an unconfirmed try), `community-manage` the management dialog as an admin,
+`community-member` the same as a plain member, `community-link` the picker of
+groups, `community-confirm` the question before deactivating, and
+`community-partial` a change that only half went through.
 
 Use `--demo-page usernames`, `username-info`, `username-find` or `username-key`
 for people with usernames, `scam-warning` or `scam-report` for a stranger's

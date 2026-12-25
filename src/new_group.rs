@@ -41,6 +41,8 @@ pub struct Draft {
     pub adding: Option<ChatId>,
     /// Who is already in that group, and so not offered.
     pub existing: HashSet<ChatId>,
+    /// The community the group is made in, from its management dialog.
+    pub community: Option<ChatId>,
 }
 
 /// What a step of the dialog leads to.
@@ -63,6 +65,14 @@ impl Draft {
         }
     }
 
+    /// New group's steps for a group inside `community`.
+    pub fn inside(community: ChatId) -> Self {
+        Self {
+            community: Some(community),
+            ..Self::default()
+        }
+    }
+
     /// Whether `id` may be offered: anyone not already in the group.
     pub fn offers(&self, id: &str) -> bool {
         !self.existing.contains(id)
@@ -70,14 +80,14 @@ impl Draft {
 
     /// Picks someone, or lets them go. Letting the last one go while
     /// choosing returns to the plain list, as unchecking everyone should;
-    /// the Add members dialog has no plain list and stays.
+    /// the Add members and community dialogs have no plain list and stay.
     pub fn toggle(&mut self, id: &str) -> Step {
         if self.creating || !self.offers(id) {
             return Step::Stay;
         }
         if let Some(index) = self.members.iter().position(|member| member == id) {
             self.members.remove(index);
-            if self.members.is_empty() && self.adding.is_none() {
+            if self.members.is_empty() && self.adding.is_none() && self.community.is_none() {
                 return Step::Leave;
             }
         } else {
@@ -160,6 +170,8 @@ pub enum CreateFailure {
     Timeout,
     /// WhatsApp refused this account (not authorized, forbidden).
     Refused,
+    /// We do not run the community the group was meant for.
+    NotCommunityAdmin,
     /// Too many groups made recently.
     RateLimited,
     /// WhatsApp rejected the request itself: the name or the members.
@@ -178,6 +190,7 @@ impl CreateFailure {
             Self::Offline => "offline",
             Self::Timeout => "timeout",
             Self::Refused => "refused",
+            Self::NotCommunityAdmin => "not a community admin",
             Self::RateLimited => "rate limited",
             Self::NotAccepted => "not accepted",
             Self::Failed => "failed",
@@ -205,6 +218,11 @@ impl CreateFailure {
             Self::Refused => gettext(
                 locale,
                 "WhatsApp does not allow this account to create groups right now.",
+            )
+            .into_owned(),
+            Self::NotCommunityAdmin => gettext(
+                locale,
+                "WhatsApp says you are not an admin of this community, so no group was created.",
             )
             .into_owned(),
             Self::RateLimited => gettext(
@@ -350,6 +368,15 @@ mod tests {
         assert_eq!(draft.back(), Step::Leave, "Back closes it");
         draft.creating = true;
         assert!(!draft.can_add());
+    }
+
+    #[test]
+    fn a_group_inside_a_community_has_no_plain_list_to_fall_back_to() {
+        let mut draft = Draft::inside("120363000000000009@g.us".into());
+        draft.toggle("1@s.whatsapp.net");
+        assert!(draft.can_advance(), "it is named like any new group");
+        assert_eq!(draft.toggle("1@s.whatsapp.net"), Step::Stay);
+        assert_eq!(draft.back(), Step::Leave, "Back returns to the community");
     }
 
     #[test]

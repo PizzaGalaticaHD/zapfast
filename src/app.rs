@@ -4838,6 +4838,7 @@ impl App {
                     self.toast_error(message);
                 }
             }
+            Event::CommunityAdmin(answer) => self.community_answered(answer, live),
             Event::SubgroupJoined {
                 community: _,
                 subgroup,
@@ -5830,6 +5831,10 @@ impl App {
                 Ok(path) => {
                     if let Some(draft) = self.new_group.as_mut() {
                         draft.picture = Some(path);
+                    } else if let Some(draft) = self.community_admin.draft.as_mut()
+                        && !draft.creating
+                    {
+                        draft.picture = Some(path);
                     }
                 }
                 Err(_) if live => {
@@ -6331,6 +6336,7 @@ impl App {
                 self.communities.clear();
                 self.selected_community = None;
                 self.communities_loading = false;
+                self.community_admin = Default::default();
                 self.joining_subgroups.clear();
                 self.open_chat = None;
                 // Every recorded place named a chat of the account that just
@@ -11054,6 +11060,7 @@ impl App {
                 self.group_description_edit = None;
                 // A group on its way still opens once WhatsApp makes it.
                 self.new_group = None;
+                self.community_admin.close();
                 self.refocus_composer(ctx);
             }
             Action::EditContact { id, name } => {
@@ -11248,12 +11255,14 @@ impl App {
                 if self.open_chat.is_some() {
                     self.apply(Action::CloseChat, ctx);
                 }
+                self.learn_community_role(&id);
                 self.selected_community = Some(id);
                 self.show_starred = false;
                 if self.page != Page::Communities {
                     self.apply(Action::Open(Page::Communities), ctx);
                 }
             }
+            Action::Community(act) => self.community_act(act, ctx),
             Action::JoinCommunitySubgroup {
                 community,
                 subgroup,
@@ -11791,15 +11800,25 @@ impl App {
                     .new_group
                     .as_ref()
                     .is_some_and(|draft| draft.adding.is_some());
+                let community = self
+                    .new_group
+                    .as_ref()
+                    .and_then(|draft| draft.community.clone());
                 if self
                     .new_group
                     .as_mut()
                     .is_some_and(|draft| draft.back() == crate::new_group::Step::Leave)
                 {
                     self.new_group = None;
-                    // Add members has no plain list to step back to.
+                    // Add members has no plain list to step back to, nor has
+                    // a community, whose management dialog this came from.
                     if adding {
                         self.actions.push(Action::CloseDialog);
+                    } else if let Some(community) = community {
+                        self.actions
+                            .push(Action::Community(crate::community_admin::Act::Manage(
+                                community,
+                            )));
                     }
                 }
             }
@@ -12194,14 +12213,24 @@ impl App {
         let subject = draft.subject().to_owned();
         let members = draft.members.clone();
         let picture = draft.picture.clone();
+        let community = draft.community.clone();
         self.new_group_sequence = self.new_group_sequence.wrapping_add(1);
         let request = self.new_group_sequence;
         self.new_group_request = Some(request);
-        self.backend.send(Command::CreateGroup {
-            request,
-            subject,
-            members,
-            picture,
+        self.backend.send(match community {
+            Some(community) => Command::Community(crate::community_admin::Request::CreateGroup {
+                request,
+                community,
+                subject,
+                members,
+                picture,
+            }),
+            None => Command::CreateGroup {
+                request,
+                subject,
+                members,
+                picture,
+            },
         });
     }
 
@@ -12224,7 +12253,13 @@ impl App {
                 if !live {
                     return;
                 }
-                if self.dialog == Some(Dialog::NewChat) {
+                if matches!(
+                    self.dialog,
+                    Some(
+                        Dialog::NewChat
+                            | Dialog::Community(crate::community_admin::View::NewGroup(_))
+                    )
+                ) {
                     self.dialog = None;
                 }
                 self.actions.push(Action::OpenChat(created.chat));
@@ -14930,6 +14965,7 @@ fn notification_eligible(chat: &Chat, now: i64, message_at: i64) -> bool {
 }
 
 mod calls;
+mod community_admin;
 pub(crate) mod reminders;
 mod sharing;
 mod sticker_making;

@@ -61,6 +61,9 @@ src/ui/send_quality.rs
 src/ui/blocking.rs
 src/ui/chat_export.rs
 src/ui/communities.rs
+src/community_admin.rs
+src/app/community_admin.rs
+src/ui/community_admin.rs
 src/ui/voice_bar.rs
 src/ui/viewfinder.rs
 src/backend/worker/events.rs

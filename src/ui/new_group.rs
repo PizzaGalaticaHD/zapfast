@@ -131,7 +131,11 @@ fn choosing(app: &mut App, ui: &mut egui::Ui) {
 }
 
 /// Bounds the scrolling content while keeping the action row in the dialog.
-fn body<R>(ui: &mut egui::Ui, id: &str, contents: impl FnOnce(&mut egui::Ui, f32) -> R) -> R {
+pub(super) fn body<R>(
+    ui: &mut egui::Ui,
+    id: &str,
+    contents: impl FnOnce(&mut egui::Ui, f32) -> R,
+) -> R {
     let height = (ui.ctx().content_rect().height() - BODY_INSET).max(1.0);
     egui::ScrollArea::vertical()
         .id_salt(id)
@@ -362,7 +366,16 @@ fn naming(app: &mut App, ui: &mut egui::Ui) {
 
 fn naming_details(app: &mut App, ui: &mut egui::Ui, draft: &Draft) -> bool {
     let palette = app.palette;
-    let heading = crate::i18n::gettext(app.locale, "New group");
+    let community = draft
+        .community
+        .as_deref()
+        .and_then(|id| app.community(id))
+        .map(|community| community.name.clone());
+    let heading = match community {
+        Some(name) => crate::i18n::gettext(app.locale, "New group in {community}")
+            .replace("{community}", &name),
+        None => crate::i18n::gettext(app.locale, "New group").into_owned(),
+    };
     header(app, ui, &heading);
     ui.add_space(4.0);
     // The photo, optional: the group dialog's picking and cropping.

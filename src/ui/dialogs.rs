@@ -87,6 +87,9 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 }
                 Dialog::Labels => 460.0,
                 Dialog::AddGroupMembers(_) => 420.0,
+                Dialog::Community(_) => {
+                    440.0_f32.min((ui.ctx().content_rect().width() - 48.0).max(1.0))
+                }
                 Dialog::ConfirmResetInviteLink(_)
                 | Dialog::ConfirmRemoveMember { .. }
                 | Dialog::ConfirmJoinCallLink { .. } => 380.0,
@@ -166,6 +169,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                         app.actions.push(Action::CloseDialog);
                     }
                 }
+                Dialog::Community(view) => super::community_admin::show(app, ui, &view),
                 Dialog::ConfirmResetInviteLink(chat) => confirm_reset_invite_link(app, ui, &chat),
                 Dialog::ConfirmRemoveMember { chat, member } => {
                     confirm_remove_member(app, ui, &chat, &member)

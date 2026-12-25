@@ -9,6 +9,7 @@ pub mod calls;
 mod chat_export;
 pub mod chats;
 pub mod communities;
+pub mod community_admin;
 mod contact_share;
 pub mod conversation;
 pub(crate) mod desktop_save;
