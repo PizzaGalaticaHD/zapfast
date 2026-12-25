@@ -283,7 +283,7 @@ const CHAT_COLUMNS: &str =
                     c.info_locked, c.group_admin, c.group_description, c.voice_speed,
                     c.group_settings, c.parent_group_jid,
                     (c.is_parent_group != 0 OR EXISTS(SELECT 1 FROM communities cm WHERE cm.id = c.id)),
-                    c.is_default_sub_group";
+                    c.is_default_sub_group, c.channel_role";
 
 /// The indexes `Archive::unread_mention` reads. They name columns that
 /// `MIGRATIONS` adds, so they are created after it.
@@ -381,6 +381,8 @@ const MIGRATIONS: &[(&str, &str, &str)] = &[
         "is_default_sub_group",
         "INTEGER NOT NULL DEFAULT 0",
     ),
+    // What we are in a channel; NULL until WhatsApp's channel list says.
+    ("chats", "channel_role", "TEXT"),
 ];
 
 /// One copy of a message that a merge meets twice, as stored.
@@ -493,6 +495,9 @@ fn chat_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Chat> {
         parent_group_jid: row.get(28)?,
         is_parent_group: row.get(29)?,
         is_default_sub_group: row.get(30)?,
+        channel_role: row
+            .get::<_, Option<String>>(31)?
+            .and_then(|role| crate::model::ChannelRole::parse(&role)),
     })
 }
 
@@ -1068,6 +1073,20 @@ impl Archive {
             ],
         )?;
         Ok(())
+    }
+
+    /// Records what we are in a channel, from WhatsApp's own list. Whether
+    /// that changed anything.
+    pub fn set_channel_role(
+        &self,
+        id: &str,
+        role: Option<crate::model::ChannelRole>,
+    ) -> Result<bool> {
+        let changed = self.connection.execute(
+            "UPDATE chats SET channel_role = ?2 WHERE id = ?1 AND channel_role IS NOT ?2",
+            params![id, role.map(crate::model::ChannelRole::key)],
+        )?;
+        Ok(changed > 0)
     }
 
     /// Records who may edit the group's name and photo, from its metadata:
@@ -5319,6 +5338,46 @@ pub(crate) mod tests {
             .set_group_info(id, Some("Rust"), &["1@s.whatsapp.net".into()], false)
             .unwrap();
         assert_eq!(archive.chat(id).unwrap().unwrap().info_locked, Some(true));
+    }
+
+    /// An archive from before channel roles opens with every channel only
+    /// readable, and a role a later version may write allows nothing.
+    #[test]
+    fn channel_roles_migrate_as_unknown_and_persist() {
+        use crate::model::ChannelRole;
+        let connection = Connection::open_in_memory().expect("opens");
+        connection.execute_batch(SCHEMA).expect("the older schema");
+        connection
+            .execute_batch(
+                "INSERT INTO chats (id, name, kind) VALUES ('1@newsletter', 'News', 'broadcast');",
+            )
+            .expect("row");
+        let archive = Archive::prepare(connection).expect("the migration adds the column");
+        let id = "1@newsletter";
+        let row = || archive.chat(id).unwrap().unwrap();
+        assert_eq!(row().channel_role, None);
+        assert!(!row().can_write());
+
+        assert!(
+            archive
+                .set_channel_role(id, Some(ChannelRole::Admin))
+                .unwrap()
+        );
+        assert!(
+            !archive
+                .set_channel_role(id, Some(ChannelRole::Admin))
+                .unwrap()
+        );
+        assert_eq!(row().channel_role, Some(ChannelRole::Admin));
+        assert!(row().can_publish());
+
+        archive
+            .connection
+            .execute("UPDATE chats SET channel_role = 'moderator'", [])
+            .unwrap();
+        assert_eq!(row().channel_role, None);
+        assert!(archive.set_channel_role(id, None).unwrap());
+        assert!(!archive.set_channel_role(id, None).unwrap());
     }
 
     /// An archive from before the history-start mark migrates every chat as

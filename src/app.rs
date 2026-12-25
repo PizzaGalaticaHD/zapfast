@@ -4439,6 +4439,7 @@ impl App {
     /// Whether an outgoing message is still editable.
     pub fn can_edit(&self, message: &Message) -> bool {
         message.from_me
+            && message.can_change_post()
             && matches!(message.content, Content::Text { .. })
             && crate::util::now() - message.timestamp <= EDIT_WINDOW.as_secs() as i64
     }
@@ -7100,6 +7101,7 @@ impl App {
             Refusal::Blocked => {
                 crate::i18n::gettext(self.locale, "Unblock this contact to send messages.")
             }
+            Refusal::NotChannelAdmin => crate::model::channel_not_admin(self.locale),
             Refusal::Offline => crate::i18n::gettext(
                 self.locale,
                 "Not sent: ZapFast is not connected to WhatsApp.",
@@ -7790,7 +7792,7 @@ impl App {
             .filter(|chat| {
                 self.editing.is_none()
                     && !self.link_previews_disabled
-                    && self.chat(chat).is_some_and(Chat::can_send)
+                    && self.chat(chat).is_some_and(Chat::can_write)
             })
             .zip(composer_link(&self.composer));
         let Some((chat, url)) = link else {
@@ -7901,6 +7903,8 @@ impl App {
         if !self.composing
             && self.account().settings.send_typing
             && let Some(chat) = self.open_chat.clone()
+            // Nobody sees a channel's owner typing.
+            && !self.chat(&chat).is_some_and(Chat::is_channel)
         {
             self.composing = true;
             self.backend.send(Command::Composing {
@@ -8206,10 +8210,55 @@ impl App {
             self.toast_error(crate::i18n::gettext(self.locale, "Open a chat first"));
             return;
         }
+        if self.refuse_channel_media() {
+            return;
+        }
         for item in items {
             self.stage(item);
         }
         self.focus_composer = true;
+    }
+
+    /// Says why the open chat takes no files, pictures, voice messages or
+    /// anything else but text when it is a channel. Whether it is one.
+    fn refuse_channel_media(&mut self) -> bool {
+        let Some(chat) = self.current_chat().filter(|chat| chat.is_channel()) else {
+            return false;
+        };
+        let why = if chat.can_publish() {
+            crate::model::channel_text_only(self.locale)
+        } else {
+            crate::i18n::gettext(
+                self.locale,
+                "Only this channel’s owner and admins can post here",
+            )
+        };
+        self.toast_error(why);
+        true
+    }
+
+    /// Whether `action` puts something other than text in the open chat.
+    fn sends_more_than_text(&self, action: &Action) -> bool {
+        match action {
+            Action::Attach { .. }
+            | Action::OpenCamera
+            | Action::PasteImage { .. }
+            | Action::StartRecording
+            | Action::SendRecording
+            | Action::SendGif(_)
+            | Action::SendSticker(_)
+            | Action::ShareStickerPack(_)
+            | Action::MakeSticker { send: true }
+            | Action::TogglePicker(PickerTab::Gifs | PickerTab::Stickers)
+            | Action::Share(crate::sharing::ShareAction::PickOnly(_)) => true,
+            Action::SendLocation { chat, .. } | Action::CreatePoll { chat, .. } => {
+                self.open_chat.as_ref() == Some(chat)
+            }
+            Action::Share(share) => {
+                share.destination().is_some() && share.destination() == self.open_chat.as_deref()
+            }
+            _ => false,
+        }
     }
 
     /// Sends pending files, each with its own caption. `caption` and
@@ -9059,6 +9108,9 @@ impl App {
                 self.locale,
                 "Unblock this contact to send messages.",
             ));
+            return;
+        }
+        if self.sends_more_than_text(&action) && self.refuse_channel_media() {
             return;
         }
         match action {
@@ -13933,7 +13985,7 @@ impl App {
         end: usize,
     ) {
         if self.open_chat.is_none()
-            || self.current_chat().is_some_and(|chat| !chat.can_send())
+            || self.current_chat().is_some_and(|chat| !chat.can_write())
             || start >= end
             || end > self.composer.chars().count()
         {
@@ -14188,7 +14240,10 @@ impl App {
             let hovering = !input.raw.hovered_files.is_empty();
             (dropped, hovering)
         });
-        self.dropping = hovering && self.open_chat.is_some();
+        // A channel takes no files, so nothing invites one there.
+        self.dropping = hovering
+            && self.current_chat().is_none_or(|chat| !chat.is_channel())
+            && self.open_chat.is_some();
         let frame = ctx.cumulative_frame_nr();
         let drop_id = egui::Id::unique("dropped-files-input-frame");
         let already_staged = ctx.data(|data| data.get_temp::<u64>(drop_id) == Some(frame));
@@ -14256,7 +14311,7 @@ impl App {
                 height,
                 rgba,
             } => {
-                if self.open_chat.is_some() {
+                if self.open_chat.is_some() && !self.refuse_channel_media() {
                     self.stage(Pending::Picture {
                         width,
                         height,
@@ -14324,7 +14379,7 @@ impl App {
                 .open_chat
                 .as_deref()
                 .and_then(|id| self.chat(id))
-                .is_some_and(Chat::can_send)
+                .is_some_and(Chat::can_write)
             && let Some(contents) = read_clipboard()
         {
             ctx.data_mut(|data| data.insert_temp(frame_id, (frame, true)));
@@ -22193,6 +22248,25 @@ mod tests {
         app.apply_actions(&ctx);
         assert!(app.chat(&id).expect("chat").archived);
         assert!(app.open_chat.is_none(), "the confirmed archive closes it");
+    }
+
+    /// Dropped and chosen files stop here for a channel, whatever our role.
+    #[test]
+    fn a_channel_stages_no_files() {
+        for role in [
+            crate::model::ChannelRole::Owner,
+            crate::model::ChannelRole::Follower,
+        ] {
+            let mut app = app();
+            let id = "1@newsletter".to_owned();
+            let mut chat = Chat::new(id.clone(), "News".into());
+            chat.channel_role = Some(role);
+            app.chats = vec![chat];
+            app.open_chat = Some(id);
+            app.stage_all([Pending::File("photo.jpg".into())]);
+            assert!(app.pending.is_empty());
+            assert_eq!(app.toasts.len(), 1, "it says why");
+        }
     }
 
     #[test]

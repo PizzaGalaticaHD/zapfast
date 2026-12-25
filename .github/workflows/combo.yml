@@ -81,7 +81,7 @@ jobs:
                       event-answers event-cancel,portuguese pix-form,portuguese pix-send pix-send,portuguese \
                       motion motion-playing motion-viewer video video-playing \
                       video-unsupported staged view-once send-original send-motion \
-                      send-video settings-search=Photos settings-search=Repeat settings-search=download reminder-new \
+                      send-video settings-search=Photos settings-search=Repeat settings-search=download channel-admin channel-follower reminder-new \
                       reminder-list reminder-pending reminder-due reminder-conflict reminder-caption \
                       calls calls-copying-link updates-composer updates-composer-video updates-composer-refused; do
             for theme in dark light; do

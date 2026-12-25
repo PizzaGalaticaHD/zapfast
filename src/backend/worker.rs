@@ -47,6 +47,7 @@ mod calls;
 #[cfg(test)]
 mod catch_up_bench;
 mod channel_pictures;
+mod channels;
 mod chat_export;
 mod community_admin;
 mod contact_names;
@@ -1499,6 +1500,7 @@ pub async fn run(
         phone_silence_shown: false,
         pending_avatars: HashMap::new(),
         channel_pictures: Default::default(),
+        channel_posts: HashMap::new(),
         sticker_fetches: HashSet::new(),
         sticker_downloads: HashSet::new(),
         recent_hashes: HashMap::new(),
@@ -1670,6 +1672,7 @@ pub async fn run(
                 worker.pump_poll_history();
                 worker.pump_prefetch();
                 worker.expire_timer_acks();
+                worker.expire_channel_posts();
                 worker.prune_waiting_receipts();
                 worker.reconcile_call().await;
             }
@@ -2201,6 +2204,9 @@ struct Worker {
     pending_avatars: HashMap<(String, bool), PendingAvatar>,
     /// Followed channels' pictures, which no profile-picture lookup finds.
     channel_pictures: channel_pictures::ChannelPictures,
+    /// Channel posts, edits and deletions the server has not answered yet,
+    /// by the post's id.
+    channel_posts: HashMap<String, channels::ChannelPost>,
     /// Active recent-sticker downloads by hash.
     sticker_fetches: HashSet<String>,
     /// Active chat-sticker downloads by chat and message id.
@@ -3291,6 +3297,9 @@ impl Worker {
     /// or neither yet, held briefly in case the timer change names it.
     fn server_ack(&mut self, ack: &wa_events::ServerAck) {
         if ack.class.as_deref() != Some("message") {
+            return;
+        }
+        if self.settle_channel_ack(ack) {
             return;
         }
         match self.awaiting_ack.get(&ack.id).cloned() {
@@ -4395,6 +4404,7 @@ impl Worker {
         self.abandon_forwards();
         // Acks belong to the session that sent; the next one never answers.
         self.clear_timer_saving();
+        self.abandon_channel_posts();
         self.awaiting_ack.clear();
         self.early_acks.clear();
         if let Some(handle) = self.handle.take()
@@ -5219,12 +5229,25 @@ impl Worker {
                                     .iter()
                                     .map(|channel| (channel.jid.to_string(), channel.name.clone()))
                                     .collect();
+                                let roles = list
+                                    .iter()
+                                    .map(|channel| {
+                                        let role = channel.role.as_ref();
+                                        (
+                                            channel.jid.to_string(),
+                                            role.and_then(crate::model::ChannelRole::of),
+                                        )
+                                    })
+                                    .collect();
                                 let mutes = list
                                     .into_iter()
                                     .filter_map(|channel| {
                                         Some((channel.jid.to_string(), channel.muted?))
                                     })
                                     .collect();
+                                // Before the names, which skip a channel no
+                                // chat exists for.
+                                let _ = channels.send(Command::ChannelRoles { generation, roles });
                                 let _ = channels.send(Command::ChannelNames { generation, names });
                                 let _ = channels.send(Command::ChannelMutes(mutes));
                                 let _ = channels.send(Command::ChannelPictures(Some(pictures)));
@@ -5821,6 +5844,7 @@ impl Worker {
         // cannot clear the saving state itself, so the interface drops that
         // with the rest of the account's state on logout.
         self.awaiting_ack.clear();
+        self.channel_posts.clear();
         self.early_acks.clear();
         self.account_session = self.account_session.wrapping_add(1);
         self.group_pictures_sent.clear();
@@ -7320,6 +7344,7 @@ impl Worker {
         // the insert below replaces the content with a fresh classification
         // that has no downloaded path.
         if let Some(existing) = &existing {
+            self.adopt_channel_echo(existing, &mut message);
             message.content.keep_local_paths(&existing.content);
             keep_live_location_notice(&mut message.content, existing);
         }
@@ -8688,6 +8713,9 @@ impl Worker {
 
     /// Applies a UI or task command after checking current send permissions.
     async fn handle_command(&mut self, command: Command) {
+        let Some(command) = self.channel_command(command) else {
+            return;
+        };
         let destination = match &command {
             Command::SendText { chat, .. }
             | Command::ReplyInteractive { chat, .. }
@@ -8730,9 +8758,7 @@ impl Worker {
                 self.refuse_blocked(command);
                 return;
             }
-            let error =
-                crate::i18n::gettext(self.locale, "This conversation is read-only in ZapFast")
-                    .into_owned();
+            let error = self.read_only_said(chat);
             if matches!(&command, Command::CreatePoll { .. }) {
                 self.emit(Event::PollCreated {
                     chat: chat.clone(),
@@ -10567,6 +10593,10 @@ impl Worker {
                     }
                 }
             }
+            Command::ChannelRoles { generation, roles } => {
+                self.channel_roles_listed(generation, roles);
+            }
+            Command::ChannelStep { id, step } => self.channel_step(id, step),
             Command::ChannelPictures(list) => self.channel_pictures_listed(list),
             Command::SetFavorite(chat, favorite) => self.set_favorite_chat(&chat, favorite),
             Command::FavoritesSent {
@@ -20379,7 +20409,13 @@ mod tests {
                 preview: None,
             })
             .await;
-        assert!(matches!(events.try_recv().unwrap(), Event::Error(_)));
+        assert!(matches!(
+            events.try_recv().unwrap(),
+            Event::SendRefused {
+                reason: Refusal::NotChannelAdmin,
+                ..
+            }
+        ));
     }
 
     #[tokio::test]
@@ -21102,13 +21138,15 @@ mod tests {
     /// arm).
     #[test]
     fn every_toast_the_worker_writes_is_asked_for_in_its_language() {
-        const PASSED_ON: [&str; 15] = [
+        const PASSED_ON: [&str; 17] = [
             // An error passed on as WhatsApp wrote it.
             "error",
             "error.to_string()",
             "error.clone()",
             // Asked for on the line above, or inside a helper that takes the language.
             "saved_words",
+            "channel_said",
+            "self.read_only_said(&chat)",
             "failure_text(self.locale,&error)",
             "sticker_failure(self.locale,&error)",
             "group_edit_refusal_text(self.locale)",
@@ -24423,6 +24461,7 @@ mod receipt_tests {
             phone_silence_shown: false,
             pending_avatars: HashMap::new(),
             channel_pictures: Default::default(),
+            channel_posts: HashMap::new(),
             sticker_fetches: HashSet::new(),
             sticker_downloads: HashSet::new(),
             recent_hashes: HashMap::new(),

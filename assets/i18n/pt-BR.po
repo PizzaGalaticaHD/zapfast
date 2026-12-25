@@ -624,8 +624,32 @@ msgid "You left this channel"
 msgstr "Você saiu deste canal"
 
 #: src/ui/conversation.rs:1530
-msgid "Channels are read-only in ZapFast"
-msgstr "Os canais são somente leitura no ZapFast"
+msgid "Only this channel’s owner and admins can post here"
+msgstr "Só o dono e os administradores deste canal podem publicar aqui"
+
+msgid "ZapFast posts only text in channels. Post photos and videos from your phone."
+msgstr "O ZapFast só publica texto em canais. Publique fotos e vídeos pelo celular."
+
+msgid "Not sent: only the channel’s owner and admins can post in it."
+msgstr "Não enviado: só o dono e os administradores do canal podem publicar nele."
+
+msgid "Could not delete the message"
+msgstr "Não foi possível apagar a mensagem"
+
+msgid "Write a post"
+msgstr "Escreva uma publicação"
+
+msgid "Still waiting for WhatsApp to confirm the last change to this post."
+msgstr "Ainda aguardando o WhatsApp confirmar a última mudança nesta publicação."
+
+msgid "Not sent: ZapFast could not check that you manage this channel. Try again."
+msgstr "Não enviado: o ZapFast não conseguiu verificar se você administra este canal. Tente de novo."
+
+msgid "WhatsApp refused this. Nothing changed in the channel."
+msgstr "O WhatsApp recusou. Nada mudou no canal."
+
+msgid "WhatsApp did not confirm this. Check the channel on your phone before trying again."
+msgstr "O WhatsApp não confirmou. Confira o canal no celular antes de tentar de novo."
 
 #: src/ui/conversation.rs:1553
 msgid "You left this group"

@@ -557,7 +557,7 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
             .open_chat
             .as_deref()
             .and_then(|id| app.chat(id))
-            .is_some_and(Chat::can_send)
+            .is_some_and(Chat::can_write)
         && app.composer.is_empty()
         && app.pending.is_empty()
         && app.editing.is_none()
