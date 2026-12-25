@@ -20,7 +20,7 @@ pub(super) fn show(app: &mut App, page: &str) -> bool {
     let now = crate::util::now();
     let posts: &[(&str, i64, &str, Delivery)] = if role.publishes() {
         &[
-            ("post-sent", 1_200, "Meetup notes are up.", Delivery::Sent),
+            ("post-sent", 600, "Meetup notes are up.", Delivery::Sent),
             (
                 "post-waiting",
                 20,

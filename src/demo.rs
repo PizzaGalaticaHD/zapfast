@@ -13953,22 +13953,33 @@ mod tests {
         app.attach(&ctx);
         apply_flags(&mut app, Some(page));
         render(&mut app, &ctx);
-        let mut output = ctx.run_ui(
-            egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(1180.0, height),
-                )),
-                ..Default::default()
-            },
-            |ui| {
-                let ctx = ui.ctx().clone();
-                app.background_frame(&ctx);
-                app.frame_ui(ui);
-            },
-        );
-        // Headless tests apply font-atlas updates themselves.
-        output.textures_delta.clear();
+        let mut frame = || {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1180.0, height),
+                    )),
+                    ..Default::default()
+                },
+                |ui| {
+                    let ctx = ui.ctx().clone();
+                    app.background_frame(&ctx);
+                    app.frame_ui(ui);
+                },
+            );
+            // Headless tests apply font-atlas updates themselves.
+            output.textures_delta.clear();
+            output
+        };
+        if height != 780.0 {
+            // `render` used the usual window: a dialog takes a few frames to
+            // grow into this one.
+            for _ in 0..3 {
+                frame();
+            }
+        }
+        let output = frame();
         fn texts(shape: &egui::Shape, out: &mut Vec<(String, egui::Rect)>) {
             match shape {
                 egui::Shape::Text(text) => out.push((

@@ -36,6 +36,7 @@ src/account.rs
 src/backend/worker.rs
 src/backend/worker/call_links.rs
 src/backend/worker/calls.rs
+src/backend/worker/channels.rs
 src/backend/worker/chat_export.rs
 src/backend/worker/device_store.rs
 src/backend/worker/interactive/replies.rs
