@@ -56,6 +56,7 @@ pub mod qr;
 pub mod reminders;
 pub mod safety;
 pub mod scam;
+pub mod screen;
 pub mod settings;
 pub mod sharing;
 pub mod single_instance;

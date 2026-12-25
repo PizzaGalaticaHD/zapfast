@@ -5193,6 +5193,30 @@ msgstr "Não enviado: áudio vai sem legenda. Apague o texto do áudio e envie d
 msgid "Previous / next attachment, when sending several"
 msgstr "Anexo anterior / próximo, ao enviar vários"
 
+#: src/ui/call.rs
+msgid "Sharing their screen"
+msgstr "Compartilhando a tela"
+
+#: src/ui/call.rs
+msgid "Sharing your screen"
+msgstr "Compartilhando sua tela"
+
+#: src/ui/call.rs
+msgid "Share your screen"
+msgstr "Compartilhar sua tela"
+
+#: src/ui/call.rs
+msgid "Stop sharing your screen"
+msgstr "Parar de compartilhar sua tela"
+
+#: src/ui/call.rs
+msgid "{name} is sharing their screen"
+msgstr "{name} está compartilhando a tela"
+
+#: src/backend/worker/calls.rs
+msgid "The screen could not be shared: {error}"
+msgstr "Não foi possível compartilhar a tela: {error}"
+
 #~ msgid "Back to the chats"
 #~ msgstr "Voltar para as conversas"
 
