@@ -6723,6 +6723,12 @@ fn settled_width(ui: &egui::Ui, view: &View<'_>, message: &Message, cap: f32) ->
     })
 }
 
+/// Whether a bubble says it was edited. An assistant writes its reply as
+/// edits, which says nothing to the reader.
+fn shows_edited(message: &Message) -> bool {
+    message.edited && (message.from_me || !crate::model::is_bot(&message.chat))
+}
+
 /// Widest wrapped text row, including footer space on the last line.
 fn natural_text_width(ui: &egui::Ui, view: &View<'_>, message: &Message, cap: f32) -> Option<f32> {
     let palette = view.palette;
@@ -6748,6 +6754,7 @@ fn natural_text_width(ui: &egui::Ui, view: &View<'_>, message: &Message, cap: f3
         secondary: palette.secondary,
         link: palette.link,
         mention: palette.accent,
+        short_links: crate::model::is_bot(&view.chat.id),
     };
     let laid = markup::layout(ui, text, &mentions_of(view, message), &style, cap);
     let widest = laid
@@ -7293,7 +7300,7 @@ fn footer_width(
 ) -> f32 {
     let font = theme::regular(11.0);
     let time = clock_width(ui, message);
-    let edited = if message.edited {
+    let edited = if shows_edited(message) {
         ui.painter()
             .layout_no_wrap(
                 crate::i18n::gettext(locale, "edited").into_owned(),
@@ -7564,7 +7571,7 @@ fn footer(
         font.clone(),
         palette.secondary,
     );
-    let edited = message.edited.then(|| {
+    let edited = shows_edited(message).then(|| {
         ui.painter().layout_no_wrap(
             crate::i18n::gettext(view.locale, "edited").into_owned(),
             font,
@@ -10952,6 +10959,7 @@ fn rich_body(
         secondary: palette.secondary,
         link: palette.link,
         mention: palette.accent,
+        short_links: crate::model::is_bot(&view.chat.id),
     };
     let laid = markup::layout(ui, text, &mentions, &style, width);
     let rtl = crate::bidi::message_rtl(text);
@@ -15041,6 +15049,7 @@ END:VCARD"
                         secondary: Color32::GRAY,
                         link: Color32::LIGHT_BLUE,
                         mention: Color32::GREEN,
+                        short_links: false,
                     };
                     result = Some(markup::layout(ui, text, &[], &style, body.width() + 2.0));
                 },
@@ -15216,6 +15225,7 @@ END:VCARD"
                         secondary: Color32::GRAY,
                         link: Color32::LIGHT_BLUE,
                         mention: Color32::GREEN,
+                        short_links: false,
                     };
                     laid = Some(markup::layout(ui, text, &[], &style, body.width() + 2.0));
                 },

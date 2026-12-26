@@ -33,7 +33,9 @@ impl Worker {
         };
         let jids: Vec<Jid> = ids
             .into_iter()
-            .filter(|id| crate::model::is_bot(id) && self.bot_names_asked.insert(id.clone()))
+            .filter(|id| {
+                crate::model::has_bot_profile(id) && self.bot_names_asked.insert(id.clone())
+            })
             .filter_map(|id| id.parse::<Jid>().ok())
             .collect();
         if jids.is_empty() {

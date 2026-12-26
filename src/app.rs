@@ -3833,7 +3833,7 @@ impl App {
             && let Some(chat) = chat()
             && !chat.name.is_empty()
             && !chat.name.starts_with('~')
-            && !chat.name.chars().all(|c| c.is_ascii_digit())
+            && !crate::model::is_number_only(&chat.name)
             && !chat.name.eq_ignore_ascii_case("AI assistant")
             && chat.name != placeholder.as_ref()
         {
@@ -3841,7 +3841,13 @@ impl App {
         }
         // A profile push name wears a tilde.
         if let Some(name) = called {
-            return Some(format!("~{name}"));
+            // The tilde warns that a stranger chose the name; an assistant's
+            // comes from WhatsApp.
+            return Some(if crate::model::is_bot(id) {
+                name.trim_start_matches('~').to_owned()
+            } else {
+                format!("~{name}")
+            });
         }
         // A name of digits alone is no name. When the id carries the number,
         // neither is one as `util::phone` grouped it when the chat was filed,
@@ -32051,8 +32057,22 @@ mod name_tests {
                 saved: false,
             },
         );
-        assert_eq!(app.chat_title_of(id), "~Meta AI");
-        assert_eq!(app.display_name(id), "~Meta AI");
+        assert_eq!(app.chat_title_of(id), "Meta AI");
+        assert_eq!(app.display_name(id), "Meta AI");
+        // Under one of WhatsApp's reserved numbers too.
+        let id = "13135550002@s.whatsapp.net";
+        app.chats.push(Chat::new(id.into(), "~Meta AI".into()));
+        app.contacts.insert(
+            id.into(),
+            Contact {
+                id: id.into(),
+                full_name: None,
+                first_name: None,
+                push_name: Some("Meta AI".into()),
+                saved: false,
+            },
+        );
+        assert_eq!(app.chat_title_of(id), "Meta AI");
     }
 
     #[test]

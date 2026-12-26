@@ -6489,6 +6489,15 @@ impl Worker {
                                 false,
                             );
                         } else {
+                            // Chunks of a streamed reply can overtake each
+                            // other: the start of it does not replace more.
+                            if from_bot
+                                && existing.as_ref().is_some_and(|existing| {
+                                    crate::model::cuts_reply_short(&existing.content, &content)
+                                })
+                            {
+                                return;
+                            }
                             // A caption edit carries only the caption: apply it
                             // to the stored copy so the attachment keeps its
                             // name, size and downloaded file. Any other edit
@@ -8054,8 +8063,15 @@ impl Worker {
                         && existing.content.is_placeholder()
                         && !row.content.is_placeholder();
                     row.edited |= unreadable_edit;
-                    if (existing.edited && !row.edited)
-                        || (bot_reply && !row.edited)
+                    // A reply that stopped partway here takes the phone's
+                    // longer copy, and never its shorter one.
+                    let completes = bot_reply
+                        && crate::model::cuts_reply_short(&row.content, &existing.content);
+                    let shortens = bot_reply
+                        && crate::model::cuts_reply_short(&existing.content, &row.content);
+                    if (existing.edited && !row.edited && !completes)
+                        || (bot_reply && !row.edited && !completes)
+                        || shortens
                         || matches!(existing.content, Content::Revoked)
                     {
                         let original =
@@ -33271,6 +33287,32 @@ mod bot_stream_tests {
         // Filed when the stream began, not when it finished.
         assert_eq!(rows[0].timestamp, 100);
         assert!(worker.archive.raw(BOT, "bot-reply-1").unwrap().is_some());
+    }
+
+    /// A chunk sent as a plain edit may arrive after the ones that followed.
+    #[test]
+    fn a_late_bot_chunk_does_not_cut_the_reply_short() {
+        let (mut worker, _events, _inbox, _wa) = worker();
+        worker.archive.ensure_chat(BOT, "Muse").unwrap();
+        worker.ingest(
+            &Arc::new(wa::Message::text("I must")),
+            &bot_info_stanza("bot-reply-late", 100, None, None),
+        );
+        let shown = |worker: &Worker| {
+            let row = worker.archive.message(BOT, "bot-reply-late").unwrap();
+            row.unwrap().content
+        };
+        let edit = |worker: &mut Worker, id: &str, at: i64, text: &str| {
+            worker.ingest(
+                &edit_protocol_message(Some("bot-reply-late"), text),
+                &bot_info_stanza(id, at, None, None),
+            );
+        };
+        edit(&mut worker, "chunk-2", 102, "I must correct what I said.");
+        edit(&mut worker, "chunk-1", 103, "I must correct what I");
+        assert_eq!(shown(&worker), Content::text("I must correct what I said."));
+        edit(&mut worker, "chunk-3", 104, "Something else.");
+        assert_eq!(shown(&worker), Content::text("Something else."));
     }
 
     #[test]
