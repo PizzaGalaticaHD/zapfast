@@ -2,8 +2,10 @@
 
 use egui::{Align, Frame, Key, Layout, Margin, Rect, Sense, Vec2, pos2, vec2};
 
-use crate::app::App;
-use crate::model::{Action, Chat, ChatActivity, ChatFilter, Contact, Dialog, Message, Page};
+use crate::app::{App, OtherContact};
+use crate::model::{
+    Action, Chat, ChatActivity, ChatFilter, ChatId, Contact, Dialog, Message, Page,
+};
 use crate::theme::{self, Icon, Palette};
 
 use super::conversation;
@@ -73,8 +75,9 @@ fn body(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
-/// Walks matching chats while the global search field keeps keyboard focus.
-/// Enter leaves search and opens the reached chat ready for typing. A
+/// Walks matching chats, then the people the search lists, while the global
+/// search field keeps keyboard focus. Enter leaves search and opens the
+/// reached one ready for typing. A
 /// disabled list (beneath a narrow window's sliding chat) leaves the keys
 /// to the view coming in.
 fn search_keyboard(app: &mut App, ui: &egui::Ui) {
@@ -97,38 +100,54 @@ fn search_keyboard(app: &mut App, ui: &egui::Ui) {
     if !down && !up && !enter {
         return;
     }
-    let chats: Vec<_> = app
+    // Every result in the order drawn, the chats first.
+    let mut results: Vec<ChatId> = app
         .visible_chats()
         .into_iter()
         .map(|chat| chat.id.clone())
         .collect();
-    if chats.is_empty() {
+    let chats = results.len();
+    if offers_self_row(app, results.iter()) {
+        results.extend(app.me.clone());
+    }
+    let listed = app.matching_contacts();
+    let others = app.other_account_contacts(&listed);
+    results.extend(listed.iter().map(|contact| contact.id.clone()));
+    results.extend(others.into_iter().map(|contact| contact.id));
+    if results.is_empty() {
         app.search_selected = None;
         return;
     }
     let before = app.search_selected.clone();
     let mut index = before
         .as_ref()
-        .and_then(|selected| chats.iter().position(|chat| chat == selected));
+        .and_then(|selected| results.iter().position(|id| id == selected));
     if down {
-        index = Some(index.map_or(0, |index| (index + 1).min(chats.len() - 1)));
+        index = Some(index.map_or(0, |index| (index + 1).min(results.len() - 1)));
     }
     if up {
         index = index.map(|index| index.saturating_sub(1));
     }
-    app.search_selected = index.map(|index| chats[index].clone());
+    app.search_selected = index.map(|index| results[index].clone());
+    // A person's row scrolls itself into view; the chat list scrolls a chat.
     if app.search_selected != before {
-        let selected = app.search_selected.clone();
-        app.scroll_chat_into_view = selected;
+        app.scroll_chat_into_view = index
+            .filter(|index| *index < chats)
+            .map(|index| results[index].clone());
     }
     if enter {
-        let chat = app
-            .search_selected
-            .clone()
-            .unwrap_or_else(|| chats[0].clone());
+        let index = index.unwrap_or(0);
+        let id = results[index].clone();
         ui.memory_mut(|memory| memory.surrender_focus(field));
+        let open = if index < chats {
+            Action::OpenChat(id)
+        } else if app.me.as_ref() == Some(&id) {
+            Action::MessageYourself
+        } else {
+            start_chat(app, &id)
+        };
         app.actions.push(Action::Search(String::new()));
-        app.actions.push(Action::OpenChat(chat));
+        app.actions.push(open);
     }
 }
 
@@ -1530,14 +1549,16 @@ fn results(app: &mut App, ui: &mut egui::Ui) {
     let locale = app.locale;
     let chat_order = app.visible_chat_indices();
     let hits: Vec<Message> = app.search_hits.clone();
-    let contacts: Vec<Contact> = app.matching_contacts().into_iter().cloned().collect();
-    let needle = crate::util::search_key(app.search.trim());
-    let offer_self = !needle.is_empty()
-        && app.offers_self(&needle)
-        && !chat_order
-            .iter()
-            .any(|&index| app.me.as_deref() == Some(app.chats[index].id.as_str()));
-    if chat_order.is_empty() && hits.is_empty() && contacts.is_empty() && !offer_self {
+    let listed = app.matching_contacts();
+    let others = app.other_account_contacts(&listed);
+    let contacts: Vec<Contact> = listed.into_iter().cloned().collect();
+    let offer_self = offers_self_row(app, chat_order.iter().map(|&index| &app.chats[index].id));
+    if chat_order.is_empty()
+        && hits.is_empty()
+        && contacts.is_empty()
+        && others.is_empty()
+        && !offer_self
+    {
         widgets::empty_state(
             ui,
             &palette,
@@ -1612,11 +1633,25 @@ fn results(app: &mut App, ui: &mut egui::Ui) {
             if !contacts.is_empty() || offer_self {
                 section(ui, &palette, &crate::i18n::gettext(locale, "Contacts"));
                 if offer_self {
-                    ui.push_id("self", |ui| self_row(app, ui));
+                    let selected = app.search_selected == app.me;
+                    ui.push_id("self", |ui| self_row(app, ui, selected));
                 }
                 for contact in &contacts {
+                    let selected = app.search_selected.as_ref() == Some(&contact.id);
                     ui.push_id(("contact", &contact.id), |ui| {
-                        contact_row(app, ui, &contact.id, false)
+                        contact_row(app, ui, &contact.id, selected)
+                    });
+                }
+            }
+            if !others.is_empty() {
+                section(
+                    ui,
+                    &palette,
+                    &crate::i18n::gettext(locale, "Contacts from other accounts"),
+                );
+                for (index, other) in (0u32..).zip(&others) {
+                    ui.push_id(("other-contact", &other.id), |ui| {
+                        other_contact_row(app, ui, other, index)
                     });
                 }
             }
@@ -1749,14 +1784,85 @@ pub(super) fn contact_row(app: &mut App, ui: &mut egui::Ui, id: &str, selected: 
     }
 }
 
+/// Whether the search offers the chat with ourselves, which its chats, the
+/// ids of `chats`, do not already show.
+fn offers_self_row<'a>(app: &App, mut chats: impl Iterator<Item = &'a ChatId>) -> bool {
+    let needle = crate::util::search_key(app.search.trim());
+    !needle.is_empty() && app.offers_self(&needle) && !chats.any(|id| app.me.as_ref() == Some(id))
+}
+
+/// Room a row found in another account keeps at its end for its button.
+const SAVE_ROOM: f32 = 44.0;
+
+/// A contact saved in another account: its name over the number and that
+/// account. Clicking it messages the number from the account on screen; the
+/// button at its end fills the New contact dialog to save it here.
+fn other_contact_row(app: &mut App, ui: &mut egui::Ui, other: &OtherContact, index: u32) {
+    let palette = app.palette;
+    let phone = crate::model::phone_of(&other.id)
+        .map(crate::util::phone)
+        .unwrap_or_default();
+    let detail = format!("{phone} \u{b7} {}", other.account);
+    let selected = app.search_selected.as_ref() == Some(&other.id);
+    let row = drawn_person_row(
+        app,
+        ui,
+        &other.id,
+        &other.name,
+        Some(&detail),
+        selected,
+        true,
+    )
+    .tab_stop(Stop::OtherContact(index * 2));
+    let area = Rect::from_center_size(
+        pos2(
+            row.rect.right() - SAVE_ROOM / 2.0 - 6.0,
+            row.rect.center().y,
+        ),
+        Vec2::splat(32.0),
+    );
+    let mut corner = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(area)
+            .layout(Layout::centered_and_justified(egui::Direction::LeftToRight)),
+    );
+    let save = theme::icon_button(
+        &mut corner,
+        Icon::UserPlus,
+        18.0,
+        palette.secondary,
+        palette.text,
+        &crate::i18n::gettext(app.locale, "Save to this account"),
+    )
+    .tab_stop(Stop::OtherContact(index * 2 + 1));
+    if save.clicked() {
+        app.actions.push(Action::SaveToThisAccount {
+            id: other.id.clone(),
+            name: other.name.clone(),
+            first_name: other.first_name.clone(),
+        });
+    } else if row.clicked() {
+        app.actions.push(start_chat(app, &other.id));
+    }
+}
+
+/// Messages `id` from the account on screen, under the name it knows.
+fn start_chat(app: &App, id: &str) -> Action {
+    Action::StartChat {
+        id: id.to_owned(),
+        name: app.display_name(id),
+        dismiss_dialog: true,
+    }
+}
+
 /// Offers the chat with ourselves, as "Name (You)" over "Message yourself".
-pub(super) fn self_row(app: &mut App, ui: &mut egui::Ui) {
+pub(super) fn self_row(app: &mut App, ui: &mut egui::Ui, selected: bool) {
     let Some(me) = app.me.clone() else {
         return;
     };
     let name = app.self_title();
     let detail = crate::i18n::gettext(app.locale, "Message yourself");
-    if person_row(app, ui, &me, &name, Some(detail.as_ref()), false).clicked() {
+    if person_row(app, ui, &me, &name, Some(detail.as_ref()), selected).clicked() {
         app.actions.push(Action::MessageYourself);
     }
 }
@@ -1812,6 +1918,21 @@ pub(super) fn person_row(
     detail: Option<&str>,
     selected: bool,
 ) -> egui::Response {
+    drawn_person_row(app, ui, id, name, detail, selected, false)
+}
+
+/// [`person_row`], also for someone found `elsewhere`, in another account:
+/// room is kept for the row's button, and no picture is asked for, which
+/// would tell WhatsApp this account looked up a number only the other saved.
+fn drawn_person_row(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    id: &str,
+    name: &str,
+    detail: Option<&str>,
+    selected: bool,
+    elsewhere: bool,
+) -> egui::Response {
     let palette = app.palette;
     let (rect, response) = ui.allocate_exact_size(
         vec2(ui.available_width(), theme::ROW_HEIGHT),
@@ -1858,27 +1979,15 @@ pub(super) fn person_row(
         }
         let avatar_rect =
             Rect::from_center_size(pos2(rect.left() + 38.0, rect.center().y), Vec2::splat(48.0));
-        let picture = app.avatar(id);
+        let picture = if elsewhere { None } else { app.avatar(id) };
         widgets::paint_avatar(ui, &palette, avatar_rect, name, id, picture.as_deref());
         let left = rect.left() + 76.0;
-        let name_line = widgets::line(
-            ui,
-            name,
-            theme::medium(14.5),
-            palette.text,
-            rect.right() - 14.0 - left,
-            1,
-        );
+        let room = if elsewhere { SAVE_ROOM } else { 0.0 };
+        let width = rect.right() - 14.0 - room - left;
+        let name_line = widgets::line(ui, name, theme::medium(14.5), palette.text, width, 1);
         name_line.paint(ui, pos2(left, rect.top() + 14.0), palette.text);
         if let Some(detail) = detail {
-            let phone_line = widgets::line(
-                ui,
-                detail,
-                theme::regular(13.0),
-                palette.dim,
-                rect.right() - 14.0 - left,
-                1,
-            );
+            let phone_line = widgets::line(ui, detail, theme::regular(13.0), palette.dim, width, 1);
             phone_line.paint(ui, pos2(left, rect.top() + 38.0), palette.dim);
         }
     }
@@ -3032,6 +3141,133 @@ mod tests {
                 rect.width()
             );
         }
+    }
+
+    /// The search lists a contact of another account under its own section,
+    /// reached with the arrows like a chat and saved with its button.
+    #[test]
+    fn another_accounts_contact_is_listed_and_reached_by_keyboard() {
+        let cora = "15550000003@s.whatsapp.net";
+        let directory = tempfile::tempdir().unwrap();
+        let dirs = AppDirs::under(directory.path());
+        let (mut app, _events) = App::headless(dirs.clone(), Settings::default());
+        let mut work = crate::account::Account::detached(
+            &dirs,
+            crate::model::AccountId::parse("2").unwrap(),
+            crate::settings::AccountSettings::default(),
+        )
+        .unwrap()
+        .0;
+        work.link = crate::backend::LinkStatus::Connected;
+        work.me_name = Some("Work".into());
+        work.chats.push(Chat::new(
+            "15550000099@s.whatsapp.net".into(),
+            "Colleague".into(),
+        ));
+        work.contacts.insert(
+            cora.into(),
+            Contact {
+                id: cora.into(),
+                full_name: Some("Zed Cora".into()),
+                saved: true,
+                ..Default::default()
+            },
+        );
+        app.accounts.push(work);
+        app.active = 0;
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        app.search = "zed".into();
+
+        let frame = |app: &mut App, events: Vec<egui::Event>| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(900.0, 700.0))),
+                    events,
+                    ..Default::default()
+                },
+                |ui| full_show(app, ui),
+            );
+            output.textures_delta.clear();
+            output
+                .shapes
+                .iter()
+                .filter_map(|clipped| match &clipped.shape {
+                    egui::Shape::Text(text) => Some(text.galley.text().to_owned()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        frame(&mut app, vec![]);
+        let shown = frame(&mut app, vec![]);
+        for part in ["Contacts from other accounts", "Zed Cora", "Work"] {
+            assert!(
+                shown.iter().any(|text| text.contains(part)),
+                "{part}: {shown:?}"
+            );
+        }
+        let stops: Vec<Stop> = crate::ui::focus::stops(&ctx)
+            .into_iter()
+            .map(|(stop, _)| stop)
+            .collect();
+        assert!(stops.contains(&Stop::OtherContact(0)), "{stops:?}");
+        assert!(stops.contains(&Stop::OtherContact(1)), "{stops:?}");
+
+        // The button asks to save here, and opens nothing.
+        let button =
+            crate::ui::focus::named_button(&ctx, "Save to this account").expect("the save button");
+        let at = ctx.read_response(button).expect("drawn").rect.center();
+        app.actions.clear();
+        for pressed in [true, false] {
+            frame(
+                &mut app,
+                vec![
+                    egui::Event::PointerMoved(at),
+                    egui::Event::PointerButton {
+                        pos: at,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+            );
+        }
+        assert_eq!(
+            app.actions,
+            [Action::SaveToThisAccount {
+                id: cora.into(),
+                name: "Zed Cora".into(),
+                first_name: None,
+            }]
+        );
+
+        // Arrow down then Enter, from the search field.
+        app.actions.clear();
+        ctx.memory_mut(|memory| memory.request_focus(egui::Id::unique("chat-search")));
+        let key = |key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(&mut app, vec![]);
+        frame(&mut app, vec![key(egui::Key::ArrowDown)]);
+        assert_eq!(app.search_selected.as_deref(), Some(cora));
+        assert_eq!(app.scroll_chat_into_view, None);
+        frame(&mut app, vec![key(egui::Key::Enter)]);
+        let name = app.display_name(cora);
+        assert_eq!(
+            app.actions,
+            [
+                Action::Search(String::new()),
+                Action::StartChat {
+                    id: cora.into(),
+                    name,
+                    dismiss_dialog: true,
+                },
+            ]
+        );
     }
 
     fn click_clear_chat_in_the_list_menu(app: &mut App, chat: &Chat) {

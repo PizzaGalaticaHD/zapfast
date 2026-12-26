@@ -5555,6 +5555,14 @@ msgid_plural "{count} groups linked to the community."
 msgstr[0] "{count} grupo vinculado à comunidade."
 msgstr[1] "{count} grupos vinculados à comunidade."
 
+#: src/ui/chats.rs
+msgid "Contacts from other accounts"
+msgstr "Contatos de outras contas"
+
+#: src/ui/chats.rs
+msgid "Save to this account"
+msgstr "Salvar nesta conta"
+
 #~ msgid "Back to the chats"
 #~ msgstr "Voltar para as conversas"
 
