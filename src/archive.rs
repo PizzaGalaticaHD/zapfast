@@ -306,7 +306,7 @@ const UNREAD_NEWER_THAN: &str = "SELECT COUNT(*) FROM messages INDEXED BY messag
 /// A chat's incoming messages from second `?2` on that mention someone,
 /// oldest first.
 const UNREAD_MENTIONING: &str = "SELECT id, mentions, timestamp,
-            COALESCE(history_order, 9223372036854775807), rowid
+            COALESCE(history_order, 9223372036854775807), rowid, sender
      FROM messages INDEXED BY messages_mentioning
      WHERE chat = ?1 AND from_me = 0 AND mentions <> '[]'
        AND id NOT LIKE 'zapfast-timer-%' AND timestamp >= ?2
@@ -3117,8 +3117,22 @@ impl Archive {
     /// the index alone, and only the messages that mention someone are read,
     /// through `messages_mentioning`.
     pub fn unread_mention(&self, chat: &str, unread: u32, ours: &[&str]) -> Result<Option<String>> {
+        let found = self.unread_mentions(chat, unread, ours, 1)?;
+        Ok(found.into_iter().next().map(|(id, _)| id))
+    }
+
+    /// Up to `limit` of the messages [`Self::unread_mention`] looks for,
+    /// oldest first, each with its sender.
+    pub fn unread_mentions(
+        &self,
+        chat: &str,
+        unread: u32,
+        ours: &[&str],
+        limit: usize,
+    ) -> Result<Vec<(String, String)>> {
+        let mut found = Vec::new();
         if unread == 0 {
-            return Ok(None);
+            return Ok(found);
         }
         let oldest_second: Option<i64> = self
             .connection
@@ -3155,10 +3169,11 @@ impl Archive {
                 row.get::<_, String>(1)?,
                 row.get::<_, i64>(2)?,
                 (row.get::<_, i64>(3)?, row.get::<_, i64>(4)?),
+                row.get::<_, String>(5)?,
             ))
         })?;
         for row in rows {
-            let (id, mentions, timestamp, position) = row?;
+            let (id, mentions, timestamp, position, sender) = row?;
             if Some(timestamp) == oldest_second
                 && !room_at_start
                     .as_ref()
@@ -3172,10 +3187,13 @@ impl Archive {
                 .iter()
                 .any(|mention| crate::mentions::names_us(mention, ours))
             {
-                return Ok(Some(id));
+                found.push((id, sender));
+                if found.len() >= limit {
+                    break;
+                }
             }
         }
-        Ok(None)
+        Ok(found)
     }
 
     pub fn message(&self, chat: &str, id: &str) -> Result<Option<Message>> {
@@ -7486,6 +7504,13 @@ pub(crate) mod tests {
             "the oldest unread one, not one already read"
         );
         assert_eq!(archive.unread_mention(chat, 4, &[]).unwrap(), None);
+        let found = archive.unread_mentions(chat, 4, &ours, 10).unwrap();
+        assert_eq!(
+            found.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(),
+            ["first", "lid"]
+        );
+        assert!(found.iter().all(|(_, sender)| !sender.is_empty()));
+        assert_eq!(archive.unread_mentions(chat, 4, &ours, 1).unwrap().len(), 1);
     }
 
     #[test]

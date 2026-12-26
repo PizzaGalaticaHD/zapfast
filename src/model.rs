@@ -412,6 +412,9 @@ pub struct Chat {
     /// The oldest unread message that mentions us (or everyone), which the
     /// chat list marks with "@" and opening the chat shows.
     pub unread_mention: Option<String>,
+    /// Who mentions us in the unread messages, for a group someone marked as
+    /// a priority called us in.
+    pub unread_mentioners: Vec<String>,
     /// This chat's own voice message speed; `None` follows Settings.
     pub voice_speed: Option<f32>,
     /// Parent WhatsApp Community JID when this group belongs to a community.
@@ -560,6 +563,7 @@ impl Chat {
             labels: Vec::new(),
             notification_sound: None,
             unread_mention: None,
+            unread_mentioners: Vec::new(),
             voice_speed: None,
             parent_group_jid: None,
             is_parent_group: false,
@@ -3981,6 +3985,8 @@ pub enum Action {
     },
     /// Marks a chat as a favorite, or removes the mark, here and on the phone.
     SetFavorite(ChatId, bool),
+    /// Marks or unmarks a person as a priority on this computer.
+    SetPriority(ChatId, bool),
     ShowDialog(Dialog),
     CloseDialog,
     ToggleSidebar,

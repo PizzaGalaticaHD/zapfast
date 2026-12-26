@@ -277,6 +277,8 @@ fn header(app: &mut App, ui: &mut egui::Ui) {
         });
 }
 
+/// How many Priority rows show before the section scrolls.
+const PRIORITY_ROWS: f32 = 3.5;
 /// The header's margin under its row, as the conversation header's.
 const HEADER_BOTTOM: f32 = 8.0;
 
@@ -1297,6 +1299,11 @@ fn list(app: &mut App, ui: &mut egui::Ui) {
     // Rows touch: one clickable surface from top to bottom, no gaps or rules.
     ui.spacing_mut().item_spacing.y = 0.0;
     let row_height = theme::ROW_HEIGHT;
+    let waiting = app.priority_rows(&order);
+    if waiting > 0 {
+        priority_section(app, ui, &order[..waiting]);
+    }
+    let order = &order[waiting..];
     let total = order.len();
     let mut scroll_area = egui::ScrollArea::vertical()
         .id_salt("chat-list")
@@ -1385,6 +1392,52 @@ fn list(app: &mut App, ui: &mut egui::Ui) {
         data.insert_temp(list_offset_id(), output.state.clamped_offset().y);
         data.insert_temp(list_offset_id().with("id"), output.id);
     });
+}
+
+/// The chats waiting for us from people marked as a priority. They stay above
+/// the list however far it scrolls, and scroll among themselves past
+/// [`PRIORITY_ROWS`], which leaves room for the other chats.
+fn priority_section(app: &mut App, ui: &mut egui::Ui, order: &[usize]) {
+    let palette = app.palette;
+    section(
+        ui,
+        &palette,
+        &crate::i18n::pgettext(app.locale, "chat list section", "Priority"),
+    );
+    let reveal = app
+        .scroll_chat_into_view
+        .clone()
+        .filter(|target| order.iter().any(|&at| app.chats[at].id == *target))
+        .filter(|_| ui.is_enabled());
+    egui::ScrollArea::vertical()
+        .id_salt("priority-chats")
+        .max_height(theme::ROW_HEIGHT * PRIORITY_ROWS)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            for &index in order {
+                let chat = &app.chats[index].clone();
+                let response = ui
+                    .push_id(("chat", &chat.id), |ui| row(app, ui, chat))
+                    .inner;
+                ui.ctx()
+                    .data_mut(|data| data.insert_temp(chat_row_id(&chat.id), response.rect));
+                if reveal.as_deref() == Some(chat.id.as_str()) {
+                    response.scroll_to_me(None);
+                    app.scroll_chat_into_view = None;
+                }
+                if response.clicked() {
+                    app.actions.push(Action::KeepUnread(chat.id.clone()));
+                }
+            }
+        });
+    ui.add_space(4.0);
+    let rule = ui.available_rect_before_wrap();
+    ui.painter().hline(
+        rule.x_range(),
+        rule.top(),
+        egui::Stroke::new(1.0, palette.outline),
+    );
+    ui.add_space(5.0);
 }
 
 /// Whether the list scrolled by `salt` is near enough its top to follow a sent
@@ -2647,6 +2700,21 @@ fn context_menu(app: &mut App, ui: &mut fastframe_ui::MenuUi<'_>, chat: &Chat) {
         if super::menu::item(ui, Some(Icon::Heart), favorite_label.as_ref()) {
             app.actions
                 .push(Action::SetFavorite(chat.id.clone(), !chat.favorite));
+        }
+    }
+    // A person, not a group or a channel: a group waits in the section when
+    // someone marked here mentions us in it.
+    if chat.phone().is_some() && !app.our_ids().contains(&chat.id.as_str()) {
+        let marked = app.is_priority(&chat.id);
+        let label = if marked {
+            crate::i18n::gettext(locale, "Remove from priority")
+        } else {
+            crate::i18n::gettext(locale, "Mark as priority")
+        };
+        let icon = if marked { Icon::StarOff } else { Icon::Star };
+        if super::menu::item(ui, Some(icon), label.as_ref()) {
+            app.actions
+                .push(Action::SetPriority(chat.id.clone(), !marked));
         }
     }
     let archive_label = if chat.archived {

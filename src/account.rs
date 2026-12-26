@@ -54,6 +54,9 @@ pub struct Account {
     /// Whether the open chat had a draft when opened. Keep its list priority
     /// stable while the reader types, clears, or sends that draft.
     pub(crate) open_draft_priority: bool,
+    /// Whether the open chat was waiting in the Priority section when opened.
+    /// Reading it must not pull its row out from under the pointer.
+    pub(crate) open_waited: bool,
     /// This account's media cache as last measured, for Settings. `None`
     /// until a measurement succeeds, so a failed one shows no numbers
     /// rather than zeroes.
@@ -303,6 +306,7 @@ impl Account {
             scroll_chat_into_view: None,
             drafts: HashMap::new(),
             open_draft_priority: false,
+            open_waited: false,
             storage_stats: None,
             storage_token: 0,
             storage_clearing: false,

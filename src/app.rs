@@ -3007,12 +3007,16 @@ impl App {
 
     /// Sends a desktop notification for an unseen incoming message.
     fn maybe_notify(&mut self, chat_id: &str, message: &Message) {
-        if !self.account().settings.notifications || self.power.conditions().display_off {
+        if self.power.conditions().display_off {
             return;
         }
         let Some(chat) = self.chat(chat_id) else {
             return;
         };
+        // Someone marked as a priority is heard with the account's bell off.
+        if !self.account().settings.notifications && !self.from_priority(chat, message) {
+            return;
+        }
         let now = crate::util::now();
         if !notification_eligible(chat, now, message.timestamp) {
             return;
@@ -3131,6 +3135,77 @@ impl App {
             .into_iter()
             .flatten()
             .collect()
+    }
+
+    /// Whether a person is marked as a priority in the account on screen.
+    pub fn is_priority(&self, id: &str) -> bool {
+        self.account()
+            .settings
+            .priority_contacts
+            .iter()
+            .any(|contact| contact == id)
+    }
+
+    /// Whether a message is a priority person's to us: written in their own
+    /// chat, or mentioning us (or everyone) in a group.
+    fn from_priority(&self, chat: &Chat, message: &Message) -> bool {
+        if !chat.is_group() {
+            return self.is_priority(&chat.id);
+        }
+        let ours = self.our_ids();
+        self.is_priority(&message.sender)
+            && message
+                .mentions
+                .iter()
+                .any(|mention| crate::mentions::names_us(mention, &ours))
+    }
+
+    /// Whether a chat belongs in the Priority section: a priority person's
+    /// unread chat, or a group where one mentions us in an unread message.
+    fn priority_waits(&self, chat: &Chat) -> bool {
+        if chat.locked || chat.archived {
+            return false;
+        }
+        if chat.is_group() {
+            chat.unread > 0
+                && chat
+                    .unread_mentioners
+                    .iter()
+                    .any(|sender| self.is_priority(sender))
+        } else {
+            chat.looks_unread() && self.is_priority(&chat.id)
+        }
+    }
+
+    /// Whether the chat list shows a chat in its Priority section, which one
+    /// being read leaves only with the reader.
+    fn in_priority_section(&self, chat: &Chat) -> bool {
+        self.priority_waits(chat)
+            || (self.open_waited
+                && self.open_chat.as_deref() == Some(chat.id.as_str())
+                && !chat.locked
+                && !chat.archived)
+    }
+
+    /// How many of the first [`Self::visible_chat_indices`] make up the
+    /// Priority section.
+    pub fn priority_rows(&self, order: &[usize]) -> usize {
+        if !self.sections_priority() {
+            return 0;
+        }
+        order
+            .iter()
+            .take_while(|&&index| self.in_priority_section(&self.chats[index]))
+            .count()
+    }
+
+    /// Whether the list on screen has a Priority section: not a search, the
+    /// archive or the locked folder.
+    fn sections_priority(&self) -> bool {
+        !self.account().settings.priority_contacts.is_empty()
+            && !self.show_archived
+            && !self.locked_folder_open()
+            && crate::util::search_key(self.search.trim()).is_empty()
     }
 
     /// Whether a message mentions us or replies to one of our messages. A
@@ -4200,7 +4275,25 @@ impl App {
             .collect();
         // The Favorites chip keeps the phone's order below the pinned chats.
         let favorites_order = self.favorites_order();
-        chats.sort_by(|(_, a), (_, b)| {
+        let first: HashSet<usize> = if self.sections_priority() {
+            chats
+                .iter()
+                .filter(|(_, chat)| self.in_priority_section(chat))
+                .map(|(index, _)| *index)
+                .collect()
+        } else {
+            HashSet::new()
+        };
+        chats.sort_by(|(at, a), (bt, b)| {
+            match (first.contains(at), first.contains(bt)) {
+                // The section is by time alone: pins and drafts order the rest.
+                (true, true) => {
+                    return b.last_activity.cmp(&a.last_activity).then(a.id.cmp(&b.id));
+                }
+                (true, false) => return std::cmp::Ordering::Less,
+                (false, true) => return std::cmp::Ordering::Greater,
+                (false, false) => {}
+            }
             b.pinned.cmp(&a.pinned).then_with(|| {
                 if a.pinned && b.pinned {
                     b.pinned_at.cmp(&a.pinned_at).then(a.id.cmp(&b.id))
@@ -6443,6 +6536,7 @@ impl App {
         {
             chat.unread = 0;
             chat.unread_mention = None;
+            chat.unread_mentioners.clear();
             self.mark_read(&chat.id);
         }
         // Inside the authenticated folder the chat stays open; otherwise a
@@ -7480,10 +7574,18 @@ impl App {
         self.all_unread_stale = true;
         self.clear_chat_notifications(chat);
         self.reset_notification_throttle(chat);
+        if self.open_chat.as_deref() == Some(chat)
+            && self
+                .chat(chat)
+                .is_some_and(|known| self.priority_waits(known))
+        {
+            self.open_waited = true;
+        }
         if let Some(known) = self.chat_mut(chat) {
             known.unread = 0;
             known.marked_unread = false;
             known.unread_mention = None;
+            known.unread_mentioners.clear();
         }
         // Clear local unread state regardless of receipt settings.
         self.backend.send(Command::MarkRead {
@@ -7656,6 +7758,7 @@ impl App {
                         placed: false,
                     });
             self.open_draft_priority = self.parked_draft(&id);
+            self.open_waited = self.chat(&id).is_some_and(|chat| self.priority_waits(chat));
             self.composer = self.drafts.remove(&id).unwrap_or_default();
             self.prefilled = None;
             self.composer_mentions = self.draft_mentions.remove(&id).unwrap_or_default();
@@ -11078,6 +11181,19 @@ impl App {
                     known.favorite_position = u32::MAX;
                 }
                 self.backend.send(Command::SetFavorite(chat, favorite));
+            }
+            Action::SetPriority(contact, priority) => {
+                let account = self.account_mut();
+                account
+                    .settings
+                    .priority_contacts
+                    .retain(|id| *id != contact);
+                if priority {
+                    account.settings.priority_contacts.push(contact);
+                } else if account.open_chat.as_deref() == Some(contact.as_str()) {
+                    account.open_waited = false;
+                }
+                account.mark_settings_dirty();
             }
             Action::ShowDialog(dialog) => {
                 self.cancel_contact_dialog_request();
@@ -29672,6 +29788,99 @@ mod tests {
 
     /// A new draft moves only on leaving; reopening and clearing a saved
     /// draft cannot move its row while the reader is composing.
+    /// A priority person's unread chat, and a group where one mentions us,
+    /// come before pinned chats until the reader leaves them.
+    #[test]
+    fn priority_chats_wait_above_pins_until_read_and_left() {
+        const ANA: &str = "15550002222@s.whatsapp.net";
+        const BOB: &str = "15550003333@s.whatsapp.net";
+        const CLUB: &str = "1-2@g.us";
+        let ctx = egui::Context::default();
+        let mut app = app();
+        let mut pinned = Chat::new(BOB.into(), "Bob".into());
+        pinned.pinned = true;
+        pinned.last_activity = 90;
+        pinned.unread = 1;
+        let mut ana = Chat::new(ANA.into(), "Ana".into());
+        ana.last_activity = 20;
+        let mut club = Chat::new(CLUB.into(), "Club".into());
+        club.last_activity = 30;
+        app.chats = vec![pinned, ana, club];
+        let listed = |app: &App| -> (Vec<String>, usize) {
+            let order = app.visible_chat_indices();
+            let ids = order.iter().map(|&at| app.chats[at].id.clone()).collect();
+            (ids, app.priority_rows(&order))
+        };
+        app.apply(Action::SetPriority(ANA.into(), true), &ctx);
+        app.apply(Action::SetPriority(ANA.into(), true), &ctx);
+        assert_eq!(app.account().settings.priority_contacts, [ANA]);
+        assert_eq!(listed(&app).1, 0, "nothing unread, no section");
+
+        app.chats[1].unread = 1;
+        app.chats[2].unread = 3;
+        assert_eq!(listed(&app), (vec![ANA.into(), BOB.into(), CLUB.into()], 1));
+        app.chats[2].unread_mentioners = vec![BOB.into()];
+        assert_eq!(listed(&app).1, 1, "someone else's mention does not count");
+        app.chats[2].unread_mentioners.push(ANA.into());
+        assert_eq!(listed(&app), (vec![CLUB.into(), ANA.into(), BOB.into()], 2));
+
+        // The archive, a lock and a search have no section.
+        app.chats[1].locked = true;
+        assert_eq!(listed(&app).1, 1);
+        app.chats[1].locked = false;
+        app.search = "a".into();
+        assert_eq!(listed(&app).1, 0);
+        app.search.clear();
+
+        app.open_chat(ANA.into());
+        app.mark_read(ANA);
+        assert_eq!(listed(&app).1, 2, "being read, the row stays put");
+        app.open_chat(BOB.into());
+        assert_eq!(listed(&app), (vec![CLUB.into(), BOB.into(), ANA.into()], 1));
+        app.apply(Action::SetPriority(ANA.into(), false), &ctx);
+        assert_eq!(listed(&app).1, 0);
+    }
+
+    /// With the account's bell off, only a priority person notifies: in their
+    /// chat, or mentioning us in a group. A muted chat stays silent.
+    #[test]
+    fn a_priority_person_notifies_with_the_bell_off() {
+        const ANA: &str = "15550002222@s.whatsapp.net";
+        const CLUB: &str = "1-2@g.us";
+        let mut app = app();
+        app.me = Some("15550001111@s.whatsapp.net".into());
+        let mut ana = Chat::new(ANA.into(), "Ana".into());
+        ana.unread = 1;
+        let mut club = Chat::new(CLUB.into(), "Club".into());
+        club.unread = 1;
+        app.chats = vec![ana, club];
+        app.account_mut().settings.notifications = false;
+        let now = crate::util::now();
+        let mut direct = message(ANA, "d", now);
+        direct.sender = ANA.into();
+        let mut group = message(CLUB, "g", now);
+        group.sender = ANA.into();
+
+        app.maybe_notify(ANA, &direct);
+        assert!(app.notifications.shown.is_empty());
+        app.account_mut().settings.priority_contacts = vec![ANA.into()];
+        app.maybe_notify(ANA, &direct);
+        assert_eq!(app.notifications.shown.len(), 1);
+
+        app.maybe_notify(CLUB, &group);
+        assert_eq!(app.notifications.shown.len(), 1, "no mention of us");
+        group.mentions = vec![crate::model::MentionRef {
+            user: "15550001111".into(),
+            id: "15550001111@s.whatsapp.net".into(),
+        }];
+        app.maybe_notify(CLUB, &group);
+        assert_eq!(app.notifications.shown.len(), 2);
+
+        app.chats[0].muted_until = Some(0);
+        app.maybe_notify(ANA, &direct);
+        assert_eq!(app.notifications.shown.len(), 2, "a muted chat stays quiet");
+    }
+
     #[test]
     fn draft_priority_changes_on_leaving_instead_of_typing_or_opening() {
         let mut app = app();
