@@ -1464,9 +1464,11 @@ label. The phone has fewer colours, so it shows the closest one. Open **Labels**
 and choose **Manage labels…** to make one, with a name and one of the offered
 colours. You can make up to twenty here.
 
-A chat can wear several labels at once. The **Labels** submenu of a chat's
-right-click menu lists them, with a checkmark beside the ones the chat wears;
-click one to add or remove it. Deleting a label takes it off every chat and
+A chat can wear several labels at once. **Add label**, at the top of an open
+chat, lists them with their colours and a box to tick; the list stays open
+while you tick, and the button then shows the labels the chat wears. In a
+narrow window it is an icon, or part of the **More** menu. The **Labels**
+submenu of a chat's right-click menu has the same list. Deleting a label takes it off every chat and
 nothing else; the chats keep their messages.
 
 Once a label exists, a row of label chips appears under the other chips, one

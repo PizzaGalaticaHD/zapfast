@@ -494,7 +494,39 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
                 } else {
                     (buttons, call_buttons)
                 };
-                let right_controls = controls_width(buttons, palette.vibrant()) + extra;
+                // The labels take what room is left: their text, their icon,
+                // or a row in More.
+                let label_gap = if palette.vibrant() { BUTTON_GAP } else { 8.0 };
+                let label_width =
+                    super::labels::header_button_width(app, ui, chat) + 2.0 * label_gap;
+                let label_button = if folded {
+                    super::labels::HeaderButton::Menu
+                } else if header_fits(
+                    ui.available_width(),
+                    buttons,
+                    extra + label_width,
+                    palette.vibrant(),
+                ) {
+                    super::labels::HeaderButton::Full
+                } else if header_fits(
+                    ui.available_width(),
+                    buttons + 1.0,
+                    extra,
+                    palette.vibrant(),
+                ) {
+                    super::labels::HeaderButton::Icon
+                } else {
+                    super::labels::HeaderButton::Menu
+                };
+                let right_controls = match label_button {
+                    super::labels::HeaderButton::Full => {
+                        controls_width(buttons, palette.vibrant()) + label_width
+                    }
+                    super::labels::HeaderButton::Icon => {
+                        controls_width(buttons + 1.0, palette.vibrant())
+                    }
+                    super::labels::HeaderButton::Menu => controls_width(buttons, palette.vibrant()),
+                } + extra;
                 // On a vibrant window the name and the buttons sit on glass
                 // pills, drawn beneath them once they are measured.
                 let name_pill = ui.painter().add(egui::Shape::Noop);
@@ -699,6 +731,7 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
                     }
                     fastframe_ui::Menu::new()
                         .id(more.id.with("popup"))
+                        .checks_on_right()
                         .show(&more, |ui| {
                             if folded {
                                 if super::menu::item(ui, Some(Icon::Search), search_label.as_ref())
@@ -768,6 +801,9 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
                                     chat: chat.id.clone(),
                                     include_media: false,
                                 }));
+                            }
+                            if label_button == super::labels::HeaderButton::Menu {
+                                super::labels::chat_menu(app, ui, chat);
                             }
                             super::blocking::menu(app, ui, &chat.id);
                             // Clearing reaches the phone, so it waits for a
@@ -930,6 +966,32 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
                                     super::communities::switcher_popup(app, ui, comm, &chat.id);
                                 });
                         }
+                    }
+                    match label_button {
+                        super::labels::HeaderButton::Full => {
+                            ui.add_space(label_gap);
+                            super::labels::header_button(app, ui, chat);
+                            ui.add_space(label_gap);
+                        }
+                        super::labels::HeaderButton::Icon => {
+                            if palette.vibrant() {
+                                ui.add_space(BUTTON_GAP);
+                            }
+                            let glass = ui.painter().add(egui::Shape::Noop);
+                            let button = theme::icon_button(
+                                ui,
+                                Icon::Tag,
+                                18.0,
+                                palette.secondary,
+                                palette.text,
+                                &crate::i18n::gettext(app.locale, "Labels"),
+                            );
+                            if palette.vibrant() {
+                                ui.painter().set(glass, glass_button(&palette, button.rect));
+                            }
+                            super::labels::picker(app, &button, chat);
+                        }
+                        super::labels::HeaderButton::Menu => {}
                     }
                     // A narrow window shows the list or the chat, not both;
                     // this is the way back to the list.

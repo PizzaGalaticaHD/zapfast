@@ -8021,3 +8021,13 @@ msgstr "Textos que você escolhe digitando / no campo de mensagem."
 #: src/app.rs
 msgid "Another quick reply uses this shortcut."
 msgstr "Outra resposta rápida já usa este atalho."
+
+#: src/ui/labels.rs
+msgid "Add label"
+msgstr "Adicionar etiqueta"
+
+#: src/ui/labels.rs
+msgid "{} label"
+msgid_plural "{} labels"
+msgstr[0] "{} etiqueta"
+msgstr[1] "{} etiquetas"

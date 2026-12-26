@@ -161,35 +161,291 @@ fn label_chips(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
     }
 }
 
+/// Every label: its id, name and colour, and whether the chat wears it.
+fn worn_labels(app: &App, chat: &Chat) -> Vec<(String, String, Color32, bool)> {
+    app.labels
+        .iter()
+        .map(|label| {
+            (
+                label.id.clone(),
+                label.name.clone(),
+                color_of(&app.palette, &label.color_hex),
+                app.chat_wears(chat, &label.id),
+            )
+        })
+        .collect()
+}
+
+/// Takes a label off the chat that wears it, or puts it on.
+fn toggle(app: &mut App, chat: &Chat, label: String, worn: bool) {
+    let mut labels = chat.labels.clone();
+    if worn {
+        labels.retain(|known| known != &label);
+    } else {
+        labels.push(label);
+    }
+    app.actions.push(Action::SetChatLabels {
+        chat: chat.id.clone(),
+        labels,
+    });
+}
+
+/// How the chat header offers the labels, by the room it has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HeaderButton {
+    /// Its icon and what it says.
+    Full,
+    /// Its icon alone.
+    Icon,
+    /// In the header's More menu.
+    Menu,
+}
+
+const BUTTON_HEIGHT: f32 = 32.0;
+/// The longest text the header's button shows.
+const BUTTON_TEXT: f32 = 150.0;
+const PICKER_WIDTH: f32 = 230.0;
+const PICKER_ROW: f32 = 36.0;
+/// Where the picker's rows start their text.
+const PICKER_TEXT: f32 = 34.0;
+
+/// Stable id of the header's label picker.
+pub fn picker_id() -> egui::Id {
+    egui::Id::unique("chat-label-picker")
+}
+
+/// Stable id of a picker row's rect, used by interaction tests.
+#[cfg(test)]
+fn picker_row_id(name: &str) -> egui::Id {
+    egui::Id::unique(("chat-label-picker-row", name))
+}
+
+/// What the header's button says: the label the chat wears, how many when
+/// there are several, or that one can be added.
+fn header_text(app: &App, chat: &Chat) -> String {
+    let worn: Vec<&Label> = app
+        .labels
+        .iter()
+        .filter(|label| app.chat_wears(chat, &label.id))
+        .collect();
+    match worn.as_slice() {
+        [] => gettext(app.locale, "Add label").into_owned(),
+        [label] => label.name.clone(),
+        several => ngettext(app.locale, "{} label", "{} labels", several.len() as u32)
+            .replace("{}", &several.len().to_string()),
+    }
+}
+
+/// The colours of the labels a chat wears, for the header's button.
+fn header_colors(app: &App, chat: &Chat) -> Vec<Color32> {
+    worn_labels(app, chat)
+        .into_iter()
+        .filter(|(.., worn)| *worn)
+        .map(|(_, _, color, _)| color)
+        .take(3)
+        .collect()
+}
+
+/// How wide the header's button is with its text.
+pub fn header_button_width(app: &App, ui: &egui::Ui, chat: &Chat) -> f32 {
+    let text = ui
+        .painter()
+        .layout_no_wrap(
+            header_text(app, chat),
+            theme::medium(13.0),
+            Color32::PLACEHOLDER,
+        )
+        .size()
+        .x
+        .min(BUTTON_TEXT);
+    let leading = match header_colors(app, chat).len() {
+        0 => 15.0,
+        dots => 9.0 + 6.0 * (dots as f32 - 1.0),
+    };
+    12.0 + leading + 8.0 + text + 6.0 + 14.0 + 10.0
+}
+
+/// The chat header's button for the chat's labels: it opens the picker.
+pub fn header_button(app: &mut App, ui: &mut egui::Ui, chat: &Chat) {
+    let palette = app.palette;
+    let text = header_text(app, chat);
+    let colors = header_colors(app, chat);
+    let width = header_button_width(app, ui, chat);
+    let (rect, button) = ui.allocate_exact_size(vec2(width, BUTTON_HEIGHT), Sense::click());
+    let open = egui::Popup::is_id_open(ui.ctx(), picker_id());
+    let radius = BUTTON_HEIGHT / 2.0;
+    let fill = if open || button.hovered() {
+        palette.surface_hover
+    } else if palette.vibrant() {
+        palette.vibrant_pill(palette.chat)
+    } else {
+        Color32::TRANSPARENT
+    };
+    ui.painter().rect(
+        rect,
+        radius,
+        fill,
+        Stroke::new(1.0, palette.dim.gamma_multiply(0.6)),
+        egui::StrokeKind::Inside,
+    );
+    let mut x = rect.left() + 12.0;
+    if colors.is_empty() {
+        let icon = Rect::from_center_size(pos2(x + 7.5, rect.center().y), vec2(15.0, 15.0));
+        theme::paint_icon(ui, Icon::Tag, icon, 15.0, palette.text);
+        x += 15.0;
+    } else {
+        for (index, color) in colors.iter().enumerate() {
+            let center = pos2(x + 4.5 + 6.0 * index as f32, rect.center().y);
+            ui.painter().circle_filled(center, 4.5, *color);
+        }
+        x += 9.0 + 6.0 * (colors.len() as f32 - 1.0);
+    }
+    x += 8.0;
+    let line = widgets::line(
+        ui,
+        &text,
+        theme::medium(13.0),
+        palette.text,
+        (rect.right() - 30.0 - x).max(0.0) + 0.5,
+        1,
+    );
+    line.paint(
+        ui,
+        pos2(x, rect.center().y - line.size().y / 2.0),
+        palette.text,
+    );
+    let chevron =
+        Rect::from_center_size(pos2(rect.right() - 17.0, rect.center().y), vec2(14.0, 14.0));
+    theme::paint_icon(ui, Icon::ChevronDown, chevron, 14.0, palette.secondary);
+    button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, text.as_str()));
+    theme::reveal_focus(&button);
+    theme::focus_outline(ui, button.id, rect, radius);
+    let button = button.on_hover_cursor(egui::CursorIcon::PointingHand);
+    picker(app, &button, chat);
+}
+
+/// Every label with its colour and a box, ticked while the chat wears it,
+/// under `button`. It stays open while labels are ticked.
+pub fn picker(app: &mut App, button: &egui::Response, chat: &Chat) {
+    let palette = app.palette;
+    let locale = app.locale;
+    egui::Popup::menu(button)
+        .id(picker_id())
+        .width(PICKER_WIDTH)
+        .frame(widgets::menu_frame(&palette))
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let labels = worn_labels(app, chat);
+            if !labels.is_empty() {
+                egui::ScrollArea::vertical()
+                    .id_salt("chat-label-picker")
+                    .max_height(PICKER_ROW * 8.5)
+                    .show(ui, |ui| {
+                        for (id, name, color, worn) in labels {
+                            if picker_label(ui, &palette, &name, color, worn) {
+                                toggle(app, chat, id, worn);
+                            }
+                        }
+                    });
+                widgets::menu_separator(ui, &palette);
+            }
+            let new = picker_action(ui, &palette, Icon::Plus, &gettext(locale, "New label"));
+            let manage = picker_action(ui, &palette, Icon::Tag, &gettext(locale, "Manage labels"));
+            if new || manage {
+                app.actions.push(Action::ShowDialog(Dialog::Labels));
+                if new {
+                    ui.memory_mut(|memory| memory.request_focus(name_field_id()));
+                }
+                ui.close();
+            }
+        });
+}
+
+/// One label of the picker; whether it was clicked.
+fn picker_label(
+    ui: &mut egui::Ui,
+    palette: &Palette,
+    name: &str,
+    color: Color32,
+    worn: bool,
+) -> bool {
+    let (rect, response) = picker_row(ui, palette, name);
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), worn, name)
+    });
+    ui.painter()
+        .circle_filled(pos2(rect.left() + 16.0, rect.center().y), 5.0, color);
+    let mark = Rect::from_center_size(pos2(rect.right() - 18.0, rect.center().y), vec2(16.0, 16.0));
+    if worn {
+        ui.painter().rect_filled(mark, 4.0, palette.accent);
+        theme::paint_icon(ui, Icon::Check, mark, 12.0, palette.on_accent);
+    } else {
+        ui.painter().rect_stroke(
+            mark,
+            4.0,
+            Stroke::new(1.5, palette.dim),
+            egui::StrokeKind::Inside,
+        );
+    }
+    response.clicked()
+}
+
+/// A row under the picker's labels; whether it was clicked.
+fn picker_action(ui: &mut egui::Ui, palette: &Palette, icon: Icon, name: &str) -> bool {
+    let (rect, response) = picker_row(ui, palette, name);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), name));
+    let at = Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), vec2(16.0, 16.0));
+    theme::paint_icon(ui, icon, at, 16.0, palette.secondary);
+    response.clicked()
+}
+
+/// The highlight and the name of a picker row.
+fn picker_row(ui: &mut egui::Ui, palette: &Palette, name: &str) -> (Rect, egui::Response) {
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(ui.available_width(), PICKER_ROW), Sense::click());
+    theme::reveal_focus(&response);
+    #[cfg(test)]
+    ui.data_mut(|data| data.insert_temp(picker_row_id(name), rect));
+    if response.hovered() || response.has_focus() {
+        ui.painter().rect_filled(rect, 6.0, palette.surface_hover);
+    }
+    let line = widgets::line(
+        ui,
+        name,
+        theme::medium(13.5),
+        palette.text,
+        (rect.width() - PICKER_TEXT - 36.0).max(0.0),
+        1,
+    );
+    line.paint(
+        ui,
+        pos2(
+            rect.left() + PICKER_TEXT,
+            rect.center().y - line.size().y / 2.0,
+        ),
+        palette.text,
+    );
+    (
+        rect,
+        response.on_hover_cursor(egui::CursorIcon::PointingHand),
+    )
+}
+
 /// The labels a chat wears, as a submenu of the chat's context menu.
 pub fn chat_menu(app: &mut App, ui: &mut fastframe_ui::MenuUi<'_>, chat: &Chat) {
     let locale = app.locale;
     let manage = gettext(locale, "Manage labels…");
     super::menu::submenu(ui, Icon::Tag, &gettext(locale, "Labels"), |ui| {
-        let labels: Vec<(String, String, bool)> = app
-            .labels
-            .iter()
-            .map(|label| {
-                (
-                    label.id.clone(),
-                    label.name.clone(),
-                    app.chat_wears(chat, &label.id),
-                )
-            })
-            .collect();
-        for (id, name, worn) in labels {
-            let icon = if worn { Some(Icon::Check) } else { None };
-            if super::menu::item(ui, icon, &name) {
-                let mut next: Vec<String> = chat.labels.clone();
-                if worn {
-                    next.retain(|label| label != &id);
-                } else {
-                    next.push(id);
-                }
-                app.actions.push(Action::SetChatLabels {
-                    chat: chat.id.clone(),
-                    labels: next,
-                });
+        for (id, name, color, worn) in worn_labels(app, chat) {
+            let row = fastframe_ui::MenuItem::new(name)
+                .swatch(color)
+                .checked(worn)
+                .keep_open();
+            let picked = ui.add(row).clicked();
+            theme::no_focus_ring_in_layer(ui.ui());
+            if picked {
+                toggle(app, chat, id, worn);
             }
         }
         if !app.labels.is_empty() {
@@ -637,5 +893,82 @@ mod tests {
         for hex in PRESET_COLORS {
             assert_ne!(color_name(Locale::English, hex), "Colour", "{hex}");
         }
+    }
+
+    fn picker_fixture(id: &str, name: &str) -> Label {
+        Label {
+            id: id.into(),
+            name: name.into(),
+            color_hex: "#ef4444".into(),
+            ..Label::default()
+        }
+    }
+
+    #[test]
+    fn the_header_picker_ticks_labels_and_stays_open() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _events) = crate::app::App::headless(
+            crate::paths::AppDirs::under(directory.path()),
+            crate::settings::Settings::default(),
+        );
+        app.labels = vec![
+            picker_fixture("1", "Quitação"),
+            picker_fixture("2", "Manifesto"),
+        ];
+        let mut chat = Chat::new("15550000001@s.whatsapp.net".into(), "Ada".into());
+        assert_eq!(header_text(&app, &chat), "Add label");
+        chat.labels = vec!["2".into()];
+        assert_eq!(header_text(&app, &chat), "Manifesto");
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        let frame = |app: &mut App, chat: &Chat, events| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(700.0, 600.0))),
+                    events,
+                    ..Default::default()
+                },
+                |ui| header_button(app, ui, chat),
+            );
+            output.textures_delta.clear();
+        };
+        let click = |app: &mut App, chat: &Chat, name: &str| {
+            let at = ctx
+                .data(|data| data.get_temp::<Rect>(picker_row_id(name)))
+                .unwrap()
+                .center();
+            for pressed in [true, false] {
+                let press = egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                };
+                frame(app, chat, vec![egui::Event::PointerMoved(at), press]);
+            }
+            std::mem::take(&mut app.actions)
+        };
+        egui::Popup::open_id(&ctx, picker_id());
+        for _ in 0..3 {
+            frame(&mut app, &chat, vec![]);
+        }
+        let put = click(&mut app, &chat, "Quitação");
+        assert!(matches!(
+            put.as_slice(),
+            [Action::SetChatLabels { labels, .. }] if labels == &["2", "1"]
+        ));
+        assert!(egui::Popup::is_id_open(&ctx, picker_id()));
+        let taken = click(&mut app, &chat, "Manifesto");
+        assert!(matches!(
+            taken.as_slice(),
+            [Action::SetChatLabels { labels, .. }] if labels.is_empty()
+        ));
+        let manage = click(&mut app, &chat, "Manage labels");
+        assert!(matches!(
+            manage.as_slice(),
+            [Action::ShowDialog(Dialog::Labels)]
+        ));
+        frame(&mut app, &chat, vec![]);
+        assert!(!egui::Popup::is_id_open(&ctx, picker_id()));
     }
 }

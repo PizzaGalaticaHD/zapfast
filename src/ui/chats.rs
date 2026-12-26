@@ -2246,6 +2246,7 @@ fn row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response {
     // as wide as its longest label there (#1162).
     let menu = fastframe_ui::Menu::new()
         .id(response.id.with("popup"))
+        .checks_on_right()
         .min_width(MENU_MIN_WIDTH);
     #[cfg(any(test, feature = "demo"))]
     let menu = if app.open_chat_menu.as_deref() == Some(chat.id.as_str()) {
