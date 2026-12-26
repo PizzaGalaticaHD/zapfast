@@ -830,6 +830,16 @@ impl Tour {
                 }
             });
         }
+        // The open chat's header names the label it wears too: the tour
+        // means the chip.
+        if !egui::Popup::is_any_open(ctx) {
+            for label in &app.labels {
+                let chip = crate::ui::labels::chip_id(&label.id);
+                if let Some(rect) = ctx.data(|data| data.get_temp::<Rect>(chip)) {
+                    self.labels.insert(label.name.clone(), rect.center());
+                }
+            }
+        }
     }
 }
 
