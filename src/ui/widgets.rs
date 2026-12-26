@@ -520,6 +520,19 @@ fn badge_label(count: u32) -> String {
     }
 }
 
+/// How wide the unread mark beside a chat is, before it is painted.
+pub fn unread_indicator_width(ui: &Ui, count: u32) -> f32 {
+    if count == 0 {
+        return 10.0;
+    }
+    let galley = ui.painter().layout_no_wrap(
+        badge_label(count),
+        theme::semibold(11.0),
+        Color32::PLACEHOLDER,
+    );
+    (galley.size().x + 12.0).max(20.0)
+}
+
 /// Chat-row unread badge.
 pub fn badge(ui: &Ui, palette: &Palette, at: egui::Pos2, count: u32, muted: bool) -> f32 {
     let galley =

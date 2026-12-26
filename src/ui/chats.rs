@@ -1003,6 +1003,7 @@ fn all_unread_row(app: &App, ui: &mut egui::Ui, row: &crate::app::UnreadRow) -> 
             line_y,
             badge_right,
             preview_color,
+            ..
         } = paint_row_head(
             ui,
             &palette,
@@ -1023,6 +1024,7 @@ fn all_unread_row(app: &App, ui: &mut egui::Ui, row: &crate::app::UnreadRow) -> 
                 community: None,
                 muted: row.muted,
                 pinned: false,
+                room: false,
             },
         );
         // The account it came to, ringed in the row's own colour, where
@@ -2071,6 +2073,13 @@ fn row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response {
         Sense::click(),
     );
     theme::reveal_focus(&response);
+    // The mark's button is part of the row: over it, the row stays lit.
+    let hovered = response.hovered()
+        || ui
+            .ctx()
+            .read_response(unread_mark_id(response.id))
+            .is_some_and(|mark| mark.hovered());
+    let mut mark = None;
     // The preview area and the whole last message, when the row cuts it short.
     let mut full_preview: Option<(Rect, String, String)> = None;
     response.widget_info(|| {
@@ -2089,6 +2098,7 @@ fn row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response {
             line_y,
             badge_right,
             preview_color,
+            mark: drawn,
         } = paint_row_head(
             ui,
             &palette,
@@ -2096,7 +2106,7 @@ fn row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response {
             rect,
             &RowHead {
                 selected,
-                hovered: response.hovered(),
+                hovered,
                 title: &title,
                 id: &chat.id,
                 picture: picture.as_deref(),
@@ -2112,8 +2122,12 @@ fn row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response {
                     .map(|(name, color)| (name.as_str(), *color)),
                 muted,
                 pinned: chat.pinned,
+                room: hovered,
             },
         );
+        if chat.looks_unread() || hovered {
+            mark = Some(drawn);
+        }
         let mut x = left;
         let typing = app.typing_in(&chat.id);
         let preview = if !typing.is_empty() {
@@ -2227,7 +2241,7 @@ fn row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response {
     if response.clicked() {
         app.actions.push(Action::OpenChat(chat.id.clone()));
     }
-    let dot = unread_dot(app, ui, chat, &response);
+    let dot = mark.map(|mark| unread_mark(app, ui, chat, response.id, mark));
     // fastframe's menu measures its rows in the reader's language, so it is
     // as wide as its longest label there (#1162).
     let menu = fastframe_ui::Menu::new()
@@ -2262,51 +2276,75 @@ fn row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response {
     response
 }
 
-/// Stable id of a row's unread dot, used by interaction tests.
+/// Stable id of a row's unread mark, used by interaction tests.
+#[cfg(test)]
 fn unread_dot_id(chat: &str) -> egui::Id {
     egui::Id::unique(("chat-unread-dot", chat))
 }
 
-/// The unread badge's own click, which marks the chat as read without
-/// opening it. Pointer only: the row's menu has the same for the keyboard.
-fn unread_dot(
+fn unread_mark_id(row: egui::Id) -> egui::Id {
+    row.with("unread-dot")
+}
+
+/// The unread mark's own click, which marks the chat as read without opening
+/// it. A read chat shows an empty ring there while the pointer is on its
+/// row, which marks it as unread. Pointer only: the row's menu has both for
+/// the keyboard.
+fn unread_mark(
     app: &mut App,
     ui: &egui::Ui,
     chat: &Chat,
-    row: &egui::Response,
-) -> Option<egui::Response> {
-    if !chat.looks_unread() || !ui.is_rect_visible(row.rect) {
-        return None;
-    }
-    let area = Rect::from_center_size(
-        pos2(
-            row.rect.right() - row_layout::RIGHT_INSET - 10.0,
-            row.rect.top() + row_layout::LINE_TOP + 8.0,
-        ),
-        vec2(28.0, 24.0),
-    );
+    row: egui::Id,
+    mark: Rect,
+) -> egui::Response {
+    let area = mark.expand(3.0);
+    #[cfg(test)]
     ui.ctx()
         .data_mut(|data| data.insert_temp(unread_dot_id(&chat.id), area));
-    let dot = ui.interact(area, row.id.with("unread-dot"), Sense::CLICK);
-    if dot.hovered() {
-        ui.painter().rect_stroke(
-            area,
-            12.0,
-            egui::Stroke::new(1.5, app.palette.accent),
-            egui::StrokeKind::Inside,
-        );
-    }
-    let dot = dot
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(crate::i18n::gettext(app.locale, "Mark as read").as_ref());
-    if dot.clicked() {
-        // In the Unread list the row stays under the pointer.
-        if !app.show_archived {
-            app.actions.push(Action::KeepUnread(chat.id.clone()));
+    let response = ui.interact(area, unread_mark_id(row), Sense::CLICK);
+    let accent = app.palette.accent;
+    let unread = chat.looks_unread();
+    if unread {
+        if response.hovered() {
+            // Around the mark at the same distance on every side.
+            ui.painter().rect_stroke(
+                area,
+                area.height() / 2.0,
+                egui::Stroke::new(1.5, accent),
+                egui::StrokeKind::Inside,
+            );
         }
-        app.actions.push(Action::MarkRead(chat.id.clone()));
+    } else {
+        let color = if response.hovered() {
+            // What the click leaves here.
+            ui.painter().circle_filled(mark.center(), 5.0, accent);
+            accent
+        } else {
+            app.palette.dim
+        };
+        ui.painter()
+            .circle_stroke(mark.center(), 9.0, egui::Stroke::new(1.5, color));
     }
-    Some(dot)
+    let hint = if unread {
+        crate::i18n::gettext(app.locale, "Mark as read")
+    } else {
+        crate::i18n::gettext(app.locale, "Mark as unread")
+    };
+    let response = response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(hint.as_ref());
+    if response.clicked() {
+        if unread {
+            // In the Unread list the row stays under the pointer.
+            if !app.show_archived {
+                app.actions.push(Action::KeepUnread(chat.id.clone()));
+            }
+            app.actions.push(Action::MarkRead(chat.id.clone()));
+        } else {
+            app.actions.push(Action::MarkUnread(chat.id.clone()));
+        }
+    }
+    response
 }
 
 /// About a menu row's height, to tell which one is at the pointer.
@@ -2424,6 +2462,9 @@ struct RowHead<'a> {
     community: Option<(&'a str, egui::Color32)>,
     muted: bool,
     pinned: bool,
+    /// Keeps the unread mark's room free on a read chat, for the button that
+    /// marks it as unread.
+    room: bool,
 }
 
 /// Where a row's preview line goes, once [`paint_row_head`] drew the rest.
@@ -2432,6 +2473,8 @@ struct RowLine {
     line_y: f32,
     badge_right: f32,
     preview_color: egui::Color32,
+    /// The unread mark, or the room kept for one.
+    mark: Rect,
 }
 
 /// Paints a chat row's highlight, avatar, name, time and badges.
@@ -2511,16 +2554,28 @@ fn paint_row_head(
     // Leave room for badges beside the latest-message preview.
     let mut badge_right = right;
     let line_y = rect.top() + row_layout::LINE_TOP;
+    // A wide count grows to the left, so it ends where the time does.
+    let mark_width = if unread {
+        widgets::unread_indicator_width(ui, head.count).max(MARK)
+    } else {
+        MARK
+    };
+    let mark = Rect::from_center_size(
+        pos2(right - mark_width / 2.0, line_y + 8.0),
+        vec2(mark_width, MARK),
+    );
     if unread {
         let width = widgets::unread_indicator(
             ui,
             palette,
-            pos2(badge_right - 10.0, line_y + 8.0),
+            mark.center(),
             head.count,
             head.marked_unread,
             muted,
         );
         badge_right -= width + 6.0;
+    } else if head.room {
+        badge_right -= MARK + 6.0;
     }
     if head.mention {
         let width = widgets::mention_badge(ui, palette, pos2(badge_right - 10.0, line_y + 8.0));
@@ -2550,8 +2605,12 @@ fn paint_row_head(
         line_y,
         badge_right,
         preview_color,
+        mark,
     }
 }
+
+/// The height of a row's unread mark, and the least room it takes.
+const MARK: f32 = 20.0;
 
 /// A chat row's avatar, centred in the row's height.
 fn row_avatar(rect: Rect) -> Rect {
@@ -3481,11 +3540,28 @@ mod tests {
             actions.as_slice(),
             [Action::KeepUnread(_), Action::MarkRead(id)] if *id == chat.id
         ));
-        // Read, the same corner is the row again.
+        // Read, the same corner marks it as unread again.
         chat.unread = 0;
         frame(&mut app, &chat, vec![]);
         let actions = click(&mut app, &chat);
-        assert!(matches!(actions.as_slice(), [Action::OpenChat(_)]));
+        assert!(matches!(actions.as_slice(), [Action::MarkUnread(id)] if *id == chat.id));
+        // A wide count grows to the left: its right edge stays put.
+        let mark = unread_dot_id(&chat.id);
+        let area = || ctx.data(|data| data.get_temp::<Rect>(mark)).unwrap();
+        let narrow = area();
+        chat.unread = 250;
+        frame(&mut app, &chat, vec![]);
+        assert!(area().width() > narrow.width());
+        assert!((area().right() - narrow.right()).abs() < 0.1);
+        assert_eq!(narrow.center(), at);
+        // Away from the row, a read chat keeps nothing there.
+        chat.unread = 0;
+        let away = egui::Event::PointerMoved(egui::pos2(100.0, 700.0));
+        frame(&mut app, &chat, vec![away]);
+        ctx.data_mut(|data| data.remove::<Rect>(unread_dot_id(&chat.id)));
+        frame(&mut app, &chat, vec![]);
+        let shown = ctx.data(|data| data.get_temp::<Rect>(unread_dot_id(&chat.id)));
+        assert!(shown.is_none(), "{shown:?}");
     }
 
     /// The search lists a contact of another account under its own section,

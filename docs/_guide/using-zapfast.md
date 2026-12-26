@@ -1277,7 +1277,9 @@ message or call with, though your phone sends their chats along with the
 others. One stays listed while it is pinned, a favorite, labeled, unread,
 locked, open, or holds an unsent draft. Search still finds them, and the
 first message or call brings one into the list.
-Click the unread badge of a chat to mark it as read without opening it. In the
+Click the unread badge of a chat to mark it as read without opening it. On a
+read chat, point at its row and click the ring in the same place to mark it as
+unread. In the
 menu of a right-click, **Mark as read** opens beside the pointer.
 When the chips do not fit the chat list's width, the row fades at its edge:
 scroll it with the mouse wheel or a touchpad. The label row scrolls the same
