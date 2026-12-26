@@ -508,6 +508,16 @@ fn sections(app: &App) -> Vec<Section> {
         keyed(translated(locale, "When off, Ctrl+Enter sends.")),
         |settings| &mut settings.enter_sends,
     );
+    chats.row(
+        translated(locale, "Quick replies"),
+        translated(locale, "Texts you pick by typing / in the message box."),
+        move |ui, app| {
+            let label = crate::i18n::gettext(app.locale, "Manage").into_owned();
+            if theme::soft_button(ui, &palette, Some(Icon::ChevronRight), &label, false).clicked() {
+                app.actions.push(Action::ShowDialog(Dialog::QuickReplies));
+            }
+        },
+    );
     chats.account_toggle(
         translated(locale, "Download files automatically"),
         translated(locale, "Files download as they come into view."),

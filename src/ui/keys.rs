@@ -389,6 +389,8 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
             actions.push(Action::CloseEmojiSuggestions);
         } else if app.mention_start.is_some() {
             actions.push(Action::CloseMentions);
+        } else if composer_focused && super::quick_replies::offered(app) {
+            actions.push(Action::CloseQuickReplies);
         } else if !app.pending.is_empty() {
             actions.push(Action::ClearPending);
         } else if app.editing.is_some() {

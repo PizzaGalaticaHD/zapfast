@@ -163,6 +163,8 @@ pub enum ChatFilter {
     #[default]
     All,
     Unread,
+    /// One-to-one chats whose last message is the other person's.
+    Waiting,
     /// One-to-one chats: neither groups nor broadcasts.
     Private,
     /// Chats marked as a favorite, here or on the phone.
@@ -192,6 +194,7 @@ impl ListFilter {
         let key = match chip {
             ChatFilter::All => return None,
             ChatFilter::Unread => "unread",
+            ChatFilter::Waiting => "waiting",
             ChatFilter::Private => "private",
             ChatFilter::Favorites => "favorites",
             ChatFilter::Groups => "groups",
@@ -208,6 +211,7 @@ impl ListFilter {
         }
         let chip = match key {
             "unread" => ChatFilter::Unread,
+            "waiting" => ChatFilter::Waiting,
             "private" => ChatFilter::Private,
             "favorites" => ChatFilter::Favorites,
             "groups" => ChatFilter::Groups,
@@ -219,9 +223,10 @@ impl ListFilter {
 }
 
 impl ChatFilter {
-    pub const EVERY: [Self; 6] = [
+    pub const EVERY: [Self; 7] = [
         Self::All,
         Self::Unread,
+        Self::Waiting,
         Self::Private,
         Self::Favorites,
         Self::Groups,
@@ -233,6 +238,7 @@ impl ChatFilter {
         match self {
             Self::All => gettext(locale, "All"),
             Self::Unread => gettext(locale, "Unread"),
+            Self::Waiting => crate::i18n::pgettext(locale, "chat filter", "To reply"),
             Self::Private => gettext(locale, "Private"),
             Self::Favorites => gettext(locale, "Favorites"),
             Self::Groups => gettext(locale, "Groups"),
@@ -244,6 +250,7 @@ impl ChatFilter {
         match self {
             Self::All => !chat.is_channel(),
             Self::Unread => chat.looks_unread() && !chat.is_channel(),
+            Self::Waiting => chat.waits_for_reply(),
             Self::Private => chat.kind == ChatKind::Direct,
             Self::Favorites => chat.favorite && !chat.is_channel(),
             Self::Groups => chat.kind == ChatKind::Group,
@@ -375,6 +382,8 @@ pub struct Chat {
     pub muted_until: Option<i64>,
     /// Latest message shown in the chat list.
     pub last: Option<LastMessage>,
+    /// Whether `last` is something said, not a notice or a deleted message.
+    pub last_answerable: bool,
     /// Whether the chat is one of the favorites, which sync with the phone.
     /// It is not a WhatsApp pin.
     pub favorite: bool,
@@ -549,6 +558,7 @@ impl Chat {
             pinned_at: 0,
             muted_until: None,
             last: None,
+            last_answerable: false,
             favorite: false,
             favorite_position: 0,
             participants: Vec::new(),
@@ -607,6 +617,14 @@ impl Chat {
     /// many contacts, and the phone lists none of them.
     pub fn never_messaged(&self) -> bool {
         self.last.is_none() && self.last_activity == 0
+    }
+
+    /// Whether the other person of a one-to-one chat had the last word.
+    pub fn waits_for_reply(&self) -> bool {
+        self.kind == ChatKind::Direct
+            && !is_bot(&self.id)
+            && self.last_answerable
+            && self.last.as_ref().is_some_and(|last| !last.from_me)
     }
 
     /// Counted unread, or marked unread with nothing pending.
@@ -3137,8 +3155,10 @@ pub enum Dialog {
         blocked: bool,
         from_list: bool,
     },
-    /// Manages the local labels.
+    /// Manages the labels.
     Labels,
+    /// Writes and changes the quick replies.
+    QuickReplies,
     /// Confirms deleting a chat, which cannot be undone.
     ConfirmDeleteChat(ChatId),
     /// Confirms clearing a chat's messages, which cannot be undone.
@@ -3877,6 +3897,15 @@ pub enum Action {
         end: usize,
     },
     CloseMentions,
+    /// Puts a quick reply, by its place among them, in the composer.
+    InsertQuickReply(usize),
+    /// Closes the quick replies offered, keeping what was typed.
+    CloseQuickReplies,
+    /// Keeps what the quick replies manager holds.
+    SaveQuickReply,
+    /// Opens a quick reply in the manager, or none.
+    EditQuickReply(Option<usize>),
+    DeleteQuickReply(usize),
     SendSticker(PathBuf),
     /// Saves a sticker for the picker.
     SaveSticker(PathBuf),
@@ -4546,6 +4575,39 @@ mod tests {
         assert!(!cuts_reply_short(&text("One, two"), &text("One, two")));
         assert!(!cuts_reply_short(&text("One, two"), &text("Another")));
         assert!(!cuts_reply_short(&text("One, two"), &Content::Revoked));
+    }
+
+    #[test]
+    fn only_a_person_with_the_last_word_waits_for_a_reply() {
+        let chat = |id: &str, from_me| {
+            let mut chat = Chat::new(id.into(), "Ada".into());
+            chat.last_answerable = true;
+            chat.last = Some(LastMessage {
+                from_me,
+                sender: id.into(),
+                sender_name: None,
+                summary: "Hello".into(),
+                full: "Hello".into(),
+                labelled: false,
+                status: Delivery::None,
+            });
+            chat
+        };
+        let mut waiting = chat("1@s.whatsapp.net", false);
+        assert!(ChatFilter::Waiting.matches(&waiting), "read or not");
+        waiting.last_answerable = false;
+        assert!(!ChatFilter::Waiting.matches(&waiting), "a notice came last");
+        for (id, from_me) in [
+            ("1@s.whatsapp.net", true),
+            ("1-2@g.us", false),
+            ("9@newsletter", false),
+            ("18070001@bot", false),
+            ("13135550002@s.whatsapp.net", false),
+        ] {
+            assert!(!ChatFilter::Waiting.matches(&chat(id, from_me)), "{id}");
+        }
+        let empty = Chat::new("1@s.whatsapp.net".into(), "Ada".into());
+        assert!(!ChatFilter::Waiting.matches(&empty));
     }
 
     #[test]

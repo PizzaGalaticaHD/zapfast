@@ -83,3 +83,5 @@ src/backend/worker/scam.rs
 src/desktop_save.rs
 src/app/desktop_save.rs
 src/ui/desktop_save.rs
+src/quick_replies.rs
+src/ui/quick_replies.rs

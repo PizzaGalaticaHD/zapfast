@@ -1214,7 +1214,7 @@ fn emoji_candidates(app: &App, query: &str) -> Vec<EmojiSuggestion> {
         .collect()
 }
 
-fn take_plain_key(ui: &mut egui::Ui, key: Key) -> bool {
+pub(super) fn take_plain_key(ui: &mut egui::Ui, key: Key) -> bool {
     ui.input_mut(|input| {
         let mut taken = false;
         input.events.retain(|event| {
@@ -1763,6 +1763,7 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
             }
             emoji_suggestions(app, ui, id);
             mention_picker(app, ui, chat, id);
+            super::quick_replies::suggestions(app, ui, has_focus);
             let caption_field = review_send
                 .is_some()
                 .then(|| super::attachment_preview::caption_field(app));
@@ -2539,7 +2540,7 @@ pub(crate) fn strip_frame(palette: &Palette) -> Frame {
 
 /// The emoji and @mention suggestion lists, raised above the composer like
 /// the strips, with the same fill and corners.
-fn suggestion_frame(palette: &Palette) -> Frame {
+pub(super) fn suggestion_frame(palette: &Palette) -> Frame {
     Frame::new()
         .fill(palette.bubble_in)
         .corner_radius(CornerRadius::same(STRIP_RADIUS))

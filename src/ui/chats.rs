@@ -803,6 +803,7 @@ fn filter_chips(app: &mut App, ui: &mut egui::Ui) {
                 .tab_stop(match filter {
                     ChatFilter::All => Stop::All,
                     ChatFilter::Unread => Stop::Unread,
+                    ChatFilter::Waiting => Stop::Waiting,
                     ChatFilter::Private => Stop::Private,
                     ChatFilter::Favorites => Stop::Favorites,
                     ChatFilter::Groups => Stop::Groups,
@@ -811,7 +812,11 @@ fn filter_chips(app: &mut App, ui: &mut egui::Ui) {
                 // Store the chip rect for interaction tests.
                 ui.ctx()
                     .data_mut(|data| data.insert_temp(filter_chip_id(filter), chip.rect));
-                let chip = if filter == ChatFilter::Channels {
+                let chip = if filter == ChatFilter::Waiting {
+                    chip.on_hover_text(
+                        crate::i18n::gettext(locale, "Chats waiting for your reply").as_ref(),
+                    )
+                } else if filter == ChatFilter::Channels {
                     let now = crate::util::now();
                     let all_muted = app
                         .chats
@@ -2222,6 +2227,7 @@ fn row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response {
     if response.clicked() {
         app.actions.push(Action::OpenChat(chat.id.clone()));
     }
+    let dot = unread_dot(app, ui, chat, &response);
     // fastframe's menu measures its rows in the reader's language, so it is
     // as wide as its longest label there (#1162).
     let menu = fastframe_ui::Menu::new()
@@ -2237,8 +2243,165 @@ fn row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response {
     } else {
         menu
     };
-    menu.show_context(&response, |menu| context_menu(app, menu, chat));
+    // The dot covers its corner of the row, where a secondary click opens
+    // the row's menu too.
+    let menu_id = response.id.with("popup");
+    if dot.as_ref().is_some_and(egui::Response::secondary_clicked)
+        && let Some(at) = ui.input(|input| input.pointer.interact_pos())
+    {
+        fastframe_ui::Menu::open_at(ui.ctx(), menu_id, at);
+    }
+    let opened = response.secondary_clicked()
+        || response.long_touched()
+        || dot.is_some_and(|dot| dot.secondary_clicked());
+    let mut read_row = ReadRow::load(ui.ctx(), menu_id, opened);
+    menu.show_context(&response, |menu| {
+        context_menu(app, menu, chat, &mut read_row);
+    });
+    read_row.store(ui.ctx(), menu_id);
     response
+}
+
+/// Stable id of a row's unread dot, used by interaction tests.
+fn unread_dot_id(chat: &str) -> egui::Id {
+    egui::Id::unique(("chat-unread-dot", chat))
+}
+
+/// The unread badge's own click, which marks the chat as read without
+/// opening it. Pointer only: the row's menu has the same for the keyboard.
+fn unread_dot(
+    app: &mut App,
+    ui: &egui::Ui,
+    chat: &Chat,
+    row: &egui::Response,
+) -> Option<egui::Response> {
+    if !chat.looks_unread() || !ui.is_rect_visible(row.rect) {
+        return None;
+    }
+    let area = Rect::from_center_size(
+        pos2(
+            row.rect.right() - row_layout::RIGHT_INSET - 10.0,
+            row.rect.top() + row_layout::LINE_TOP + 8.0,
+        ),
+        vec2(28.0, 24.0),
+    );
+    ui.ctx()
+        .data_mut(|data| data.insert_temp(unread_dot_id(&chat.id), area));
+    let dot = ui.interact(area, row.id.with("unread-dot"), Sense::CLICK);
+    if dot.hovered() {
+        ui.painter().rect_stroke(
+            area,
+            12.0,
+            egui::Stroke::new(1.5, app.palette.accent),
+            egui::StrokeKind::Inside,
+        );
+    }
+    let dot = dot
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(crate::i18n::gettext(app.locale, "Mark as read").as_ref());
+    if dot.clicked() {
+        // In the Unread list the row stays under the pointer.
+        if !app.show_archived {
+            app.actions.push(Action::KeepUnread(chat.id.clone()));
+        }
+        app.actions.push(Action::MarkRead(chat.id.clone()));
+    }
+    Some(dot)
+}
+
+/// About a menu row's height, to tell which one is at the pointer.
+const MENU_ROW: f32 = 32.0;
+
+/// Where Mark as read goes among the chat menu's rows: first, unless the
+/// menu had to move up from the pointer that opened it. It then takes the
+/// row nearest the pointer. The place is settled once the menu's position is
+/// known and kept while it is open.
+#[derive(Clone, Copy, Debug, Default)]
+struct ReadRow {
+    /// The pointer that opened the menu; none when the keyboard did.
+    pointer: Option<f32>,
+    settled: Option<usize>,
+    /// The lowest place a whole row fits, once the menu was measured.
+    lowest: Option<f32>,
+    rows: usize,
+    drawn: Option<usize>,
+}
+
+impl ReadRow {
+    fn load(ctx: &egui::Context, menu: egui::Id, opened: bool) -> Self {
+        let id = menu.with("read-row");
+        if opened {
+            return Self {
+                pointer: ctx
+                    .input(|input| input.pointer.interact_pos())
+                    .map(|at| at.y),
+                ..Self::default()
+            };
+        }
+        if !egui::Popup::is_id_open(ctx, menu) {
+            return Self::default();
+        }
+        let mut row: Self = ctx.data(|data| data.get_temp(id)).unwrap_or_default();
+        row.lowest = fastframe_ui::Menu::rect(ctx, menu).map(|rect| rect.bottom() - 1.5 * MENU_ROW);
+        row
+    }
+
+    fn store(mut self, ctx: &egui::Context, menu: egui::Id) {
+        let id = menu.with("read-row");
+        if self.pointer.is_none() || self.drawn.is_none() {
+            if ctx.data(|data| data.get_temp::<Self>(id)).is_some() {
+                ctx.data_mut(|data| data.remove::<Self>(id));
+            }
+            return;
+        }
+        if self.lowest.is_some() {
+            self.settled = self.drawn;
+        }
+        (self.rows, self.drawn) = (0, None);
+        ctx.data_mut(|data| data.insert_temp(id, self));
+    }
+
+    /// Draws it here when this is its place, before the menu's next row.
+    fn before(&mut self, app: &mut App, ui: &mut fastframe_ui::MenuUi<'_>, chat: &Chat) {
+        if self.drawn.is_none() {
+            let here = match (self.settled, self.pointer, self.lowest) {
+                (Some(place), ..) => self.rows >= place,
+                (None, Some(pointer), Some(lowest)) => {
+                    ui.ui().cursor().top() + MENU_ROW > pointer.min(lowest)
+                }
+                _ => true,
+            };
+            if here {
+                self.draw(app, ui, chat);
+            }
+        }
+        self.rows += 1;
+    }
+
+    fn draw(&mut self, app: &mut App, ui: &mut fastframe_ui::MenuUi<'_>, chat: &Chat) {
+        self.drawn = Some(self.rows);
+        let (icon, label, action) = if chat.looks_unread() {
+            (
+                Icon::CheckCheck,
+                crate::i18n::gettext(app.locale, "Mark as read"),
+                Action::MarkRead(chat.id.clone()),
+            )
+        } else {
+            (
+                Icon::MessageCircle,
+                crate::i18n::gettext(app.locale, "Mark as unread"),
+                Action::MarkUnread(chat.id.clone()),
+            )
+        };
+        let response = super::menu::item_response(ui, Some(icon), &label, true);
+        #[cfg(test)]
+        response
+            .ctx
+            .data_mut(|data| data.insert_temp(egui::Id::unique("read-row-rect"), response.rect));
+        if response.clicked() {
+            app.actions.push(action);
+        }
+    }
 }
 
 /// What a chat row shows besides its preview line, shared by the chat list
@@ -2765,31 +2928,14 @@ fn compact_badge_center(avatar: Rect) -> egui::Pos2 {
     pos2(avatar.right() - 10.0, avatar.top() + 2.0)
 }
 
-fn context_menu(app: &mut App, ui: &mut fastframe_ui::MenuUi<'_>, chat: &Chat) {
+fn context_menu(app: &mut App, ui: &mut fastframe_ui::MenuUi<'_>, chat: &Chat, read: &mut ReadRow) {
     let locale = app.locale;
-    if chat.looks_unread()
-        && super::menu::item(
-            ui,
-            Some(Icon::CheckCheck),
-            &crate::i18n::gettext(locale, "Mark as read"),
-        )
-    {
-        app.actions.push(Action::MarkRead(chat.id.clone()));
-    }
-    if !chat.looks_unread()
-        && super::menu::item(
-            ui,
-            Some(Icon::MessageCircle),
-            &crate::i18n::gettext(locale, "Mark as unread"),
-        )
-    {
-        app.actions.push(Action::MarkUnread(chat.id.clone()));
-    }
     let pin_label = if chat.pinned {
         crate::i18n::gettext(locale, "Unpin")
     } else {
         crate::i18n::gettext(locale, "Pin to top")
     };
+    read.before(app, ui, chat);
     if super::menu::item(
         ui,
         Some(if chat.pinned { Icon::PinOff } else { Icon::Pin }),
@@ -2806,6 +2952,7 @@ fn context_menu(app: &mut App, ui: &mut fastframe_ui::MenuUi<'_>, chat: &Chat) {
         } else {
             crate::i18n::gettext(locale, "Add to favorites")
         };
+        read.before(app, ui, chat);
         if super::menu::item(ui, Some(Icon::Heart), favorite_label.as_ref()) {
             app.actions
                 .push(Action::SetFavorite(chat.id.clone(), !chat.favorite));
@@ -2821,6 +2968,7 @@ fn context_menu(app: &mut App, ui: &mut fastframe_ui::MenuUi<'_>, chat: &Chat) {
             crate::i18n::gettext(locale, "Mark as priority")
         };
         let icon = if marked { Icon::StarOff } else { Icon::Star };
+        read.before(app, ui, chat);
         if super::menu::item(ui, Some(icon), label.as_ref()) {
             app.actions
                 .push(Action::SetPriority(chat.id.clone(), !marked));
@@ -2831,6 +2979,7 @@ fn context_menu(app: &mut App, ui: &mut fastframe_ui::MenuUi<'_>, chat: &Chat) {
     } else {
         crate::i18n::gettext(locale, "Archive")
     };
+    read.before(app, ui, chat);
     if super::menu::item(ui, Some(Icon::Archive), archive_label.as_ref()) {
         app.actions
             .push(Action::SetArchived(chat.id.clone(), !chat.archived));
@@ -2849,6 +2998,7 @@ fn context_menu(app: &mut App, ui: &mut fastframe_ui::MenuUi<'_>, chat: &Chat) {
                 chat.id.clone(),
             )));
     }
+    read.before(app, ui, chat);
     let now = crate::util::now();
     if chat.muted(now) {
         if super::menu::item(
@@ -2861,14 +3011,18 @@ fn context_menu(app: &mut App, ui: &mut fastframe_ui::MenuUi<'_>, chat: &Chat) {
     } else {
         mute_menu(app, ui, chat, now);
     }
+    read.before(app, ui, chat);
     sound_menu(app, ui, chat);
+    read.before(app, ui, chat);
     voice_speed_menu(app, ui, chat);
+    read.before(app, ui, chat);
     labels::chat_menu(app, ui, chat);
     let lock_label = if chat.locked {
         crate::i18n::gettext(locale, "Unlock chat")
     } else {
         crate::i18n::gettext(locale, "Lock chat")
     };
+    read.before(app, ui, chat);
     if super::menu::item(
         ui,
         Some(if chat.locked {
@@ -2885,6 +3039,7 @@ fn context_menu(app: &mut App, ui: &mut fastframe_ui::MenuUi<'_>, chat: &Chat) {
         });
     }
     ui.separator();
+    read.before(app, ui, chat);
     if let Some(phone) = app.visible_digits(&chat.id)
         && super::menu::item(
             ui,
@@ -2894,6 +3049,7 @@ fn context_menu(app: &mut App, ui: &mut fastframe_ui::MenuUi<'_>, chat: &Chat) {
     {
         app.actions.push(Action::CopyText(format!("+{phone}")));
     }
+    read.before(app, ui, chat);
     if super::menu::item(ui, Some(Icon::Info), &crate::i18n::gettext(locale, "Info")) {
         // The panel sits beside the conversation, so the chat opens first.
         app.actions.push(Action::OpenChat(chat.id.clone()));
@@ -2901,7 +3057,9 @@ fn context_menu(app: &mut App, ui: &mut fastframe_ui::MenuUi<'_>, chat: &Chat) {
     }
     // Blocking, clearing and deleting reach WhatsApp and need a connection.
     let connected = app.is_connected();
+    read.before(app, ui, chat);
     super::blocking::menu(app, ui, &chat.id);
+    read.before(app, ui, chat);
     if super::menu::item_enabled(
         ui,
         Some(Icon::Eraser),
@@ -2913,6 +3071,7 @@ fn context_menu(app: &mut App, ui: &mut fastframe_ui::MenuUi<'_>, chat: &Chat) {
                 chat.id.clone(),
             )));
     }
+    read.before(app, ui, chat);
     if super::menu::item_enabled(
         ui,
         Some(Icon::Trash),
@@ -2923,6 +3082,10 @@ fn context_menu(app: &mut App, ui: &mut fastframe_ui::MenuUi<'_>, chat: &Chat) {
             .push(Action::ShowDialog(Dialog::ConfirmDeleteChat(
                 chat.id.clone(),
             )));
+    }
+    // Nothing was nearer: it closes the menu.
+    if read.drawn.is_none() {
+        read.draw(app, ui, chat);
     }
 }
 
@@ -3209,6 +3372,119 @@ mod tests {
                 rect.width()
             );
         }
+    }
+
+    /// Opens the chat menu at `at` in a list `height` tall, with the row
+    /// drawn `down` from the top, and returns the menu and its read row.
+    fn opened_read_row(height: f32, down: f32, frames: usize) -> (Rect, Rect, egui::Pos2) {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _events) =
+            App::headless(AppDirs::under(directory.path()), Settings::default());
+        let mut chat = Chat::new("fixture@g.us".into(), "Fixture group".into());
+        chat.unread = 2;
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        let mut frame = |events| {
+            let mut response = None;
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(900.0, height))),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    ui.add_space(down);
+                    response = Some(row(&mut app, ui, &chat));
+                },
+            );
+            output.textures_delta.clear();
+            response.unwrap()
+        };
+        let at = frame(vec![]).rect.left_center() + vec2(20.0, 0.0);
+        let mut response = None;
+        for pressed in [true, false] {
+            response = Some(frame(vec![
+                egui::Event::PointerMoved(at),
+                egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Secondary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ]));
+        }
+        for _ in 0..frames {
+            frame(vec![]);
+        }
+        let menu = fastframe_ui::Menu::rect(&ctx, response.unwrap().id.with("popup")).unwrap();
+        let read = ctx
+            .data(|data| data.get_temp::<Rect>(egui::Id::unique("read-row-rect")))
+            .unwrap();
+        (menu, read, at)
+    }
+
+    #[test]
+    fn mark_as_read_opens_beside_the_pointer() {
+        // With room below, the menu hangs from the pointer: it stays first.
+        let (menu, read, _) = opened_read_row(1000.0, 0.0, 4);
+        assert!(read.top() - menu.top() < 20.0, "{menu} {read}");
+        // Without, the menu moves up and the row comes to the pointer.
+        let (menu, read, at) = opened_read_row(700.0, 560.0, 4);
+        assert!(menu.top() + 100.0 < at.y, "{menu} {at}");
+        assert!(menu.contains_rect(read), "{menu} {read}");
+        assert!((read.center().y - at.y).abs() <= 60.0, "{read} {at}");
+        // Once placed it does not move.
+        assert_eq!(opened_read_row(700.0, 560.0, 12).1, read);
+    }
+
+    #[test]
+    fn the_unread_dot_marks_as_read_without_opening_the_chat() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _events) =
+            App::headless(AppDirs::under(directory.path()), Settings::default());
+        let mut chat = Chat::new("fixture@g.us".into(), "Fixture group".into());
+        chat.unread = 2;
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        let mut frame = |app: &mut App, chat: &Chat, events| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(360.0, 800.0))),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    row(app, ui, chat);
+                },
+            );
+            output.textures_delta.clear();
+        };
+        frame(&mut app, &chat, vec![]);
+        let at = ctx
+            .data(|data| data.get_temp::<Rect>(unread_dot_id(&chat.id)))
+            .unwrap()
+            .center();
+        let mut click = |app: &mut App, chat: &Chat| {
+            for pressed in [true, false] {
+                let press = egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                };
+                frame(app, chat, vec![egui::Event::PointerMoved(at), press]);
+            }
+            std::mem::take(&mut app.actions)
+        };
+        let actions = click(&mut app, &chat);
+        assert!(matches!(
+            actions.as_slice(),
+            [Action::KeepUnread(_), Action::MarkRead(id)] if *id == chat.id
+        ));
+        // Read, the same corner is the row again.
+        chat.unread = 0;
+        let actions = click(&mut app, &chat);
+        assert!(matches!(actions.as_slice(), [Action::OpenChat(_)]));
     }
 
     /// The search lists a contact of another account under its own section,

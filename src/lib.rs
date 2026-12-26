@@ -54,6 +54,7 @@ pub mod pix;
 pub mod privacy;
 pub mod proxy;
 pub mod qr;
+pub mod quick_replies;
 pub mod reminders;
 pub mod safety;
 pub mod scam;

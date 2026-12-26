@@ -602,6 +602,14 @@ pub struct App {
     pub mention_start: Option<usize>,
     /// Keyboard-highlighted member in the mention suggestions.
     pub mention_selected: usize,
+    /// The quick reply highlighted above the composer.
+    pub quick_selected: usize,
+    /// Escape closed the quick replies for the text that is there.
+    pub quick_dismissed: bool,
+    /// What the quick replies manager holds, and which one it changes.
+    pub quick_shortcut: String,
+    pub quick_text: String,
+    pub quick_editing: Option<usize>,
     /// Private quotes kept with their direct chat while switching conversations.
     /// Deletion tombstones prevent refused private sends from reviving a replacement chat.
     /// Account baseline, advanced on unlink without reusing an old destination lifetime.
@@ -1952,6 +1960,11 @@ impl App {
             emoji_selected: 0,
             mention_start: None,
             mention_selected: 0,
+            quick_selected: 0,
+            quick_dismissed: false,
+            quick_shortcut: String::new(),
+            quick_text: String::new(),
+            quick_editing: None,
             reply_to: None,
             editing: None,
             unsent_voice: None,
@@ -8804,6 +8817,58 @@ impl App {
         }
     }
 
+    /// The first name a quick reply calls the open chat's person by. A group,
+    /// an assistant, our own chat and a bare number have none.
+    fn quick_reply_name(&self) -> Option<String> {
+        let chat = self.current_chat()?;
+        if chat.kind != ChatKind::Direct
+            || crate::model::is_bot(&chat.id)
+            || self.our_ids().contains(&chat.id.as_str())
+        {
+            return None;
+        }
+        let name = self.person_name_without_phone(&chat.id, None, Some(chat))?;
+        let first = self.short_name(&chat.id, name.trim_start_matches('~'));
+        (!first.is_empty() && !crate::model::is_number_only(first)).then(|| first.to_owned())
+    }
+
+    fn save_quick_reply(&mut self) {
+        let typed = crate::quick_replies::QuickReply::typed(&self.quick_shortcut, &self.quick_text);
+        let Some(reply) = typed else {
+            return;
+        };
+        let editing = self
+            .quick_editing
+            .filter(|index| *index < self.settings.quick_replies.len());
+        let key = crate::util::search_key(&reply.shortcut);
+        let taken = self
+            .settings
+            .quick_replies
+            .iter()
+            .enumerate()
+            .any(|(index, other)| {
+                Some(index) != editing && crate::util::search_key(&other.shortcut) == key
+            });
+        if taken {
+            self.toast_error(
+                crate::i18n::gettext(self.locale, "Another quick reply uses this shortcut.")
+                    .into_owned(),
+            );
+            return;
+        }
+        match editing {
+            Some(index) => self.settings.quick_replies[index] = reply,
+            None if self.settings.quick_replies.len() < crate::quick_replies::LIMIT => {
+                self.settings.quick_replies.push(reply);
+            }
+            None => return,
+        }
+        self.mark_settings_dirty();
+        self.quick_editing = None;
+        self.quick_shortcut.clear();
+        self.quick_text.clear();
+    }
+
     pub fn mark_settings_dirty(&mut self) {
         self.settings_dirty = true;
     }
@@ -11011,6 +11076,52 @@ impl App {
                 self.mention_start = None;
             }
             Action::CloseMentions => self.mention_start = None,
+            Action::CloseQuickReplies => {
+                self.quick_dismissed = true;
+                self.focus_composer = true;
+            }
+            Action::InsertQuickReply(index) => {
+                let Some(reply) = self.settings.quick_replies.get(index) else {
+                    return;
+                };
+                if self.editing.is_some() || crate::quick_replies::query(&self.composer).is_none() {
+                    return;
+                }
+                let greeting =
+                    crate::quick_replies::greeting(self.locale, jiff::Zoned::now().hour());
+                let name = self.quick_reply_name();
+                self.composer = crate::quick_replies::fill(&reply.text, name.as_deref(), &greeting);
+                let cursor = self.composer.chars().count();
+                self.set_composer_cursor(ctx, cursor);
+                self.emoji_start = None;
+                self.mention_start = None;
+                self.quick_selected = 0;
+                // A reply that starts with a slash does not call the list.
+                self.quick_dismissed = true;
+                self.focus_composer = true;
+            }
+            Action::EditQuickReply(index) => {
+                let reply = index
+                    .and_then(|index| self.settings.quick_replies.get(index))
+                    .cloned();
+                self.quick_editing = index.filter(|_| reply.is_some());
+                let reply = reply.unwrap_or_default();
+                self.quick_shortcut = reply.shortcut;
+                self.quick_text = reply.text;
+            }
+            Action::SaveQuickReply => self.save_quick_reply(),
+            Action::DeleteQuickReply(index) => {
+                if index < self.settings.quick_replies.len() {
+                    self.settings.quick_replies.remove(index);
+                    self.mark_settings_dirty();
+                    // The places after it moved up; what is typed stays.
+                    self.quick_editing = match self.quick_editing {
+                        Some(editing) if editing == index => None,
+                        Some(editing) if editing > index => Some(editing - 1),
+                        editing => editing,
+                    };
+                }
+            }
             Action::SaveSticker(path) => {
                 self.backend.send(Command::SaveSticker { path });
                 self.toast(crate::i18n::gettext(self.locale, "Added to favorites"));

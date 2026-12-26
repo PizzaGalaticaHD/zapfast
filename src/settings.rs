@@ -513,6 +513,8 @@ pub struct Settings {
     /// Whether Enter sends. Off, Enter adds a line and Ctrl+Enter (Cmd+Enter
     /// on macOS) sends.
     pub enter_sends: bool,
+    /// Texts the composer offers after a `/`, in every account.
+    pub quick_replies: Vec<crate::quick_replies::QuickReply>,
     /// Send read receipts, subject to the account privacy setting.
     pub send_read_receipts: bool,
     /// Send typing state while composing.
@@ -762,6 +764,7 @@ impl Default for Settings {
             search_pane_width: 380.0,
             info_pane_width: 380.0,
             enter_sends: true,
+            quick_replies: Vec::new(),
             send_read_receipts: true,
             send_typing: true,
             auto_download: true,
@@ -1634,6 +1637,10 @@ mod tests {
         let settings = Settings {
             zoom: 1.25,
             enter_sends: false,
+            quick_replies: vec![crate::quick_replies::QuickReply {
+                shortcut: "oi".into(),
+                text: "{saudação}!".into(),
+            }],
             voice_speed: 1.5,
             pause_other_media: false,
             interface_language: Some(crate::i18n::Locale::German),

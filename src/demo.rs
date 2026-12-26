@@ -29001,6 +29001,7 @@ mod tests {
                 Stop::Search,
                 Stop::All,
                 Stop::Unread,
+                Stop::Waiting,
                 Stop::Private,
                 Stop::Favorites,
                 Stop::Groups,

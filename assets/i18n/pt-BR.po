@@ -7956,3 +7956,64 @@ msgstr "Mensagem de voz tocando em {chat}"
 
 #~ msgid "Next pinned message"
 #~ msgstr "Próxima mensagem fixada"
+
+#: src/quick_replies.rs
+msgid "Good morning"
+msgstr "Bom dia"
+
+#: src/quick_replies.rs
+msgid "Good afternoon"
+msgstr "Boa tarde"
+
+#: src/quick_replies.rs
+msgid "Good evening"
+msgstr "Boa noite"
+
+#: src/model.rs
+msgctxt "chat filter"
+msgid "To reply"
+msgstr "A responder"
+
+#: src/ui/chats.rs
+msgid "Chats waiting for your reply"
+msgstr "Conversas esperando sua resposta"
+
+#: src/ui/quick_replies.rs
+msgid "Quick replies"
+msgstr "Respostas rápidas"
+
+#: src/ui/quick_replies.rs
+msgid "Manage quick replies…"
+msgstr "Gerenciar respostas rápidas…"
+
+#: src/ui/quick_replies.rs
+msgid "Type / in the message box to pick one. {nome} becomes the person's first name, and {saudação} good morning, afternoon or evening."
+msgstr "Digite / no campo de mensagem para escolher uma. {nome} vira o primeiro nome da pessoa, e {saudação} vira bom dia, boa tarde ou boa noite."
+
+#: src/ui/quick_replies.rs
+msgid "You have {limit} quick replies, the most ZapFast keeps."
+msgstr "Você tem {limit} respostas rápidas, o máximo que o ZapFast guarda."
+
+#: src/ui/quick_replies.rs
+msgid "Shortcut, such as address"
+msgstr "Atalho, como endereço"
+
+#: src/ui/quick_replies.rs
+msgid "{saudação}, {nome}! How can I help?"
+msgstr "{saudação}, {nome}! Como posso ajudar?"
+
+#: src/ui/quick_replies.rs
+msgid "Edit quick reply"
+msgstr "Editar resposta rápida"
+
+#: src/ui/quick_replies.rs
+msgid "Delete quick reply"
+msgstr "Apagar resposta rápida"
+
+#: src/ui/settings.rs
+msgid "Texts you pick by typing / in the message box."
+msgstr "Textos que você escolhe digitando / no campo de mensagem."
+
+#: src/app.rs
+msgid "Another quick reply uses this shortcut."
+msgstr "Outra resposta rápida já usa este atalho."

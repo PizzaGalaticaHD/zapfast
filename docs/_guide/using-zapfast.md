@@ -177,6 +177,19 @@ writes it. The reply appears as one message, not marked as edited. If the
 assistant stops before finishing, that reply does not appear here; your phone
 still shows what it received.
 
+### Quick replies
+
+Type `/` in an empty message box to pick a saved text. Keep typing to narrow
+the list, choose with `↑`/`↓`, and press Enter or Tab: the text goes in the
+box, where you can still change it before sending. Escape closes the list, and
+a message that starts with `/` and finds nothing is sent as typed.
+
+Write them under **Manage quick replies…** in that list, or in **Settings**,
+**Chats**. `{nome}` (or `{name}`) becomes the person's first name and
+`{saudação}` (or `{greeting}`) a greeting for the hour. In a group, or without
+a name, the name is left out. Quick replies are shared by every account and
+stay on this computer.
+
 ## Selecting messages
 
 Choose **Select messages** in the chat's menu (the three dots at the top),
@@ -1244,7 +1257,8 @@ appear at the next refresh, rather than immediately. A failed lookup keeps the
 last confirmed list. Blocking requires WhatsApp's phone/privacy-id mapping;
 if it is unavailable, try again or block the person on your phone.
 
-The chips under the search bar narrow the list to **Unread**, **Private**
+The chips under the search bar narrow the list to **Unread**, **To reply**
+(one-to-one chats where the other person wrote last), **Private**
 (one-to-one chats), **Favorites** (in your phone's order), or **Groups**.
 Followed channels have their own **Channels** chip. **Archived**, in the rail
 on the left above **Settings**, opens the archived chats in the list, and
@@ -1258,6 +1272,8 @@ message or call with, though your phone sends their chats along with the
 others. One stays listed while it is pinned, a favorite, labeled, unread,
 locked, open, or holds an unsent draft. Search still finds them, and the
 first message or call brings one into the list.
+Click the unread badge of a chat to mark it as read without opening it. In the
+menu of a right-click, **Mark as read** opens beside the pointer.
 When the chips do not fit the chat list's width, the row fades at its edge:
 scroll it with the mouse wheel or a touchpad. The label row scrolls the same
 way.

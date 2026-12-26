@@ -35,6 +35,7 @@ pub mod pane;
 pub mod picker;
 mod pix;
 pub mod polls;
+pub mod quick_replies;
 pub mod rail;
 pub(crate) mod reminders;
 mod scam;

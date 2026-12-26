@@ -70,6 +70,7 @@ pub enum Stop {
     CallLinkVoice,
     CallLinkVideo,
     Unread,
+    Waiting,
     Private,
     Favorites,
     Groups,

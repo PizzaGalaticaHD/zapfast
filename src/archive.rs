@@ -443,11 +443,16 @@ const CHAT_JOIN: &str = "FROM chats c
 
 fn chat_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Chat> {
     let content: Option<String> = row.get(10)?;
+    let mut last_answerable = false;
     let last = match content {
         Some(content) => {
             let content: Content = serde_json::from_str(&content).unwrap_or(Content::Unsupported {
                 what: "unreadable".into(),
             });
+            last_answerable = !matches!(
+                content,
+                Content::Revoked | Content::DisappearingTimer { .. }
+            );
             Some(LastMessage {
                 labelled: content.labelled(),
                 from_me: row.get(8)?,
@@ -476,6 +481,7 @@ fn chat_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Chat> {
         muted_until: row.get(7)?,
         locked: row.get(17)?,
         last,
+        last_answerable,
         participants: serde_json::from_str(&participants).unwrap_or_default(),
         read_only: row.get(14)?,
         labels: Vec::new(),
