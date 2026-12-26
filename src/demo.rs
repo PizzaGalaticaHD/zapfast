@@ -25999,8 +25999,9 @@ mod tests {
 
     #[test]
     fn a_double_click_beside_the_bubble_replies() {
+        // Past the controls the hovered bubble shows beside itself.
         let reply = reply_after_double_click("text", |rect, _| {
-            rect.right_center() + egui::vec2(120.0, 0.0)
+            rect.right_center() + egui::vec2(240.0, 0.0)
         });
         assert_eq!(reply.as_deref(), Some("text"));
     }

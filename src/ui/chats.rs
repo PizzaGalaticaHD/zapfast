@@ -3483,6 +3483,7 @@ mod tests {
         ));
         // Read, the same corner is the row again.
         chat.unread = 0;
+        frame(&mut app, &chat, vec![]);
         let actions = click(&mut app, &chat);
         assert!(matches!(actions.as_slice(), [Action::OpenChat(_)]));
     }
