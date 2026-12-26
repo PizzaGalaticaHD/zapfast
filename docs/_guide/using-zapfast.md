@@ -1553,6 +1553,14 @@ With several numbers linked, turning a mouse wheel over your picture moves to
 the next or previous number. The bell beside a number in the account switcher
 mutes all of that number's notifications while it stays connected, and leaves
 its unread chats out of the app icon's badge, as a muted chat's are.
+
+With several numbers linked, searching the chat list also lists **Contacts from
+other accounts**: people saved in another number's contacts whom the number on
+screen has neither saved nor a chat with. Clicking one (or reaching it with the
+arrows and pressing `Enter`) messages them from the number on screen; **Save to
+this account** fills the New contact dialog, and nothing is saved until you
+confirm it there. Contacts of locked chats are never listed.
+
 To keep messages off the screen, turn off **Show message content in
 notifications** in Settings: notifications then say only "New message".
 To hear less from busy chats, set **Limit repeat notifications** in

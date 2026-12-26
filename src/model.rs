@@ -3499,6 +3499,13 @@ pub enum Action {
         size: egui::Vec2,
         pos: Option<egui::Pos2>,
     },
+    /// Opens the New contact dialog filled with a contact saved in another
+    /// account, to save it in the one on screen.
+    SaveToThisAccount {
+        id: ChatId,
+        name: String,
+        first_name: Option<String>,
+    },
     /// Creates and opens a chat for a contact without one.
     StartChat {
         id: ChatId,

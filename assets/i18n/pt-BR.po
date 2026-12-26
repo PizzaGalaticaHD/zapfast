@@ -5506,6 +5506,14 @@ msgstr "Marcar como prioridade"
 msgid "Remove from priority"
 msgstr "Tirar da prioridade"
 
+#: src/ui/chats.rs
+msgid "Contacts from other accounts"
+msgstr "Contatos de outras contas"
+
+#: src/ui/chats.rs
+msgid "Save to this account"
+msgstr "Salvar nesta conta"
+
 #~ msgid "Back to the chats"
 #~ msgstr "Voltar para as conversas"
 

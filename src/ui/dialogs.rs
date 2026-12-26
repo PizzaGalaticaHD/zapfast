@@ -591,7 +591,7 @@ fn new_chat(app: &mut App, ui: &mut egui::Ui) {
                 app.actions.push(Action::ShowDialog(Dialog::NewContact));
             }
             if offer_self {
-                super::chats::self_row(app, ui);
+                super::chats::self_row(app, ui, false);
             }
             if contacts.is_empty() && !offer_self {
                 // No row is drawn to forget the one scrolled into view last.

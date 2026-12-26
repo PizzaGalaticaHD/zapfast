@@ -493,6 +493,26 @@ fn composer_link(text: &str) -> Option<String> {
     crate::safety::first_link(text).filter(|url| crate::safety::preview_url(url).is_some())
 }
 
+/// A contact saved in another linked account, offered by the chat search.
+#[derive(Clone)]
+pub struct OtherContact {
+    /// The number's id, which the account on screen opens a chat with.
+    pub id: ChatId,
+    /// The saved name, as the source account has it.
+    pub name: String,
+    pub first_name: Option<String>,
+    /// What the source account is called in the switcher.
+    pub account: String,
+}
+
+/// The name a contact is saved under: never a profile name, nor a number.
+fn saved_contact_name(contact: &Contact) -> Option<&str> {
+    contact
+        .full_name
+        .as_deref()
+        .filter(|name| !name.is_empty() && !crate::model::is_number_only(name))
+}
+
 /// One chat in the list of every account's unread chats, written in its
 /// own account's names.
 #[derive(Clone, Debug)]
@@ -4355,6 +4375,72 @@ impl App {
             .sort_by_key(|contact| contact.display_name().unwrap_or(&contact.id).to_lowercase());
         contacts.truncate(15);
         contacts
+    }
+
+    /// Contacts saved in the other linked accounts that the search finds,
+    /// offered after the current account's own results (`listed` are its
+    /// contact rows). Only a saved name with a phone number counts, and a
+    /// number saved in two accounts is one row, under the first of them.
+    /// Nobody the account on screen already has (itself, a chat, a saved
+    /// contact, a listed row) is named, nor anyone whose chat is locked in
+    /// any account. An account whose chats have not arrived is left out, as
+    /// which of them are locked is not known yet. Sets, not a lookup per
+    /// contact, as every frame of a search asks.
+    pub fn other_account_contacts(&self, listed: &[&Contact]) -> Vec<OtherContact> {
+        let needle = crate::util::search_key(self.search.trim());
+        if needle.is_empty() || self.accounts.len() < 2 || self.app_lock.is_locked() {
+            return Vec::new();
+        }
+        let current = &self.accounts[self.active];
+        let mut seen: std::collections::HashSet<&str> =
+            current.chats.iter().map(|chat| chat.id.as_str()).collect();
+        seen.extend(
+            current
+                .contacts
+                .values()
+                .filter(|contact| saved_contact_name(contact).is_some())
+                .map(|contact| contact.id.as_str()),
+        );
+        seen.extend(listed.iter().map(|contact| contact.id.as_str()));
+        seen.extend(current.me.as_deref());
+        seen.extend(
+            self.accounts
+                .iter()
+                .flat_map(|account| &account.chats)
+                .filter(|chat| chat.locked)
+                .map(|chat| chat.id.as_str()),
+        );
+        let mut found: Vec<OtherContact> = Vec::new();
+        for account in &self.accounts {
+            if account.id == current.id || account.chats.is_empty() || !account.is_linked() {
+                continue;
+            }
+            let label = account.display_label(self.locale);
+            for contact in account.contacts.values() {
+                let id = contact.id.as_str();
+                let (Some(name), Some(phone)) =
+                    (saved_contact_name(contact), crate::model::phone_of(id))
+                else {
+                    continue;
+                };
+                if seen.contains(id)
+                    || !(self.name_matches(name, &needle)
+                        || crate::util::phone_title_matches(phone, &needle))
+                {
+                    continue;
+                }
+                seen.insert(id);
+                found.push(OtherContact {
+                    id: contact.id.clone(),
+                    name: name.to_owned(),
+                    first_name: contact.first_name().map(str::to_owned),
+                    account: label.clone(),
+                });
+            }
+        }
+        found.sort_by_cached_key(|contact| (self.folded_key(&contact.name), contact.id.clone()));
+        found.truncate(15);
+        found
     }
 
     /// Whether the rail offers every account's unread chats: only with a
@@ -9520,6 +9606,26 @@ impl App {
                     self.mention_start = None;
                     self.focus_composer = true;
                 }
+            }
+            Action::SaveToThisAccount {
+                id,
+                name,
+                first_name,
+            } => {
+                let Some(phone) = crate::model::phone_of(&id) else {
+                    return;
+                };
+                let phone = format!("+{phone}");
+                // Only fills the New contact dialog: nothing is saved until
+                // the reader confirms it there.
+                self.apply(Action::ShowDialog(Dialog::NewContact), ctx);
+                let (first, last) = crate::util::editor_names(&name, first_name.as_deref());
+                self.new_contact_phone = phone;
+                self.new_contact_name = first;
+                self.new_contact_last = last;
+                ctx.memory_mut(|memory| {
+                    memory.request_focus(egui::Id::unique("new-contact-first"));
+                });
             }
             Action::MessageYourself => {
                 if let Some(id) = self.me.clone() {
@@ -29517,6 +29623,198 @@ mod tests {
         assert_eq!(app.search_keys.borrow().len(), 1);
         app.apply(Action::Search(String::new()), &ctx);
         assert!(app.search_keys.borrow().is_empty());
+    }
+
+    fn saved_contact(id: &str, name: &str) -> crate::model::Contact {
+        crate::model::Contact {
+            id: id.into(),
+            full_name: Some(name.into()),
+            saved: true,
+            ..Default::default()
+        }
+    }
+
+    fn keep_contacts(account: &mut Account, people: &[(&str, &str)]) {
+        for (id, name) in people {
+            account
+                .contacts
+                .insert((*id).into(), saved_contact(id, name));
+        }
+    }
+
+    const CORA: &str = "15550000003@s.whatsapp.net";
+
+    /// Two linked accounts, the second called Work with Cora saved in it.
+    fn search_across_accounts(
+        directory: &std::path::Path,
+    ) -> (App, tokio::sync::mpsc::UnboundedReceiver<Command>) {
+        let (mut app, _other) = two_accounts(directory);
+        app.me = Some("15550000000@s.whatsapp.net".into());
+        app.accounts[1].me_name = Some("Work".into());
+        app.accounts[1].chats.push(Chat::new(
+            "15550000099@s.whatsapp.net".into(),
+            "Colleague".into(),
+        ));
+        keep_contacts(&mut app.accounts[1], &[(CORA, "Zed Cora")]);
+        let (backend, commands) = Backend::recording();
+        app.backend = backend;
+        app.search = "zed".into();
+        (app, commands)
+    }
+
+    fn offered_elsewhere(app: &App) -> Vec<(String, String)> {
+        let listed = app.matching_contacts();
+        app.other_account_contacts(&listed)
+            .into_iter()
+            .map(|contact| (contact.name, contact.account))
+            .collect()
+    }
+
+    fn row(name: &str, account: &str) -> (String, String) {
+        (name.into(), account.into())
+    }
+
+    #[test]
+    fn contacts_saved_in_other_accounts_follow_the_search() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _commands) = search_across_accounts(directory.path());
+        assert_eq!(offered_elsewhere(&app), [row("Zed Cora", "Work")]);
+        // The number finds them too, written as digits or formatted.
+        for query in ["15550000003", "+1 555 000 0003"] {
+            app.search = query.into();
+            assert_eq!(offered_elsewhere(&app).len(), 1, "{query}");
+        }
+        app.search = String::new();
+        assert!(offered_elsewhere(&app).is_empty());
+
+        // Not who the account on screen already has, not itself, not a name
+        // that is only a profile's or a number, and not a group.
+        app.search = "zed".into();
+        let talked = "15550000001@s.whatsapp.net";
+        let kept = "15550000002@s.whatsapp.net";
+        app.chats.push(Chat::new(talked.into(), "Ada".into()));
+        keep_contacts(&mut app.accounts[0], &[(kept, "Bea")]);
+        keep_contacts(
+            &mut app.accounts[1],
+            &[
+                (talked, "Zed Ada"),
+                (kept, "Zed Bea"),
+                ("15550000000@s.whatsapp.net", "Zed Me"),
+                ("15550000004@s.whatsapp.net", "15550000004"),
+                ("120363000000000001@g.us", "Zed Group"),
+            ],
+        );
+        app.accounts[1].contacts.insert(
+            "15550000005@s.whatsapp.net".into(),
+            crate::model::Contact {
+                id: "15550000005@s.whatsapp.net".into(),
+                push_name: Some("Zed Profile".into()),
+                ..Default::default()
+            },
+        );
+        assert_eq!(offered_elsewhere(&app), [row("Zed Cora", "Work")]);
+    }
+
+    #[test]
+    fn a_number_saved_in_two_other_accounts_is_one_row() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _commands) = search_across_accounts(directory.path());
+        let mut third = Account::detached(
+            &AppDirs::under(directory.path()),
+            AccountId::parse("3").unwrap(),
+            crate::settings::AccountSettings::default(),
+        )
+        .unwrap()
+        .0;
+        third.link = LinkStatus::Connected;
+        third.me_name = Some("Home".into());
+        third.chats.push(Chat::new(
+            "15550000098@s.whatsapp.net".into(),
+            "Friend".into(),
+        ));
+        keep_contacts(
+            &mut third,
+            &[
+                (CORA, "Zed Cora Home"),
+                ("15550000007@s.whatsapp.net", "Zed Gil"),
+            ],
+        );
+        app.accounts.push(third);
+        assert_eq!(
+            offered_elsewhere(&app),
+            [row("Zed Cora", "Work"), row("Zed Gil", "Home")]
+        );
+    }
+
+    #[test]
+    fn a_locked_contact_of_another_account_is_not_named() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _commands) = search_across_accounts(directory.path());
+        let mut locked = Chat::new(CORA.into(), "Zed Cora".into());
+        locked.locked = true;
+        // Locked where the contact comes from.
+        app.accounts[1].chats.push(locked.clone());
+        assert!(offered_elsewhere(&app).is_empty());
+        // Locked in the account on screen.
+        app.accounts[1].chats.pop();
+        app.chats.push(locked);
+        assert!(offered_elsewhere(&app).is_empty());
+        app.chats.clear();
+        assert_eq!(offered_elsewhere(&app).len(), 1);
+        // Nothing while ZapFast is locked.
+        app.app_lock.lock();
+        assert!(offered_elsewhere(&app).is_empty());
+        app.app_lock.release();
+        // Nor while the account's chats, and so its locks, are not in.
+        app.accounts[1].chats.clear();
+        assert!(offered_elsewhere(&app).is_empty());
+    }
+
+    #[test]
+    fn an_other_accounts_contact_opens_and_saves_in_the_account_on_screen() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, mut commands) = search_across_accounts(directory.path());
+        let ctx = egui::Context::default();
+
+        // Saving only fills the New contact dialog.
+        app.apply(
+            Action::SaveToThisAccount {
+                id: CORA.into(),
+                name: "Zed Cora".into(),
+                first_name: Some("Zed".into()),
+            },
+            &ctx,
+        );
+        assert_eq!(app.dialog, Some(Dialog::NewContact));
+        assert_eq!(app.new_contact_phone, "+15550000003");
+        assert_eq!(app.new_contact_name, "Zed");
+        assert_eq!(app.new_contact_last, "Cora");
+        assert!(!app.new_contact_pending);
+        assert!(
+            !std::iter::from_fn(|| commands.try_recv().ok()).any(|command| matches!(
+                command,
+                Command::NewContact { .. } | Command::SaveContact { .. }
+            )),
+            "nothing is saved before the reader confirms"
+        );
+
+        let name = app.display_name(CORA);
+        assert_ne!(name, "Zed Cora", "the other account's name is not taken");
+        app.apply(
+            Action::StartChat {
+                id: CORA.into(),
+                name,
+                dismiss_dialog: true,
+            },
+            &ctx,
+        );
+        assert_eq!(app.open_chat.as_deref(), Some(CORA));
+        assert!(app.accounts[0].chats.iter().any(|chat| chat.id == CORA));
+        assert!(!app.accounts[1].chats.iter().any(|chat| chat.id == CORA));
+        assert!(
+            std::iter::from_fn(|| commands.try_recv().ok())
+                .any(|command| matches!(command, Command::EnsureChat { chat, .. } if chat == CORA))
+        );
     }
 
     #[test]

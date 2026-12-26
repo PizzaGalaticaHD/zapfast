@@ -77,6 +77,9 @@ pub enum Stop {
     /// One chip in the label row, by its position among the labels.
     Label(u8),
     ManageLabels,
+    /// The search results found in other accounts, each row then its button
+    /// that saves the contact here.
+    OtherContact(u32),
     /// Interactive controls inside the Communities list and overview pane.
     CommunityBack,
     CommunityList(u16),
