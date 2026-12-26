@@ -5555,6 +5555,19 @@ msgid_plural "{count} groups linked to the community."
 msgstr[0] "{count} grupo vinculado à comunidade."
 msgstr[1] "{count} grupos vinculados à comunidade."
 
+#: src/ui/chats.rs
+msgctxt "chat list section"
+msgid "Priority"
+msgstr "Prioridade"
+
+#: src/ui/chats.rs
+msgid "Mark as priority"
+msgstr "Marcar como prioridade"
+
+#: src/ui/chats.rs
+msgid "Remove from priority"
+msgstr "Tirar da prioridade"
+
 #~ msgid "Back to the chats"
 #~ msgstr "Voltar para as conversas"
 

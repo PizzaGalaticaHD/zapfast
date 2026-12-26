@@ -97,6 +97,8 @@ use crate::outgoing_media::encode_jpeg;
 use crate::paths::AccountDirs;
 use crate::privacy::{self, PrivacyChoice, PrivacyKind};
 
+/// Most unread mentions read for one chat, to tell who sent them.
+const UNREAD_MENTIONS: usize = 50;
 /// Delay after the last history chunk before sync is complete.
 const SYNC_QUIET: Duration = Duration::from_secs(20);
 /// Profile-picture cache lifetime.
@@ -3293,7 +3295,8 @@ impl Worker {
         }
     }
 
-    /// Resolves phone numbers in chat-row previews.
+    /// Resolves what the archive's row leaves out: phone numbers in the
+    /// preview, the labels, and the unread messages that mention us.
     fn polish_chat(&self, chat: &mut Chat) {
         if let Some(last) = chat.last.as_mut() {
             last.summary = self.pn_tokens(&last.summary);
@@ -3305,10 +3308,17 @@ impl Worker {
                 .into_iter()
                 .flatten()
                 .collect();
-            chat.unread_mention = self
+            let mentions = self
                 .archive
-                .unread_mention(&chat.id, chat.unread, &ours)
+                .unread_mentions(&chat.id, chat.unread, &ours, UNREAD_MENTIONS)
                 .unwrap_or_default();
+            chat.unread_mention = mentions.first().map(|(id, _)| id.clone());
+            for (_, sender) in mentions {
+                let sender = self.canonical_str(&sender);
+                if !chat.unread_mentioners.contains(&sender) {
+                    chat.unread_mentioners.push(sender);
+                }
+            }
         }
     }
 

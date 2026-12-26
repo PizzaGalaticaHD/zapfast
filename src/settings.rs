@@ -1056,6 +1056,10 @@ pub struct AccountSettings {
     /// The chip the Calls page last showed, as
     /// [`crate::model::CallFilter::key`] writes it; `None` shows every call.
     pub call_filter: Option<String>,
+    /// People marked as a priority: their unread messages, and the groups
+    /// where they mention us, wait in a section above every other chat, and
+    /// they notify even with this account's bell off. Local to this computer.
+    pub priority_contacts: Vec<String>,
 }
 
 impl Default for AccountSettings {
@@ -1072,6 +1076,7 @@ impl Default for AccountSettings {
             history_prefetch: false,
             list_filter: None,
             call_filter: None,
+            priority_contacts: Vec::new(),
         }
     }
 }
@@ -1090,6 +1095,7 @@ impl AccountSettings {
             history_prefetch: false,
             list_filter: None,
             call_filter: None,
+            priority_contacts: Vec::new(),
         }
     }
 
