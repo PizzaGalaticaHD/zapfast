@@ -250,14 +250,14 @@ msgid "90 days"
 msgstr "90 dias"
 
 #: src/util.rs:325
-#, fuzzy, rust-format
+#, rust-format
 msgid "{name} turned off disappearing messages"
-msgstr "Mensagens temporárias"
+msgstr "{name} desativou as mensagens temporárias"
 
 #: src/util.rs:329
 #, rust-format
 msgid "{name} changed the disappearing messages setting to {duration}"
-msgstr ""
+msgstr "{name} mudou a duração das mensagens temporárias para {duration}"
 
 #: src/util.rs:356
 #, rust-format
@@ -419,9 +419,8 @@ msgid "No favorites yet"
 msgstr "Ainda não há favoritas"
 
 #: src/ui/chats.rs:1100 src/ui/chats.rs:1970 src/ui/dialogs.rs:352
-#, fuzzy
 msgid "Locked chats"
-msgstr "Conversa trancada"
+msgstr "Conversas trancadas"
 
 #: src/ui/chats.rs:1406 src/app.rs:3078
 msgid "Message yourself"
@@ -430,12 +429,11 @@ msgstr "Envie uma mensagem para você mesmo"
 #: src/ui/chats.rs:1620 src/ui/conversation.rs:1008
 #, rust-format
 msgid "{name} is recording audio…"
-msgstr ""
+msgstr "{name} está gravando áudio…"
 
 #: src/ui/chats.rs:1625 src/ui/conversation.rs:1028
-#, fuzzy
 msgid "recording audio…"
-msgstr "Enviando o pacote de figurinhas…"
+msgstr "gravando áudio…"
 
 #: src/ui/chats.rs:1639
 msgid "Draft:"
@@ -466,9 +464,8 @@ msgid "Clear chat"
 msgstr "Limpar conversa"
 
 #: src/ui/chats.rs:1746 src/ui/chats.rs:2235
-#, fuzzy
 msgid "Delete chat"
-msgstr "Apagar conversa?"
+msgstr "Apagar conversa"
 
 #: src/ui/chats.rs:1756 src/ui/chats.rs:2323 src/ui/conversation.rs:10859
 #: src/ui/call.rs:529
@@ -481,43 +478,39 @@ msgstr "Etiquetas"
 
 #: src/ui/chats.rs:2093
 msgid "Mark as read"
-msgstr ""
+msgstr "Marcar como lida"
 
 #: src/ui/chats.rs:2103
 msgid "Mark as unread"
-msgstr ""
+msgstr "Marcar como não lida"
 
 #: src/ui/chats.rs:2109 src/ui/conversation.rs:673
 msgid "Unpin"
-msgstr ""
+msgstr "Desafixar"
 
 #: src/ui/chats.rs:2111 src/ui/conversation.rs:675
 msgid "Pin to top"
-msgstr ""
+msgstr "Fixar no topo"
 
 #: src/ui/chats.rs:2136 src/ui/conversation.rs:678
-#, fuzzy
 msgid "Unarchive"
-msgstr "Arquivadas"
+msgstr "Desarquivar"
 
 #: src/ui/chats.rs:2138 src/ui/conversation.rs:680
-#, fuzzy
 msgid "Archive"
-msgstr "Arquivadas"
+msgstr "Arquivar"
 
 #: src/ui/chats.rs:2164 src/ui/conversation.rs:10857 src/ui/call.rs:522
 msgid "Unmute"
 msgstr "Ativar som"
 
 #: src/ui/chats.rs:2175
-#, fuzzy
 msgid "Unlock chat"
-msgstr "Conversa trancada"
+msgstr "Destrancar conversa"
 
 #: src/ui/chats.rs:2177 src/ui/dialogs.rs:458
-#, fuzzy
 msgid "Lock chat"
-msgstr "Conversa trancada"
+msgstr "Trancar conversa"
 
 #: src/ui/chats.rs:2201 src/ui/conversation.rs:684 src/ui/conversation.rs:9777
 msgid "Copy number"
@@ -525,17 +518,15 @@ msgstr "Copiar número"
 
 #: src/ui/chats.rs:2210 src/ui/conversation.rs:671
 msgid "Info"
-msgstr ""
+msgstr "Dados"
 
 #: src/ui/chats.rs:2262
-#, fuzzy
 msgid "Default"
-msgstr "Usar o padrão"
+msgstr "Padrão"
 
 #: src/ui/chats.rs:2263
-#, fuzzy
 msgid "System sound"
-msgstr "Sistema"
+msgstr "Som do sistema"
 
 #: src/ui/chats.rs:2264
 msgid "No sound"
@@ -543,29 +534,27 @@ msgstr "Sem som"
 
 #: src/ui/chats.rs:2274
 msgid "Custom"
-msgstr ""
+msgstr "Personalizado"
 
 #: src/ui/chats.rs:2279 src/ui/settings.rs:2005
 msgid "Choose a file…"
 msgstr "Escolher um arquivo…"
 
 #: src/ui/chats.rs:2286
-#, fuzzy
 msgid "Notification sound"
-msgstr "Notificações"
+msgstr "Som de notificação"
 
 #: src/ui/chats.rs:2313
-#, fuzzy
 msgid "8 hours"
-msgstr "24 horas"
+msgstr "8 horas"
 
 #: src/ui/chats.rs:2317
 msgid "1 week"
-msgstr ""
+msgstr "1 semana"
 
 #: src/ui/chats.rs:2320
 msgid "Always"
-msgstr ""
+msgstr "Sempre"
 
 #: src/ui/conversation.rs:264
 #, rust-format
@@ -574,11 +563,11 @@ msgstr "Mensagem fixada {index} de {count}: {text}"
 
 #: src/ui/conversation.rs:308
 msgid "Your chats appear on the left as they load."
-msgstr ""
+msgstr "Suas conversas aparecem à esquerda conforme são carregadas."
 
 #: src/ui/conversation.rs:310
 msgid "Select a chat on the left."
-msgstr ""
+msgstr "Selecione uma conversa à esquerda."
 
 #: src/ui/conversation.rs:320
 msgid "Ctrl+K to search · ? for keyboard shortcuts"
@@ -590,16 +579,15 @@ msgstr "Selecionar mensagens"
 
 #: src/ui/conversation.rs:665
 msgid "More"
-msgstr ""
+msgstr "Mais"
 
 #: src/ui/conversation.rs:682
 msgid "Export chat…"
-msgstr ""
+msgstr "Exportar conversa…"
 
 #: src/ui/conversation.rs:685
-#, fuzzy
 msgid "Close chat"
-msgstr "Limpar conversa"
+msgstr "Fechar conversa"
 
 #: src/ui/conversation.rs:686 src/ui/conversation.rs:908 src/ui/pane.rs:224
 msgid "Search messages"
@@ -612,12 +600,11 @@ msgstr "Desligar"
 #: src/ui/conversation.rs:1012
 #, rust-format
 msgid "{names} and {last} are recording audio…"
-msgstr ""
+msgstr "{names} e {last} estão gravando áudio…"
 
 #: src/ui/conversation.rs:1514
-#, fuzzy
 msgid "You blocked this contact"
-msgstr "Você saiu deste canal"
+msgstr "Você bloqueou este contato"
 
 #: src/ui/conversation.rs:1526
 msgid "You left this channel"
@@ -673,19 +660,19 @@ msgstr "Adicione uma legenda"
 
 #: src/ui/conversation.rs:1935
 msgid "Bold"
-msgstr ""
+msgstr "Negrito"
 
 #: src/ui/conversation.rs:1936
 msgid "Italic"
-msgstr ""
+msgstr "Itálico"
 
 #: src/ui/conversation.rs:1937
 msgid "Strikethrough"
-msgstr ""
+msgstr "Tachado"
 
 #: src/ui/conversation.rs:1938
 msgid "Monospace"
-msgstr ""
+msgstr "Monoespaçado"
 
 #: src/ui/conversation.rs:2112
 msgid ""
@@ -735,28 +722,27 @@ msgid "Discard voice message"
 msgstr "Descartar mensagem de voz"
 
 #: src/ui/conversation.rs:2384
-#, fuzzy, rust-format
+#, rust-format
 msgid "Cancel sending {name}"
-msgstr "Dados da mensagem"
+msgstr "Cancelar o envio de {name}"
 
 #: src/ui/conversation.rs:2392
-#, fuzzy, rust-format
+#, rust-format
 msgid "Sending {name}"
-msgstr "Dados da mensagem"
+msgstr "Enviando {name}"
 
 #: src/ui/conversation.rs:2398
 #, rust-format
 msgid "{time} left"
-msgstr ""
+msgstr "faltam {time}"
 
 #: src/ui/conversation.rs:2534
-#, fuzzy
 msgid "Loading preview…"
-msgstr "Carregando…"
+msgstr "Carregando a prévia…"
 
 #: src/ui/conversation.rs:2545
 msgid "Remove link preview"
-msgstr ""
+msgstr "Remover a prévia do link"
 
 #: src/ui/conversation.rs:2862
 msgid "You pinned a message"
@@ -815,9 +801,8 @@ msgid "Message info"
 msgstr "Dados da mensagem"
 
 #: src/ui/conversation.rs:6954
-#, fuzzy
 msgid "Remove reaction"
-msgstr "Remover sua reação"
+msgstr "Remover reação"
 
 #: src/ui/conversation.rs:7019 src/ui/conversation.rs:7364
 msgid "Reply privately"
@@ -918,31 +903,29 @@ msgstr "Reagir com qualquer emoji"
 #: src/ui/conversation.rs:7460 src/ui/conversation.rs:7866
 #, rust-format
 msgid "{option}, unavailable: {reason}"
-msgstr ""
+msgstr "{option}, indisponível: {reason}"
 
 #: src/ui/conversation.rs:7708
 #, rust-format
 msgid "Card {number}: {button}"
-msgstr ""
+msgstr "Cartão {number}: {button}"
 
 #: src/ui/conversation.rs:7750
-#, fuzzy
 msgid "Go to replied message"
-msgstr "Nenhuma mensagem com estrela"
+msgstr "Ir para a mensagem respondida"
 
 #: src/ui/conversation.rs:7761
 #, rust-format
 msgid "Info about {name}"
-msgstr ""
+msgstr "Informações sobre {name}"
 
 #: src/ui/conversation.rs:7839
-#, fuzzy
 msgid "Only messages you sent"
-msgstr "Nenhuma mensagem encontrada"
+msgstr "Somente mensagens enviadas por você"
 
 #: src/ui/conversation.rs:7841
 msgid "The time limit has passed"
-msgstr ""
+msgstr "O prazo já passou"
 
 #: src/ui/conversation.rs:8370
 #, rust-format
@@ -1009,42 +992,37 @@ msgid "Save all…"
 msgstr "Salvar tudo…"
 
 #: src/ui/conversation.rs:9260 src/ui/conversation.rs:10328
-#, fuzzy
 msgid "Download failed. Click to retry."
-msgstr "Baixar arquivos automaticamente"
+msgstr "Falha no download. Clique para tentar de novo."
 
 #: src/ui/conversation.rs:9403 src/ui/dialogs.rs:225
-#, fuzzy
 msgid "Sending reply…"
-msgstr "Enviando o pacote de figurinhas…"
+msgstr "Enviando resposta…"
 
 #: src/ui/conversation.rs:9404 src/ui/dialogs.rs:227
-#, fuzzy
 msgid "Connect to WhatsApp to reply"
-msgstr "Conecte-se ao WhatsApp para criar um grupo."
+msgstr "Conecte-se ao WhatsApp para responder"
 
 #: src/ui/conversation.rs:9405
 msgid "This conversation is read-only"
-msgstr ""
+msgstr "Esta conversa é somente para leitura"
 
 #: src/ui/conversation.rs:9406
 msgid "Reply options are for the recipient"
-msgstr ""
+msgstr "As opções de resposta são para o destinatário"
 
 #: src/ui/conversation.rs:9407
-#, fuzzy
 msgid "Open this option in WhatsApp Web or on your phone"
-msgstr "Abra o WhatsApp no seu celular para acompanhá-la."
+msgstr "Abra esta opção no WhatsApp Web ou no celular"
 
 #: src/ui/conversation.rs:9586
 #, rust-format
 msgid "Send reply: {label}"
-msgstr ""
+msgstr "Enviar resposta: {label}"
 
 #: src/ui/conversation.rs:9590 src/ui/login.rs:307
-#, fuzzy
 msgid "Copy code"
-msgstr "Copiar texto"
+msgstr "Copiar código"
 
 #: src/ui/conversation.rs:9776 src/ui/dialogs.rs:2051
 msgid "Message"
@@ -1071,9 +1049,8 @@ msgid "Fill the window"
 msgstr "Preencher a janela"
 
 #: src/ui/conversation.rs:11669
-#, fuzzy
 msgid "Cancel selection"
-msgstr "Cancelar (Esc)"
+msgstr "Cancelar seleção"
 
 #: src/ui/conversation.rs:11678 src/ui/new_group.rs:146
 #, rust-format
@@ -1083,14 +1060,12 @@ msgstr[0] "{count} selecionado"
 msgstr[1] "{count} selecionados"
 
 #: src/ui/conversation.rs:11692
-#, fuzzy
 msgid "Forward…"
-msgstr "Encaminhar"
+msgstr "Encaminhar…"
 
 #: src/ui/conversation.rs:11708
-#, fuzzy
 msgid "Delete…"
-msgstr "Apagar"
+msgstr "Apagar…"
 
 #: src/ui/conversation.rs:13594
 msgid "View once"
@@ -1101,9 +1076,8 @@ msgid "The recipient can open this photo only once, on their phone."
 msgstr "Quem receber poderá abrir esta foto apenas uma vez, no celular."
 
 #: src/ui/dialogs.rs:179
-#, fuzzy
 msgid "Choose an option"
-msgstr "Escolher um arquivo…"
+msgstr "Escolha uma opção"
 
 #: src/ui/dialogs.rs:198 src/ui/dialogs.rs:899 src/ui/dialogs.rs:1231
 #: src/ui/dialogs.rs:1283 src/ui/locations.rs:27 src/ui/message_info.rs:28
@@ -1113,54 +1087,53 @@ msgid "Close"
 msgstr "Fechar"
 
 #: src/ui/dialogs.rs:209
-#, fuzzy
 msgid "This list is no longer available."
-msgstr "Esta mensagem não está mais disponível."
+msgstr "Esta lista não está mais disponível."
 
 #: src/ui/dialogs.rs:223
 msgid "This list can no longer receive replies."
-msgstr ""
+msgstr "Esta lista não aceita mais respostas."
 
 #: src/ui/dialogs.rs:350
-#, fuzzy
 msgid "Set up locked chats"
-msgstr "Conversa trancada"
+msgstr "Configurar conversas trancadas"
 
 #: src/ui/dialogs.rs:358
 msgid ""
 "Choose a local code to open the Locked tab. It is separate from your phone's "
 "code. This hides chats in ZapFast, it does not add another encryption layer."
 msgstr ""
+"Escolha um código local para abrir a aba Trancadas. Ele é diferente do "
+"código do celular. Isso oculta conversas no ZapFast, mas não acrescenta "
+"outra camada de criptografia."
 
 #: src/ui/dialogs.rs:363
 msgid ""
 "Enter your local ZapFast code. Leaving the Locked tab or closing the window "
 "locks it again."
 msgstr ""
+"Digite o seu código local do ZapFast. Ao sair da aba Trancadas ou fechar a "
+"janela, ela é trancada de novo."
 
 #: src/ui/dialogs.rs:374
-#, fuzzy
 msgid "Local code"
-msgstr "Código das conversas trancadas"
+msgstr "Código local"
 
 #: src/ui/dialogs.rs:386
-#, fuzzy
 msgid "Confirm code"
-msgstr "Código-fonte"
+msgstr "Confirmar código"
 
 #: src/ui/dialogs.rs:398
-#, fuzzy
 msgid "That code did not match. Try again."
-msgstr "Não foi possível criar o grupo. Tente novamente."
+msgstr "Os códigos não coincidem. Tente de novo."
 
 #: src/ui/dialogs.rs:407
 msgid "Set code and open"
-msgstr ""
+msgstr "Definir código e abrir"
 
 #: src/ui/dialogs.rs:409
-#, fuzzy
 msgid "Open locked chats"
-msgstr "Conversa trancada"
+msgstr "Abrir conversas trancadas"
 
 #: src/ui/dialogs.rs:420 src/ui/dialogs.rs:472 src/ui/dialogs.rs:1212
 #: src/ui/dialogs.rs:1428 src/ui/dialogs.rs:1631 src/ui/dialogs.rs:1720
@@ -1172,9 +1145,8 @@ msgid "Cancel"
 msgstr "Cancelar"
 
 #: src/ui/dialogs.rs:443
-#, fuzzy
 msgid "Lock this chat?"
-msgstr "esta conversa"
+msgstr "Trancar esta conversa?"
 
 #: src/ui/dialogs.rs:449
 msgid ""
@@ -1182,11 +1154,14 @@ msgid ""
 "search, unread badges, and notifications. The lock status also syncs to your "
 "phone. Open Locked with a separate local ZapFast code to read it."
 msgstr ""
+"A conversa vai para a aba Trancadas e deixa de aparecer na lista de "
+"conversas, na busca, nos contadores de não lidas e nas notificações. O "
+"estado de trancada também é sincronizado com o celular. Para ler, abra "
+"Trancadas com um código local do ZapFast, separado."
 
 #: src/ui/dialogs.rs:489
-#, fuzzy
 msgid "New chat"
-msgstr "Nova chamada"
+msgstr "Nova conversa"
 
 #: src/ui/dialogs.rs:491 src/ui/new_group.rs:91
 msgid "Search contacts"
@@ -1263,21 +1238,26 @@ msgid "About"
 msgstr "Sobre"
 
 #: src/ui/dialogs.rs:1032
-#, fuzzy, rust-format
+#, rust-format
 msgid "Version {version}"
-msgstr "Atualizar para {version}"
+msgstr "Versão {version}"
 
 #: src/ui/dialogs.rs:1042
 msgid ""
 "A native WhatsApp client written in Rust with egui. It connects through "
 "whatsapp-rust. Messages are end-to-end encrypted on this device."
 msgstr ""
+"Um cliente nativo do WhatsApp, escrito em Rust com egui. Ele se conecta pelo "
+"whatsapp-rust. As mensagens são criptografadas de ponta a ponta neste "
+"dispositivo."
 
 #: src/ui/dialogs.rs:1051
 msgid ""
 "This is an unofficial client. Using it may be against WhatsApp's terms of "
 "service and could get an account suspended."
 msgstr ""
+"Este é um cliente não oficial. Usá-lo pode violar os termos de serviço do "
+"WhatsApp e levar à suspensão da conta."
 
 #: src/ui/dialogs.rs:1060 src/ui/settings.rs:889 src/ui/settings.rs:1858
 msgid "Source code"
@@ -1327,14 +1307,12 @@ msgid "Clear chat?"
 msgstr "Limpar conversa?"
 
 #: src/ui/dialogs.rs:1145 src/ui/dialogs.rs:1157
-#, fuzzy
 msgid "Group invite"
-msgstr "Informações do grupo"
+msgstr "Convite para grupo"
 
 #: src/ui/dialogs.rs:1149
-#, fuzzy
 msgid "Looking up the group…"
-msgstr "Criando o grupo…"
+msgstr "Procurando o grupo…"
 
 #: src/ui/dialogs.rs:1166 src/ui/info.rs:501
 #, rust-format
@@ -1345,26 +1323,23 @@ msgstr[1] "{} membros"
 
 #: src/ui/dialogs.rs:1184
 msgid "An admin must approve your request before you join."
-msgstr ""
+msgstr "Um administrador precisa aprovar seu pedido antes de você entrar."
 
 #: src/ui/dialogs.rs:1194
-#, fuzzy
 msgid "Open chat"
-msgstr "Limpar conversa"
+msgstr "Abrir conversa"
 
 #: src/ui/dialogs.rs:1195
 msgid "Request to join"
-msgstr ""
+msgstr "Pedir para entrar"
 
 #: src/ui/dialogs.rs:1196
-#, fuzzy
 msgid "Join group"
-msgstr "Novo grupo"
+msgstr "Entrar no grupo"
 
 #: src/ui/dialogs.rs:1199
-#, fuzzy
 msgid "Joining…"
-msgstr "Tocando…"
+msgstr "Entrando…"
 
 #: src/ui/dialogs.rs:1252
 msgid "Downloading the pack…"
@@ -1541,21 +1516,23 @@ msgstr ""
 
 #: src/ui/dialogs.rs:1659
 msgid "Reset the invite link?"
-msgstr ""
+msgstr "Redefinir o link de convite?"
 
 #: src/ui/dialogs.rs:1665
 msgid ""
 "The current link will stop working, and nobody can join with it any more. A "
 "new link replaces it."
 msgstr ""
+"O link atual deixará de funcionar e ninguém mais poderá entrar por ele. Um "
+"novo link o substituirá."
 
 #: src/ui/dialogs.rs:1674 src/ui/info.rs:1770
 msgid "Reset link"
-msgstr ""
+msgstr "Redefinir link"
 
 #: src/ui/dialogs.rs:1691
 msgid "Remove from the group?"
-msgstr ""
+msgstr "Remover do grupo?"
 
 #: src/ui/dialogs.rs:1697
 #, rust-format
@@ -1563,6 +1540,8 @@ msgid ""
 "{name} will no longer receive messages from {group}. You can add them again "
 "later."
 msgstr ""
+"{name} não vai mais receber mensagens de {group}. Você pode adicionar essa "
+"pessoa de novo depois."
 
 #: src/ui/dialogs.rs:1740
 msgid "Leave this channel?"
@@ -1589,27 +1568,28 @@ msgstr "Sair do grupo e arquivar"
 
 #: src/ui/dialogs.rs:1802
 msgid "Link with a phone number"
-msgstr ""
+msgstr "Conectar com número de telefone"
 
 #: src/ui/dialogs.rs:1808
 msgid ""
 "Enter the WhatsApp phone number with its country code. Do not include a plus "
 "sign or leading zero. You will get a code to enter on the phone."
 msgstr ""
+"Digite o número de telefone do WhatsApp com o código do país. Não inclua o "
+"sinal de mais nem zero à esquerda. Você receberá um código para digitar no "
+"celular."
 
 #: src/ui/dialogs.rs:1857
 msgid "Enter the whole number, starting with the country code"
-msgstr ""
+msgstr "Digite o número completo, começando pelo código do país"
 
 #: src/ui/dialogs.rs:1864
-#, fuzzy
 msgid "Get a code"
-msgstr "Código secreto"
+msgstr "Gerar código"
 
 #: src/ui/dialogs.rs:1890
-#, fuzzy
 msgid "New contact"
-msgstr "Adicionar contato"
+msgstr "Novo contato"
 
 #: src/ui/dialogs.rs:1895
 msgid ""
@@ -1617,36 +1597,37 @@ msgid ""
 "or leave it blank to message the number without saving it. WhatsApp uses the "
 "first name as the display name."
 msgstr ""
+"Digite um número de telefone com o código do país. Adicione um nome para "
+"salvar o contato ou deixe em branco para enviar mensagem ao número sem "
+"salvá-lo. O WhatsApp usa o primeiro nome como nome de exibição."
 
 #: src/ui/dialogs.rs:1954
-#, fuzzy
 msgid "First name"
-msgstr "Primeira câmera"
+msgstr "Nome"
 
 #: src/ui/dialogs.rs:1955
-#, fuzzy
 msgid "Surname"
-msgstr "Seu nome"
+msgstr "Sobrenome"
 
 #: src/ui/dialogs.rs:2014
 msgid "Also save to your phone's contacts"
 msgstr "Salvar também nos contatos do seu celular"
 
 #: src/ui/dialogs.rs:2024 src/ui/dialogs.rs:2033
-#, fuzzy
 msgid "Checking the number…"
-msgstr "Criando o grupo…"
+msgstr "Verificando o número…"
 
 #: src/ui/dialogs.rs:2037
 msgid ""
 "Enter a phone number with its country code, using only digits, spaces, "
 "hyphens and brackets"
 msgstr ""
+"Digite um número de telefone com o código do país, usando apenas dígitos, "
+"espaços, hifens e parênteses"
 
 #: src/ui/dialogs.rs:2043
-#, fuzzy
 msgid "Save contact"
-msgstr "Pesquisar contatos"
+msgstr "Salvar contato"
 
 #: src/ui/locations.rs:36
 msgid "Paste a map link or coordinates"
@@ -1863,9 +1844,8 @@ msgid "Show when you are typing"
 msgstr "Mostrar quando você está digitando"
 
 #: src/ui/settings.rs:593
-#, fuzzy
 msgid "Blocked contacts"
-msgstr "Todos os contatos"
+msgstr "Contatos bloqueados"
 
 #: src/ui/settings.rs:599
 msgid "Manage"
@@ -2134,9 +2114,8 @@ msgid "Turn off"
 msgstr "Desativar"
 
 #: src/ui/settings.rs:1149
-#, fuzzy
 msgid "Open themes folder"
-msgstr "Abrir pasta"
+msgstr "Abrir a pasta de temas"
 
 #: src/ui/settings.rs:1160
 msgid "How to make a theme"
@@ -2449,8 +2428,8 @@ msgstr "Nenhuma chamada encontrada"
 #, rust-format
 msgid "{} participant"
 msgid_plural "{} participants"
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "{} participante"
+msgstr[1] "{} participantes"
 
 #: src/ui/calls.rs:554
 msgid "Frequently contacted"
@@ -2487,7 +2466,7 @@ msgstr "Conversa trancada"
 
 #: src/app/calls.rs:377
 msgid "Unblock this contact to call them."
-msgstr ""
+msgstr "Desbloqueie este contato para ligar."
 
 #: src/app/calls.rs:405 src/app/calls.rs:686
 msgid "Hang up the current call first"
@@ -2632,6 +2611,8 @@ msgid ""
 "Saved {path}. Messages: {messages}; attachments: {files}; unavailable: "
 "{missing}."
 msgstr ""
+"{path} salvo. Mensagens: {messages}; anexos: {files}; indisponíveis: "
+"{missing}."
 
 #: src/app.rs:4499
 msgid "Loading chat history"
@@ -2664,48 +2645,43 @@ msgstr ""
 "celular."
 
 #: src/app.rs:4913
-#, fuzzy
 msgid "Connect to WhatsApp to change disappearing messages."
-msgstr "Conecte-se ao WhatsApp para alterar a privacidade da sua conta."
+msgstr "Conecte-se ao WhatsApp para alterar as mensagens temporárias."
 
 #: src/app.rs:4919
-#, fuzzy
 msgid "Could not change disappearing messages."
-msgstr "Mensagens temporárias"
+msgstr "Não foi possível alterar as mensagens temporárias."
 
 #: src/app.rs:4924
-#, fuzzy
 msgid "Only admins can change disappearing messages."
-msgstr "Mensagens temporárias"
+msgstr "Somente administradores podem alterar as mensagens temporárias."
 
 #: src/app.rs:4961
-#, fuzzy
 msgid "Connect to WhatsApp to archive this chat"
-msgstr "Conecte-se ao WhatsApp para criar um grupo."
+msgstr "Conecte-se ao WhatsApp para arquivar esta conversa"
 
 #: src/app.rs:4965
-#, fuzzy
 msgid "Connect to WhatsApp to unarchive this chat"
-msgstr "Conecte-se ao WhatsApp para criar um grupo."
+msgstr "Conecte-se ao WhatsApp para desarquivar esta conversa"
 
 #: src/app.rs:4968
-#, fuzzy
 msgid "Could not read this chat. Try again"
-msgstr "Não foi possível criar o grupo. Tente novamente."
+msgstr "Não foi possível ler esta conversa. Tente de novo"
 
 #: src/app.rs:4972
-#, fuzzy
 msgid "Could not confirm archiving on WhatsApp. Try again"
-msgstr "Não foi possível criar o grupo. Tente novamente."
+msgstr "Não foi possível confirmar o arquivamento no WhatsApp. Tente de novo"
 
 #: src/app.rs:4976
-#, fuzzy
 msgid "Could not confirm unarchiving on WhatsApp. Try again"
-msgstr "Não foi possível criar o grupo. Tente novamente."
+msgstr ""
+"Não foi possível confirmar o desarquivamento no WhatsApp. Tente de novo"
 
 #: src/app.rs:4980
 msgid "WhatsApp updated this chat, but ZapFast could not save the change"
 msgstr ""
+"O WhatsApp atualizou esta conversa, mas o ZapFast não conseguiu salvar a "
+"mudança"
 
 #: src/app.rs:5068
 msgid "Connecting"
@@ -2713,7 +2689,7 @@ msgstr "Conectando"
 
 #: src/app.rs:5736 src/app.rs:7363
 msgid "Unblock this contact to send messages."
-msgstr ""
+msgstr "Desbloqueie este contato para enviar mensagens."
 
 #: src/app.rs:5740
 msgid "Not sent: ZapFast is not connected to WhatsApp."
@@ -2753,18 +2729,16 @@ msgid "You have {limit} labels, the most ZapFast keeps."
 msgstr "Você tem {limit} etiquetas, o máximo que o ZapFast guarda."
 
 #: src/app.rs:9446
-#, fuzzy
 msgid "No chat open"
-msgstr "Código das conversas trancadas"
+msgstr "Nenhuma conversa aberta"
 
 #: src/app.rs:9474
-#, fuzzy
 msgid "Loading the replied message"
-msgstr "Recarregar mensagens anteriores"
+msgstr "Carregando a mensagem respondida"
 
 #: src/app.rs:9784
 msgid "Invite link copied"
-msgstr ""
+msgstr "Link de convite copiado"
 
 #. Translators: an announcement from an account that is not on screen:
 #. the account's name, then what it announced.
@@ -2775,14 +2749,14 @@ msgstr "{}: {}"
 
 #: src/app.rs:10174
 msgid "The old link no longer works. Here is a new one."
-msgstr ""
+msgstr "O link antigo não funciona mais. Aqui está um novo."
 
 #: src/app.rs:10216
 #, rust-format
 msgid "{count} person added to the group"
 msgid_plural "{count} people added to the group"
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "{count} pessoa adicionada ao grupo"
+msgstr[1] "{count} pessoas adicionadas ao grupo"
 
 #: src/app.rs:10276
 msgid "This file is no longer on this computer. Download it again."
@@ -2801,9 +2775,8 @@ msgid "This video opens in your system player"
 msgstr "Este vídeo abre no player do sistema"
 
 #: src/app.rs:11146 src/app.rs:11206
-#, fuzzy
 msgid "Replied message not found"
-msgstr "Nenhuma mensagem encontrada"
+msgstr "Mensagem respondida não encontrada"
 
 #: src/app.rs:11836
 msgid "Copied image"
@@ -2921,17 +2894,15 @@ msgstr "Excluir esta etiqueta. As conversas dela mantêm as mensagens."
 
 #: src/ui/picker.rs:140
 msgid "Emoji"
-msgstr ""
+msgstr "Emoji"
 
 #: src/ui/picker.rs:477
-#, fuzzy
 msgid "React to message"
-msgstr "Selecionar mensagens"
+msgstr "Reagir à mensagem"
 
 #: src/ui/picker.rs:488
-#, fuzzy
 msgid "Close reactions"
-msgstr "Fechar pesquisa"
+msgstr "Fechar reações"
 
 #: src/ui/picker.rs:667
 msgid "Search emoji"
@@ -2942,21 +2913,20 @@ msgid "Search GIFs via GIPHY"
 msgstr "Buscar GIFs no GIPHY"
 
 #: src/ui/picker.rs:1070
-#, fuzzy
 msgid "Searching…"
-msgstr "Salvando…"
+msgstr "Pesquisando…"
 
 #: src/ui/picker.rs:1157 src/ui/mod.rs:656
 msgid "Retry"
-msgstr ""
+msgstr "Tentar de novo"
 
 #: src/ui/picker.rs:1159
 msgid "Load more"
-msgstr ""
+msgstr "Carregar mais"
 
 #: src/ui/picker.rs:1170
 msgid "Search for a GIF or browse trending results."
-msgstr ""
+msgstr "Pesquise um GIF ou veja os que estão em alta."
 
 #: src/ui/picker.rs:1283
 msgid "Recent"
@@ -3332,14 +3302,12 @@ msgid "Not linked"
 msgstr "Não conectado"
 
 #: src/ui/accounts.rs:203 src/ui/accounts.rs:321
-#, fuzzy
 msgid "Mute notifications"
-msgstr "Notificações"
+msgstr "Silenciar notificações"
 
 #: src/ui/accounts.rs:319
-#, fuzzy
 msgid "Unmute notifications"
-msgstr "Limitar notificações repetidas"
+msgstr "Reativar notificações"
 
 #: src/ui/accounts.rs:335
 #, rust-format
@@ -3347,14 +3315,12 @@ msgid "{count} unread chats"
 msgstr "Conversas não lidas: {count}"
 
 #: src/ui/accounts.rs:341
-#, fuzzy
 msgid "notifications muted"
-msgstr "Notificações"
+msgstr "notificações silenciadas"
 
 #: src/ui/accounts.rs:375
-#, fuzzy
 msgid "Use another account"
-msgstr "Remover esta conta"
+msgstr "Usar outra conta"
 
 #: src/ui/info.rs:47
 msgid "Media, links and docs"
@@ -3373,9 +3339,8 @@ msgid "Contact info"
 msgstr "Informações do contato"
 
 #: src/ui/info.rs:335
-#, fuzzy
 msgid "View photo"
-msgstr "Foto de visualização única"
+msgstr "Ver foto"
 
 #: src/ui/info.rs:366
 msgid "Edit group name"
@@ -3386,35 +3351,33 @@ msgid "Saving…"
 msgstr "Salvando…"
 
 #: src/ui/info.rs:680
-#, fuzzy
 msgid "Add group description"
-msgstr "Adicionar foto do grupo"
+msgstr "Adicionar descrição do grupo"
 
 #: src/ui/info.rs:690
 msgid "Description"
 msgstr "Descrição"
 
 #: src/ui/info.rs:701
-#, fuzzy
 msgid "Edit group description"
-msgstr "Editar nome do grupo"
+msgstr "Editar descrição do grupo"
 
 #: src/ui/info.rs:728 src/ui/info.rs:1853
 msgid "Group permissions"
-msgstr ""
+msgstr "Permissões do grupo"
 
 #: src/ui/info.rs:903 src/ui/new_group.rs:76
 msgid "Add members"
-msgstr ""
+msgstr "Adicionar membros"
 
 #: src/ui/info.rs:957
 #, rust-format
 msgid "Options for {name}"
-msgstr ""
+msgstr "Opções para {name}"
 
 #: src/ui/info.rs:1009
 msgid "Group admin"
-msgstr ""
+msgstr "Admin do grupo"
 
 #: src/ui/info.rs:1137
 #, rust-format
@@ -3481,35 +3444,35 @@ msgstr "Links"
 
 #: src/ui/info.rs:1708
 msgid "Invite via link"
-msgstr ""
+msgstr "Convidar por link"
 
 #: src/ui/info.rs:1718
 msgid "Getting the link…"
-msgstr ""
+msgstr "Obtendo o link…"
 
 #: src/ui/info.rs:1755
 msgid "Copy link"
-msgstr ""
+msgstr "Copiar link"
 
 #: src/ui/info.rs:1819
 msgid "Make group admin"
-msgstr ""
+msgstr "Tornar admin do grupo"
 
 #: src/ui/info.rs:1823
 msgid "Dismiss as admin"
-msgstr ""
+msgstr "Remover como admin"
 
 #: src/ui/info.rs:1827
 msgid "Remove from group"
-msgstr ""
+msgstr "Remover do grupo"
 
 #: src/ui/info.rs:1892
 msgid "Admins can:"
-msgstr ""
+msgstr "Os admins podem:"
 
 #: src/ui/info.rs:1894
 msgid "Members can:"
-msgstr ""
+msgstr "Os membros podem:"
 
 #: src/ui/info.rs:2037
 msgid "Change group photo"
@@ -3524,14 +3487,12 @@ msgid "Remove photo"
 msgstr "Remover foto"
 
 #: src/ui/info.rs:2071
-#, fuzzy
 msgid "Group description"
-msgstr "Descrição"
+msgstr "Descrição do grupo"
 
 #: src/ui/info.rs:2110
-#, fuzzy
 msgid "Save description"
-msgstr "Descrição"
+msgstr "Salvar descrição"
 
 #: src/ui/info.rs:2152
 msgid "Group name"
@@ -3547,24 +3508,24 @@ msgstr "Cancelar (Esc)"
 
 #: src/ui/login.rs:16
 msgid "A native WhatsApp client."
-msgstr ""
+msgstr "Um cliente nativo do WhatsApp."
 
 #: src/ui/login.rs:92 src/ui/mod.rs:589
-#, fuzzy
 msgid "Connecting to WhatsApp…"
-msgstr "Não conectado ao WhatsApp"
+msgstr "Conectando ao WhatsApp…"
 
 #: src/ui/login.rs:99
 msgid "Linked. Waiting for your chats…"
-msgstr ""
+msgstr "Conectado. Aguardando suas conversas…"
 
 #: src/ui/login.rs:108
 msgid "This computer was unlinked from your phone. Requesting a new code."
 msgstr ""
+"Este computador foi desconectado pelo celular. Solicitando um novo código."
 
 #: src/ui/login.rs:117
 msgid "Requesting a new code…"
-msgstr ""
+msgstr "Solicitando um novo código…"
 
 #: src/ui/login.rs:147
 msgid "Start over…"
@@ -3573,51 +3534,50 @@ msgstr "Começar de novo…"
 #: src/ui/login.rs:165
 #, rust-format
 msgid "Requesting a code for +{phone}…"
-msgstr ""
+msgstr "Solicitando um código para +{phone}…"
 
 #: src/ui/login.rs:174
 msgid "Waiting for a code from WhatsApp…"
-msgstr ""
+msgstr "Aguardando um código do WhatsApp…"
 
 #: src/ui/login.rs:185
 msgid "Unofficial client. Using it may be against WhatsApp's terms of service."
 msgstr ""
+"Cliente não oficial. Usá-lo pode violar os termos de serviço do WhatsApp."
 
 #: src/ui/login.rs:211
-#, fuzzy
 msgid "Link this computer"
-msgstr "Desconectar este computador"
+msgstr "Conectar este computador"
 
 #: src/ui/login.rs:225 src/ui/login.rs:281
-#, fuzzy
 msgid "Open WhatsApp on your phone"
-msgstr "Abra o WhatsApp no seu celular para acompanhá-la."
+msgstr "Abra o WhatsApp no celular"
 
 #: src/ui/login.rs:226 src/ui/login.rs:282
 msgid "Tap Menu or Settings, then Linked devices"
-msgstr ""
+msgstr "Toque em Menu ou Configurações e depois em Dispositivos conectados"
 
 #: src/ui/login.rs:227
 msgid "Tap Link a device and point the phone at this code"
-msgstr ""
+msgstr "Toque em Conectar dispositivo e aponte o celular para este código"
 
 #: src/ui/login.rs:244
 msgid "Link with phone number instead"
-msgstr ""
+msgstr "Conectar com número de telefone"
 
 #: src/ui/login.rs:259
-#, fuzzy
 msgid "Enter this code on your phone"
-msgstr "Altere quem fica de fora no seu celular."
+msgstr "Digite este código no celular"
 
 #: src/ui/login.rs:264
 #, rust-format
 msgid "for +{phone}"
-msgstr ""
+msgstr "para +{phone}"
 
 #: src/ui/login.rs:285
 msgid "Tap Link a device, then Link with phone number instead"
 msgstr ""
+"Toque em Conectar dispositivo e depois em Conectar com número de telefone"
 
 #: src/ui/rail.rs:302
 msgid "Calls"
@@ -3636,48 +3596,44 @@ msgid "Locked"
 msgstr "Trancadas"
 
 #: src/ui/mod.rs:545
-#, fuzzy, rust-format
+#, rust-format
 msgid "Drop to send to {name}"
-msgstr "Chamada de voz em grupo de {name}"
+msgstr "Solte para enviar para {name}"
 
 #: src/ui/mod.rs:566
-#, fuzzy, rust-format
+#, rust-format
 msgid "Loading chat history… {percent}%"
-msgstr "Carregando o histórico da conversa"
+msgstr "Carregando o histórico de conversas… {percent}%"
 
 #: src/ui/mod.rs:569
-#, fuzzy
 msgid "Loading chat history…"
-msgstr "Carregando o histórico da conversa"
+msgstr "Carregando o histórico de conversas…"
 
 #: src/ui/mod.rs:579
 #, rust-format
 msgid "ZapFast {version} is available"
-msgstr ""
+msgstr "O ZapFast {version} está disponível"
 
 #: src/ui/mod.rs:596
 #, rust-format
 msgid "Offline ({reason}). Reconnecting…"
-msgstr ""
+msgstr "Sem conexão ({reason}). Reconectando…"
 
 #: src/ui/mod.rs:611
-#, fuzzy
 msgid "Not linked to a phone"
-msgstr "Não conectado"
+msgstr "Não conectado a um celular"
 
 #: src/ui/mod.rs:645
-#, fuzzy
 msgid "Update"
-msgstr "Atualizada às {time}"
+msgstr "Atualizar"
 
 #: src/ui/mod.rs:771
 msgid "Dismiss"
 msgstr "Dispensar"
 
 #: src/ui/mod.rs:786
-#, fuzzy
 msgid "Copy this message"
-msgstr "Copiar ID da mensagem"
+msgstr "Copiar esta mensagem"
 
 #: src/ui/mod.rs:921
 msgid "Minimize"
@@ -3698,7 +3654,7 @@ msgstr "Adicionar membros ao grupo"
 #: src/ui/new_group.rs:156
 msgctxt "add group members"
 msgid "Add"
-msgstr ""
+msgstr "Adicionar"
 
 #: src/ui/new_group.rs:158
 msgid "Next"
@@ -3734,67 +3690,67 @@ msgstr "Criando o grupo…"
 
 #: src/group_admin.rs:60
 msgid "Edit group settings"
-msgstr ""
+msgstr "Editar as configurações do grupo"
 
 #: src/group_admin.rs:61
 msgid "Send new messages"
-msgstr ""
+msgstr "Enviar novas mensagens"
 
 #: src/group_admin.rs:62
 msgid "Add other members"
-msgstr ""
+msgstr "Adicionar outros membros"
 
 #: src/group_admin.rs:63
 msgid "Approve new members"
-msgstr ""
+msgstr "Aprovar novos membros"
 
 #: src/group_admin.rs:73
 msgid "Change the group's name, photo, description and disappearing messages."
-msgstr ""
+msgstr "Mudar o nome, a foto, a descrição e as mensagens temporárias do grupo."
 
 #: src/group_admin.rs:75
 msgid "Write in the group."
-msgstr ""
+msgstr "Escrever no grupo."
 
 #: src/group_admin.rs:76
 msgid "Add people to the group."
-msgstr ""
+msgstr "Adicionar pessoas ao grupo."
 
 #: src/group_admin.rs:79
 msgid "When turned on, admins must approve anyone who wants to join."
-msgstr ""
+msgstr "Quando ativado, os admins precisam aprovar quem quiser entrar."
 
 #: src/group_admin.rs:216
 msgid "Connect to WhatsApp to change the group."
-msgstr ""
+msgstr "Conecte-se ao WhatsApp para alterar o grupo."
 
 #: src/group_admin.rs:217
 msgid "WhatsApp did not answer in time. Try again."
-msgstr ""
+msgstr "O WhatsApp não respondeu a tempo. Tente de novo."
 
 #: src/group_admin.rs:218
 msgid "Only group admins can do that."
-msgstr ""
+msgstr "Somente admins do grupo podem fazer isso."
 
 #: src/group_admin.rs:219
 msgid "Too many changes at once. Try again later."
-msgstr ""
+msgstr "Muitas mudanças de uma vez. Tente de novo mais tarde."
 
 #: src/group_admin.rs:220
 msgid "Could not change the group. Try again."
-msgstr ""
+msgstr "Não foi possível alterar o grupo. Tente de novo."
 
 #: src/group_admin.rs:228
 msgid "Connect to WhatsApp to see the invite link."
-msgstr ""
+msgstr "Conecte-se ao WhatsApp para ver o link de convite."
 
 #: src/group_admin.rs:229
 msgid "Only group admins can see the invite link."
-msgstr ""
+msgstr "Somente admins do grupo podem ver o link de convite."
 
 #: src/group_admin.rs:230
 msgid "Could not get the invite link."
-msgstr ""
+msgstr "Não foi possível obter o link de convite."
 
 #: src/group_admin.rs:291
 #, rust-format
@@ -3802,317 +3758,299 @@ msgid ""
 "{names} could not be added to the group. Their privacy settings may not "
 "allow it. You can send them the invite link."
 msgstr ""
+"Não foi possível adicionar {names} ao grupo. As configurações de privacidade "
+"podem não permitir. Você pode enviar o link de convite."
 
 #: src/group_admin.rs:295
 #, rust-format
 msgid "{names} left the group recently and cannot be added back yet."
 msgstr ""
+"{names} saiu do grupo há pouco e ainda não pode ser adicionado de novo."
 
 #: src/group_admin.rs:297
 #, rust-format
 msgid "The group is full. {names} could not be added."
-msgstr ""
+msgstr "O grupo está cheio. Não foi possível adicionar {names}."
 
 #: src/group_admin.rs:298
 #, rust-format
 msgid "{names} could not be added to the group."
-msgstr ""
+msgstr "Não foi possível adicionar {names} ao grupo."
 
 #: src/group_admin.rs:308
 #, rust-format
 msgid "{name} is now a group admin."
-msgstr ""
+msgstr "{name} agora é admin do grupo."
 
 #: src/group_admin.rs:309
 #, rust-format
 msgid "{name} is no longer a group admin."
-msgstr ""
+msgstr "{name} não é mais admin do grupo."
 
 #: src/group_admin.rs:310
 #, rust-format
 msgid "{name} was removed from the group."
-msgstr ""
+msgstr "{name} foi removido do grupo."
 
 #: src/ui/polls.rs:39
-#, fuzzy
 msgid "Question"
-msgstr "Descrição"
+msgstr "Pergunta"
 
 #: src/ui/polls.rs:52
 msgid "Ask a question"
-msgstr ""
+msgstr "Faça uma pergunta"
 
 #: src/ui/polls.rs:66
-#, fuzzy
 msgid "Answers"
-msgstr "Sem resposta"
+msgstr "Respostas"
 
 #: src/ui/polls.rs:90
 #, rust-format
 msgid "Answer {index}"
-msgstr ""
+msgstr "Resposta {index}"
 
 #: src/ui/polls.rs:109
-#, fuzzy
 msgid "Remove answer"
-msgstr "Sem resposta"
+msgstr "Remover resposta"
 
 #: src/ui/polls.rs:126
-#, fuzzy
 msgid "Add answer"
-msgstr "Sem resposta"
+msgstr "Adicionar resposta"
 
 #: src/ui/polls.rs:138
 msgid "Allow multiple answers"
-msgstr ""
+msgstr "Permitir várias respostas"
 
 #: src/ui/polls.rs:165
-#, fuzzy
 msgid "Sending…"
-msgstr "Salvando…"
+msgstr "Enviando…"
 
 #: src/ui/polls.rs:167
-#, fuzzy
 msgid "Send poll"
-msgstr "Enviar arquivos"
+msgstr "Enviar enquete"
 
 #: src/ui/polls.rs:217
-#, fuzzy
 msgid "Select one answer"
-msgstr "Selecionar mensagens"
+msgstr "Selecione uma resposta"
 
 #: src/ui/polls.rs:219
-#, fuzzy
 msgid "Select answers"
-msgstr "Selecionar mensagens"
+msgstr "Selecione as respostas"
 
 #: src/ui/polls.rs:321
-#, fuzzy
 msgid "Sending vote…"
-msgstr "Enviando o pacote de figurinhas…"
+msgstr "Enviando voto…"
 
 #: src/ui/polls.rs:325
 msgid "Waiting for your phone · earlier votes may be missing"
-msgstr ""
+msgstr "Aguardando o celular · votos anteriores podem estar faltando"
 
 #: src/ui/polls.rs:328
 msgid "Loading earlier votes from your phone…"
-msgstr ""
+msgstr "Carregando votos anteriores do celular…"
 
 #: src/ui/polls.rs:330
 msgid "Earlier votes have not been loaded yet"
-msgstr ""
+msgstr "Os votos anteriores ainda não foram carregados"
 
 #: src/ui/polls.rs:332
 #, rust-format
 msgid "{} voter"
 msgid_plural "{} voters"
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "{} votante"
+msgstr[1] "{} votantes"
 
 #: src/ui/polls.rs:351
 msgid "Voting key unavailable · use your phone"
-msgstr ""
+msgstr "Chave de votação indisponível · use o celular"
 
 #: src/ui/polls.rs:358
-#, fuzzy
 msgid "Reconnect to vote"
-msgstr "Conexão perdida"
+msgstr "Reconecte para votar"
 
 #: src/ui/polls.rs:401 src/ui/polls.rs:430
 msgid "Show votes"
-msgstr ""
+msgstr "Mostrar votos"
 
 #: src/ui/polls.rs:457
 msgid "Poll results"
-msgstr ""
+msgstr "Resultados da enquete"
 
 #: src/ui/polls.rs:484
-#, fuzzy
 msgid "This poll is no longer available."
-msgstr "Esta mensagem não está mais disponível."
+msgstr "Esta enquete não está mais disponível."
 
 #: src/ui/polls.rs:505
 msgid "Earlier votes may still be missing. Results update as they arrive."
 msgstr ""
+"Votos anteriores ainda podem estar faltando. Os resultados são atualizados "
+"conforme chegam."
 
 #: src/ui/polls.rs:537
 #, rust-format
 msgid "{} vote"
 msgid_plural "{} votes"
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "{} voto"
+msgstr[1] "{} votos"
 
 #: src/ui/polls.rs:581
 msgid "Participant details are not available yet"
-msgstr ""
+msgstr "Os dados dos participantes ainda não estão disponíveis"
 
 #: src/ui/update.rs:25 src/ui/update.rs:38
 msgid "Update ZapFast"
-msgstr ""
+msgstr "Atualizar o ZapFast"
 
 #: src/ui/update.rs:49
-#, fuzzy
 msgid "Close update"
-msgstr "Verificar atualizações"
+msgstr "Fechar atualização"
 
 #: src/ui/update.rs:63
 msgid "Release notes"
-msgstr ""
+msgstr "Notas da versão"
 
 #: src/ui/update.rs:70
 msgid "Checking download…"
-msgstr ""
+msgstr "Verificando o download…"
 
 #: src/ui/update.rs:72
-#, fuzzy
 msgid "Downloading update…"
-msgstr "Baixando…"
+msgstr "Baixando a atualização…"
 
 #: src/ui/update.rs:85
 #, rust-format
 msgid "{received} of {total} MB"
-msgstr ""
+msgstr "{received} de {total} MB"
 
 #: src/ui/update.rs:104
 msgid "Ready to install"
-msgstr ""
+msgstr "Pronta para instalar"
 
 #: src/ui/update.rs:113
 msgid ""
 "Finish any unsent messages or recordings before restarting. ZapFast will "
 "briefly disconnect, then reconnect automatically."
 msgstr ""
+"Conclua as mensagens ou gravações não enviadas antes de reiniciar. O ZapFast "
+"vai se desconectar por instantes e reconectar sozinho."
 
 #: src/ui/update.rs:121
 msgid "Restart to update"
-msgstr ""
+msgstr "Reiniciar para atualizar"
 
 #: src/ui/update.rs:130
 msgid "Preparing to restart…"
-msgstr ""
+msgstr "Preparando para reiniciar…"
 
 #: src/ui/update.rs:147
 msgid "Download from GitHub"
-msgstr ""
+msgstr "Baixar do GitHub"
 
 #: src/ui/update.rs:152
-#, fuzzy
 msgid "Retry download"
-msgstr "Baixar"
+msgstr "Tentar o download de novo"
 
 #: src/ui/update.rs:154
-#, fuzzy
 msgid "Download update"
-msgstr "Baixar"
+msgstr "Baixar atualização"
 
 #: src/a11y.rs:97
-#, fuzzy, rust-format
+#, rust-format
 msgid "Messages in {name}"
-msgstr "Dados da mensagem"
+msgstr "Mensagens em {name}"
 
 #: src/a11y.rs:99
-#, fuzzy, rust-format
+#, rust-format
 msgid "Messages with {name}"
-msgstr "Buscar mensagens em {}"
+msgstr "Mensagens com {name}"
 
 #: src/a11y.rs:122
 #, rust-format
 msgid "replying to {name}: {text}"
-msgstr ""
+msgstr "respondendo a {name}: {text}"
 
 #: src/a11y.rs:130
-#, fuzzy
 msgid "forwarded"
-msgstr "Encaminhar"
+msgstr "encaminhada"
 
 #: src/a11y.rs:133
-#, fuzzy
 msgid "edited"
-msgstr "Convidado"
+msgstr "editada"
 
 #: src/a11y.rs:136
-#, fuzzy
 msgid "starred"
-msgstr "Com estrela"
+msgstr "com estrela"
 
 #: src/a11y.rs:139
 msgid "pinned"
-msgstr ""
+msgstr "fixada"
 
 #: src/a11y.rs:149
 #, rust-format
 msgid "reactions: {reactions}"
-msgstr ""
+msgstr "reações: {reactions}"
 
 #: src/a11y.rs:167
-#, fuzzy, rust-format
+#, rust-format
 msgid "{count} photo"
 msgid_plural "{count} photos"
-msgstr[0] "{count} selecionado"
-msgstr[1] "{count} selecionados"
+msgstr[0] "{count} foto"
+msgstr[1] "{count} fotos"
 
 #: src/a11y.rs:173
-#, fuzzy, rust-format
+#, rust-format
 msgid "{count} video"
 msgid_plural "{count} videos"
-msgstr[0] "Conta {id}"
-msgstr[1] "Conta {id}"
+msgstr[0] "{count} vídeo"
+msgstr[1] "{count} vídeos"
 
 #: src/a11y.rs:253
 #, rust-format
 msgid "Poll: {question}, {count} option"
 msgid_plural "Poll: {question}, {count} options"
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "Enquete: {question}, {count} opção"
+msgstr[1] "Enquete: {question}, {count} opções"
 
 #: src/a11y.rs:269
-#, fuzzy, rust-format
+#, rust-format
 msgid "Unsupported message ({what})"
-msgstr "Mensagem não suportada"
+msgstr "Mensagem não suportada ({what})"
 
 #: src/a11y.rs:339
-#, fuzzy
 msgid "downloading"
-msgstr "Baixando…"
+msgstr "baixando"
 
 #: src/a11y.rs:343
-#, fuzzy
 msgid "download failed"
-msgstr "Baixar"
+msgstr "falha no download"
 
 #: src/a11y.rs:348
-#, fuzzy
 msgid "not downloaded"
-msgstr "Baixar"
+msgstr "não baixado"
 
 #: src/a11y.rs:357
 msgid "sending"
-msgstr ""
+msgstr "enviando"
 
 #: src/a11y.rs:358
 msgid "sent"
-msgstr ""
+msgstr "enviada"
 
 #: src/a11y.rs:359
-#, fuzzy
 msgid "delivered"
-msgstr "Entregue"
+msgstr "entregue"
 
 #: src/a11y.rs:360
-#, fuzzy
 msgid "read"
-msgstr "Não lidas"
+msgstr "lida"
 
 #: src/a11y.rs:361
-#, fuzzy
 msgid "played"
-msgstr "Reproduzida"
+msgstr "reproduzida"
 
 #: src/a11y.rs:362
-#, fuzzy
 msgid "not sent"
-msgstr "Enter envia"
+msgstr "não enviada"
 
 #: src/ui/settings.rs
 msgid "Incoming calls"
@@ -5591,6 +5529,2422 @@ msgstr "Tirar da prioridade"
 #, rust-format
 #~ msgid "Pinned message: {}"
 #~ msgstr "Mensagem fixada: {}"
+
+#: src/macos.rs:52
+msgid "About ZapFast"
+msgstr "Sobre o ZapFast"
+
+#: src/macos.rs:56
+msgid "Settings…"
+msgstr "Configurações…"
+
+#: src/macos.rs:62
+msgid "Hide ZapFast"
+msgstr "Ocultar o ZapFast"
+
+#: src/macos.rs:68
+msgid "Quit ZapFast"
+msgstr "Encerrar o ZapFast"
+
+#: src/macos.rs:72
+msgid "File"
+msgstr "Arquivo"
+
+#: src/macos.rs:76
+msgid "New Chat…"
+msgstr "Nova conversa…"
+
+#: src/macos.rs:82
+msgid "Close Window"
+msgstr "Fechar janela"
+
+#: src/macos.rs:88
+msgctxt "application menu"
+msgid "Edit"
+msgstr "Editar"
+
+#: src/macos.rs:92
+msgid "Undo"
+msgstr "Desfazer"
+
+#: src/macos.rs:95
+msgid "Redo"
+msgstr "Refazer"
+
+#: src/macos.rs:99
+#: src/ui/conversation.rs:2108
+msgid "Cut"
+msgstr "Recortar"
+
+#: src/macos.rs:100
+#: src/ui/conversation.rs:2109
+msgid "Copy"
+msgstr "Copiar"
+
+#: src/macos.rs:103
+#: src/ui/conversation.rs:2111
+msgid "Paste"
+msgstr "Colar"
+
+#: src/macos.rs:108
+msgid "Select All"
+msgstr "Selecionar tudo"
+
+#: src/macos.rs:114
+msgid "Find…"
+msgstr "Buscar…"
+
+#: src/macos.rs:118
+msgid "View"
+msgstr "Visualizar"
+
+#: src/macos.rs:122
+msgid "Toggle Sidebar"
+msgstr "Mostrar ou ocultar a barra lateral"
+
+#: src/macos.rs:128
+msgid "Zoom In"
+msgstr "Ampliar"
+
+#: src/macos.rs:133
+msgid "Zoom Out"
+msgstr "Reduzir"
+
+#: src/macos.rs:138
+msgid "Actual Size"
+msgstr "Tamanho real"
+
+#: src/macos.rs:144
+msgid "Window"
+msgstr "Janela"
+
+#: src/macos.rs:148
+msgctxt "application menu"
+msgid "Zoom"
+msgstr "Zoom"
+
+#: src/macos.rs:152
+msgid "Show ZapFast"
+msgstr "Mostrar o ZapFast"
+
+#: src/macos.rs:156
+msgid "Help"
+msgstr "Ajuda"
+
+#: src/macos.rs:160
+msgid "Keyboard Shortcuts"
+msgstr "Atalhos de teclado"
+
+#: src/macos.rs:163
+msgid "ZapFast Help"
+msgstr "Ajuda do ZapFast"
+
+#: src/model.rs:1347
+msgid "Enter a question of up to 255 characters."
+msgstr "Digite uma pergunta de até 255 caracteres."
+
+#: src/model.rs:1350
+msgid "Add 2–12 answers, each with 1–100 characters."
+msgstr "Adicione de 2 a 12 respostas, cada uma com 1 a 100 caracteres."
+
+#: src/model.rs:1352
+msgid "Each answer must be different."
+msgstr "Cada resposta precisa ser diferente."
+
+#: src/model.rs:2209
+msgctxt "unsupported message"
+msgid "group invite"
+msgstr "convite para grupo"
+
+#: src/model.rs:2210
+msgctxt "unsupported message"
+msgid "event"
+msgstr "evento"
+
+#: src/model.rs:2211
+msgctxt "unsupported message"
+msgid "product"
+msgstr "produto"
+
+#: src/model.rs:2212
+msgctxt "unsupported message"
+msgid "payment"
+msgstr "pagamento"
+
+#: src/model.rs:2213
+msgctxt "unsupported message"
+msgid "call"
+msgstr "chamada"
+
+#: src/model.rs:2214
+msgctxt "unsupported message"
+msgid "message"
+msgstr "mensagem"
+
+#: src/model.rs:2215
+msgid "Waiting for this message. Open WhatsApp on your phone"
+msgstr "Aguardando mensagem. Abra o WhatsApp no celular"
+
+#: src/model.rs:2219
+msgid "edited message"
+msgstr "mensagem editada"
+
+#: src/util.rs:631
+msgctxt "month in a date"
+msgid "January"
+msgstr "janeiro"
+
+#: src/util.rs:632
+msgctxt "month in a date"
+msgid "February"
+msgstr "fevereiro"
+
+#: src/util.rs:633
+msgctxt "month in a date"
+msgid "March"
+msgstr "março"
+
+#: src/util.rs:634
+msgctxt "month in a date"
+msgid "April"
+msgstr "abril"
+
+#: src/util.rs:635
+msgctxt "month in a date"
+msgid "May"
+msgstr "maio"
+
+#: src/util.rs:636
+msgctxt "month in a date"
+msgid "June"
+msgstr "junho"
+
+#: src/util.rs:637
+msgctxt "month in a date"
+msgid "July"
+msgstr "julho"
+
+#: src/util.rs:638
+msgctxt "month in a date"
+msgid "August"
+msgstr "agosto"
+
+#: src/util.rs:639
+msgctxt "month in a date"
+msgid "September"
+msgstr "setembro"
+
+#: src/util.rs:640
+msgctxt "month in a date"
+msgid "October"
+msgstr "outubro"
+
+#: src/util.rs:641
+msgctxt "month in a date"
+msgid "November"
+msgstr "novembro"
+
+#: src/util.rs:642
+msgctxt "month in a date"
+msgid "December"
+msgstr "dezembro"
+
+#: src/ui/chats.rs:193
+#: src/ui/chats.rs:628
+msgid "All accounts"
+msgstr "Todas as contas"
+
+#: src/ui/chats.rs:205
+#: src/ui/chats.rs:226
+#: src/ui/chats.rs:640
+#: src/ui/chats.rs:661
+#: src/ui/conversation.rs:931
+msgid "Back to chats"
+msgstr "Voltar para as conversas"
+
+#: src/ui/chats.rs:287
+#: src/ui/updates.rs:330
+#: src/ui/keys.rs:1334
+#: src/ui/rail.rs:415
+msgid "Updates"
+msgstr "Atualizações"
+
+#: src/ui/chats.rs:288
+#: src/ui/keys.rs:1335
+#: src/ui/rail.rs:430
+#: src/ui/communities.rs:666
+msgid "Communities"
+msgstr "Comunidades"
+
+#: src/ui/chats.rs:325
+msgid "Search communities or groups"
+msgstr "Pesquisar comunidades ou grupos"
+
+#: src/ui/chats.rs:519
+msgid "Refresh communities"
+msgstr "Atualizar comunidades"
+
+#: src/ui/chats.rs:529
+msgid "Hide the chat list (⌘B)"
+msgstr "Ocultar a lista de conversas (⌘B)"
+
+#: src/ui/chats.rs:531
+msgid "Hide the chat list (Ctrl+B)"
+msgstr "Ocultar a lista de conversas (Ctrl+B)"
+
+#: src/ui/chats.rs:779
+msgid "Unmute all channels"
+msgstr "Reativar o som de todos os canais"
+
+#: src/ui/chats.rs:784
+msgid "Mute all channels"
+msgstr "Silenciar todos os canais"
+
+#: src/ui/chats.rs:881
+#: src/ui/chats.rs:1241
+msgid "No unread chats"
+msgstr "Nenhuma conversa não lida"
+
+#: src/ui/chats.rs:882
+msgid "New messages from every account appear here."
+msgstr "Novas mensagens de todas as contas aparecem aqui."
+
+#: src/ui/chats.rs:1236
+msgid "Nothing archived"
+msgstr "Nada arquivado"
+
+#: src/ui/chats.rs:1237
+msgid "Archived chats appear here."
+msgstr "As conversas arquivadas aparecem aqui."
+
+#: src/ui/chats.rs:1242
+msgid "No private chats"
+msgstr "Nenhuma conversa privada"
+
+#: src/ui/chats.rs:1243
+msgid "No channels"
+msgstr "Nenhum canal"
+
+#: src/ui/chats.rs:1245
+msgid "No groups"
+msgstr "Nenhum grupo"
+
+#: src/ui/chats.rs:1249
+msgid "Choose All to see every chat."
+msgstr "Escolha Todas para ver todas as conversas."
+
+#: src/ui/chats.rs:1253
+msgid "Loading your chats"
+msgstr "Carregando suas conversas"
+
+#: src/ui/chats.rs:1254
+msgid "Receiving history from your phone."
+msgstr "Recebendo o histórico do celular."
+
+#: src/ui/chats.rs:1258
+msgid "No chats yet"
+msgstr "Ainda não há conversas"
+
+#: src/ui/chats.rs:1259
+msgid "Use New chat to message a contact or yourself."
+msgstr "Use Nova conversa para falar com um contato ou com você."
+
+#: src/ui/chats.rs:1430
+msgid "No locked chats"
+msgstr "Nenhuma conversa trancada"
+
+#: src/ui/chats.rs:1431
+msgid "Lock a chat from its context menu to hide it here."
+msgstr "Tranque uma conversa pelo menu de contexto para ocultá-la aqui."
+
+#: src/ui/chats.rs:1505
+msgid "No results"
+msgstr "Nenhum resultado"
+
+#: src/ui/chats.rs:1506
+msgid "Try another name, number, or message text."
+msgstr "Tente outro nome, número ou texto de mensagem."
+
+#: src/ui/chats.rs:1567
+msgid "Messages"
+msgstr "Mensagens"
+
+#: src/ui/chats.rs:1573
+msgid "Contacts"
+msgstr "Contatos"
+
+#: src/ui/chats.rs:1912
+#: src/ui/conversation.rs:995
+#, rust-format
+msgid "{name} is typing…"
+msgstr "{name} está digitando…"
+
+#: src/ui/chats.rs:1917
+#: src/ui/conversation.rs:1027
+msgid "typing…"
+msgstr "digitando…"
+
+#: src/ui/chats.rs:2696
+msgid "unread"
+msgstr "não lida"
+
+#: src/ui/chats.rs:2698
+#, rust-format
+msgid "{} unread message, mentioned you"
+msgid_plural "{} unread messages, mentioned you"
+msgstr[0] "{} mensagem não lida, mencionaram você"
+msgstr[1] "{} mensagens não lidas, mencionaram você"
+
+#: src/ui/chats.rs:2783
+#, rust-format
+msgid "Default ({})"
+msgstr "Padrão ({})"
+
+#: src/ui/chats.rs:2792
+msgid "Voice message speed"
+msgstr "Velocidade das mensagens de voz"
+
+#: src/ui/conversation.rs:717
+#: src/ui/communities.rs:1105
+#: src/ui/communities.rs:1231
+msgid "View community"
+msgstr "Ver comunidade"
+
+#: src/ui/conversation.rs:897
+#, rust-format
+msgid "Community: {name}"
+msgstr "Comunidade: {name}"
+
+#: src/ui/conversation.rs:999
+#, rust-format
+msgid "{names} and {last} are typing…"
+msgstr "{names} e {last} estão digitando…"
+
+#: src/ui/conversation.rs:1049
+#: src/app.rs:3554
+msgid "Group"
+msgstr "Grupo"
+
+#: src/ui/conversation.rs:1604
+#, rust-format
+msgid "Only {admins} can send messages"
+msgstr "Somente {admins} podem enviar mensagens"
+
+#: src/ui/conversation.rs:1608
+msgid "admins"
+msgstr "admins"
+
+#: src/ui/conversation.rs:1668
+#: src/ui/conversation.rs:2675
+msgid "Cancel reply (Esc)"
+msgstr "Cancelar resposta (Esc)"
+
+#: src/ui/conversation.rs:1868
+msgid "Emoji, GIFs, and stickers"
+msgstr "Emojis, GIFs e figurinhas"
+
+#: src/ui/conversation.rs:2110
+msgid "Select all"
+msgstr "Selecionar tudo"
+
+#: src/ui/conversation.rs:2248
+msgid "Record a voice message"
+msgstr "Gravar mensagem de voz"
+
+#: src/ui/conversation.rs:2621
+msgid "Editing message"
+msgstr "Editando mensagem"
+
+#: src/ui/conversation.rs:2632
+msgid "Stop editing (Esc)"
+msgstr "Parar de editar (Esc)"
+
+#: src/ui/conversation.rs:2662
+#, rust-format
+msgid "Replying to {who}"
+msgstr "Respondendo a {who}"
+
+#: src/ui/conversation.rs:4787
+msgid "Newest message"
+msgstr "Mensagem mais recente"
+
+#: src/ui/conversation.rs:4843
+msgid "Loading older messages from your phone…"
+msgstr "Carregando mensagens antigas do celular…"
+
+#: src/ui/conversation.rs:4854
+msgid "Loading messages from your phone…"
+msgstr "Carregando mensagens do celular…"
+
+#: src/ui/conversation.rs:4860
+msgid "No messages here yet"
+msgstr "Ainda não há mensagens aqui"
+
+#: src/ui/conversation.rs:5815
+#, rust-format
+msgid "Playback speed {label}"
+msgstr "Velocidade de reprodução {label}"
+
+#: src/ui/conversation.rs:7071
+#: src/ui/conversation.rs:7088
+msgid "Forwarded"
+msgstr "Encaminhada"
+
+#: src/ui/conversation.rs:7170
+#: src/ui/conversation.rs:7257
+#: src/ui/conversation.rs:7426
+msgid "Not sent"
+msgstr "Não enviada"
+
+#: src/ui/conversation.rs:7315
+#: src/ui/conversation.rs:7504
+msgid ""
+"This message could not be sent, and ZapFast will not retry it. Send it again "
+"yourself."
+msgstr ""
+"Não foi possível enviar esta mensagem, e o ZapFast não vai tentar de novo. "
+"Envie-a novamente."
+
+#: src/ui/conversation.rs:7753
+#, rust-format
+msgid "React with {emoji}"
+msgstr "Reagir com {emoji}"
+
+#: src/ui/conversation.rs:9265
+msgid "Interactive message"
+msgstr "Mensagem interativa"
+
+#: src/ui/conversation.rs:9721
+#, rust-format
+msgid "Unsupported: {what}"
+msgstr "Não suportado: {what}"
+
+#: src/ui/conversation.rs:9916
+msgid "Previous card"
+msgstr "Cartão anterior"
+
+#: src/ui/conversation.rs:9918
+msgid "Next card"
+msgstr "Próximo cartão"
+
+#: src/ui/conversation.rs:10060
+msgid "Download all"
+msgstr "Baixar tudo"
+
+#: src/ui/conversation.rs:10103
+msgid "Downloading"
+msgstr "Baixando"
+
+#: src/ui/conversation.rs:10106
+#, rust-format
+msgid "Failed: {error}"
+msgstr "Falhou: {error}"
+
+#: src/ui/conversation.rs:10202
+#: src/ui/conversation.rs:10379
+#, rust-format
+msgid "{error} · Click to retry."
+msgstr "{error} · Clique para tentar de novo."
+
+#: src/ui/conversation.rs:10275
+msgid "Open card image"
+msgstr "Abrir a imagem do cartão"
+
+#: src/ui/conversation.rs:10277
+msgid "Retry card image download"
+msgstr "Tentar baixar a imagem do cartão de novo"
+
+#: src/ui/conversation.rs:10280
+msgid "Downloading card image"
+msgstr "Baixando a imagem do cartão"
+
+#: src/ui/conversation.rs:10282
+msgid "Download card image"
+msgstr "Baixar a imagem do cartão"
+
+#: src/ui/conversation.rs:10337
+#: src/ui/conversation.rs:11486
+msgid "Could not display this picture. Click to open it."
+msgstr "Não foi possível exibir esta imagem. Clique para abri-la."
+
+#: src/ui/conversation.rs:10708
+msgid "More content in WhatsApp Web or on your phone"
+msgstr "Mais conteúdo no WhatsApp Web ou no celular"
+
+#: src/ui/conversation.rs:11738
+msgid "Stop the sticker's sound"
+msgstr "Parar o som da figurinha"
+
+#: src/ui/conversation.rs:11740
+msgid "Play the sticker's sound"
+msgstr "Ouvir o som da figurinha"
+
+#: src/ui/conversation.rs:12515
+#: src/ui/conversation.rs:12801
+#, rust-format
+msgid "{error}. Click to retry."
+msgstr "{error}. Clique para tentar de novo."
+
+#: src/ui/conversation.rs:12882
+msgid "Preparing playback speed"
+msgstr "Preparando a velocidade de reprodução"
+
+#: src/ui/conversation.rs:12884
+msgid "Playback speed. Right-click for every speed."
+msgstr "Velocidade de reprodução. Clique com o botão direito para ver todas."
+
+#: src/ui/conversation.rs:12958
+msgid "Discard"
+msgstr "Descartar"
+
+#: src/ui/dialogs.rs:829
+#: src/ui/keys.rs:1310
+msgid "Search chats"
+msgstr "Pesquisar conversas"
+
+#: src/ui/dialogs.rs:945
+msgid "No writable chats found"
+msgstr "Nenhuma conversa onde você possa escrever"
+
+#: src/ui/dialogs.rs:1248
+msgid ""
+"A native WhatsApp client built with Rust, egui, fastframe and whatsapp-rust. "
+"Messages are end-to-end encrypted on this device."
+msgstr ""
+"Um cliente nativo do WhatsApp feito com Rust, egui, fastframe e "
+"whatsapp-rust. As mensagens são criptografadas de ponta a ponta neste "
+"dispositivo."
+
+#: src/ui/dialogs.rs:1751
+msgid "Join the call?"
+msgstr "Entrar na chamada?"
+
+#: src/ui/dialogs.rs:1754
+msgid ""
+"This link joins a video call. Your microphone and camera turn on as you join."
+msgstr ""
+"Este link entra em uma chamada de vídeo. O microfone e a câmera são ligados "
+"quando você entra."
+
+#: src/ui/dialogs.rs:1759
+msgid "This link joins a voice call. Your microphone turns on as you join."
+msgstr ""
+"Este link entra em uma chamada de voz. O microfone é ligado quando você "
+"entra."
+
+#: src/ui/dialogs.rs:1769
+#: src/ui/communities.rs:856
+#: src/ui/communities.rs:1036
+#: src/ui/communities.rs:1211
+msgid "Join"
+msgstr "Entrar"
+
+#: src/ui/settings.rs:295
+msgid "Back (Esc)"
+msgstr "Voltar (Esc)"
+
+#: src/ui/settings.rs:373
+msgid "Loading local themes…"
+msgstr "Carregando temas locais…"
+
+#: src/ui/settings.rs:374
+msgid ""
+"The selected theme is unavailable. Keeping the last usable appearance. See "
+"the log for details."
+msgstr ""
+"O tema selecionado não está disponível. A última aparência utilizável foi "
+"mantida. Veja os detalhes no log."
+
+#: src/ui/settings.rs:378
+msgid "The themes folder could not be read. See the log for details."
+msgstr "Não foi possível ler a pasta de temas. Veja os detalhes no log."
+
+#: src/ui/settings.rs:382
+msgid ""
+"The themes folder has more than 512 entries. Keep fewer files there to list "
+"the custom palettes."
+msgstr ""
+"A pasta de temas tem mais de 512 itens. Mantenha menos arquivos nela para "
+"listar as paletas personalizadas."
+
+#: src/ui/settings.rs:386
+msgid ""
+"Only 128 custom palettes can be listed. Keep fewer JSON files in the themes "
+"folder to see the rest."
+msgstr ""
+"Só é possível listar 128 paletas personalizadas. Mantenha menos arquivos "
+"JSON na pasta de temas para ver as demais."
+
+#: src/ui/settings.rs:390
+msgid ""
+"The Omarchy palette could not be loaded. Keeping the last usable appearance. "
+"See the log for details."
+msgstr ""
+"Não foi possível carregar a paleta do Omarchy. A última aparência utilizável "
+"foi mantida. Veja os detalhes no log."
+
+#: src/ui/settings.rs:394
+msgid ""
+"Custom themes could not be loaded. Run zapfast reload-themes to try again."
+msgstr ""
+"Não foi possível carregar os temas personalizados. Execute zapfast "
+"reload-themes para tentar de novo."
+
+#: src/ui/settings.rs:659
+msgid "Audio and video"
+msgstr "Áudio e vídeo"
+
+#: src/ui/settings.rs:662
+msgid "For voice messages and calls."
+msgstr "Para mensagens de voz e chamadas."
+
+#: src/ui/settings.rs:667
+msgid ""
+"For voice messages, videos, sounds and calls. A sound already playing "
+"finishes where it started."
+msgstr ""
+"Para mensagens de voz, vídeos, sons e chamadas. Um som que já está tocando "
+"termina onde começou."
+
+#: src/ui/settings.rs:675
+msgid "For video calls."
+msgstr "Para chamadas de vídeo."
+
+#: src/ui/settings.rs:801
+msgid "Show in the menu bar"
+msgstr "Mostrar na barra de menus"
+
+#: src/ui/settings.rs:802
+msgid "Closing the window keeps ZapFast in the Dock. Quit with Ctrl+Q."
+msgstr "Fechar a janela mantém o ZapFast no Dock. Encerre com Ctrl+Q."
+
+#: src/ui/settings.rs:1400
+msgid "Back to settings"
+msgstr "Voltar às configurações"
+
+#: src/ui/settings.rs:1408
+msgid "Set chat wallpaper"
+msgstr "Definir papel de parede da conversa"
+
+#: src/ui/settings.rs:1496
+msgid "Wallpaper preview"
+msgstr "Prévia do papel de parede"
+
+#: src/ui/settings.rs:2294
+msgid "not connected"
+msgstr "não conectado"
+
+#: src/ui/updates.rs:26
+msgid "Green"
+msgstr "Verde"
+
+#: src/ui/updates.rs:27
+msgid "Blue"
+msgstr "Azul"
+
+#: src/ui/updates.rs:28
+msgid "Purple"
+msgstr "Roxo"
+
+#: src/ui/updates.rs:29
+msgid "Red"
+msgstr "Vermelho"
+
+#: src/ui/updates.rs:30
+msgid "Olive"
+msgstr "Oliva"
+
+#: src/ui/updates.rs:31
+msgid "Gray"
+msgstr "Cinza"
+
+#: src/ui/updates.rs:32
+msgid "Color"
+msgstr "Cor"
+
+#: src/ui/updates.rs:85
+msgid "My status"
+msgstr "Meu status"
+
+#: src/ui/updates.rs:162
+msgid "No updates"
+msgstr "Nenhuma atualização"
+
+#: src/ui/updates.rs:163
+msgid ""
+"Status updates from your contacts, and the ones you post, appear here for 24 "
+"hours."
+msgstr ""
+"As atualizações de status dos seus contatos e as que você publica aparecem "
+"aqui por 24 horas."
+
+#: src/ui/updates.rs:171
+msgid "Reading this account's status updates."
+msgstr "Lendo as atualizações de status desta conta."
+
+#: src/ui/updates.rs:198
+msgid "1 update"
+msgstr "1 atualização"
+
+#: src/ui/updates.rs:200
+#, rust-format
+msgid "{count} updates"
+msgstr "{count} atualizações"
+
+#: src/ui/updates.rs:206
+#, rust-format
+msgid "{count} new"
+msgstr "{count} novas"
+
+#: src/ui/updates.rs:331
+msgid "Click a person to see their status. Updates disappear after 24 hours."
+msgstr ""
+"Clique em uma pessoa para ver o status. As atualizações somem depois de 24 "
+"horas."
+
+#: src/ui/updates.rs:522
+msgid "Previous"
+msgstr "Anterior"
+
+#: src/ui/updates.rs:636
+msgid "Downloading the picture…"
+msgstr "Baixando a imagem…"
+
+#: src/ui/updates.rs:637
+msgid "Could not download the picture"
+msgstr "Não foi possível baixar a imagem"
+
+#: src/ui/updates.rs:706
+msgid "Could not download the video"
+msgstr "Não foi possível baixar o vídeo"
+
+#: src/ui/updates.rs:719
+msgid "Downloading the video…"
+msgstr "Baixando o vídeo…"
+
+#: src/ui/call.rs:2313
+msgid "Turn the speaker on"
+msgstr "Ligar o alto-falante"
+
+#: src/ui/call.rs:2320
+msgid "Turn the speaker off"
+msgstr "Desligar o alto-falante"
+
+#: src/ui/call.rs:2372
+msgid "Choose a microphone"
+msgstr "Escolher um microfone"
+
+#: src/ui/call.rs:2373
+msgid "Choose a speaker"
+msgstr "Escolher um alto-falante"
+
+#: src/ui/call.rs:2374
+msgid "Choose a camera"
+msgstr "Escolher uma câmera"
+
+#: src/ui/widgets.rs:1810
+#, rust-format
+msgid "{} unread chat"
+msgid_plural "{} unread chats"
+msgstr[0] "{} conversa não lida"
+msgstr[1] "{} conversas não lidas"
+
+#: src/app.rs:29
+#: src/backend/worker.rs:404
+msgid "No longer available on WhatsApp's servers"
+msgstr "Não está mais disponível nos servidores do WhatsApp"
+
+#: src/app.rs:1588
+#: src/app.rs:2766
+msgid "Show or hide ZapFast"
+msgstr "Mostrar ou ocultar o ZapFast"
+
+#: src/app.rs:1589
+#: src/app.rs:2768
+msgid "Lock ZapFast"
+msgstr "Bloquear o ZapFast"
+
+#: src/app.rs:1591
+#: src/app.rs:2769
+#: src/ui/keys.rs:1413
+msgid "Quit"
+msgstr "Encerrar"
+
+#: src/app.rs:2408
+#: src/app.rs:2419
+#, rust-format
+msgid "Could not add an account: {error}"
+msgstr "Não foi possível adicionar uma conta: {error}"
+
+#: src/app.rs:3581
+#: src/app.rs:3655
+#: src/app.rs:3692
+msgid "AI assistant"
+msgstr "Assistente de IA"
+
+#: src/app.rs:3583
+#: src/app.rs:3657
+#: src/app.rs:3728
+#: src/app.rs:3818
+#: src/app.rs:3895
+msgid "Unknown"
+msgstr "Desconhecido"
+
+#: src/app.rs:4684
+#, rust-format
+msgid "Could not refresh communities: {error}"
+msgstr "Não foi possível atualizar as comunidades: {error}"
+
+#: src/app.rs:4701
+msgid "Joined community group."
+msgstr "Você entrou no grupo da comunidade."
+
+#: src/app.rs:5527
+msgid "History loaded"
+msgstr "Histórico carregado"
+
+#: src/app.rs:5662
+msgid "Request sent. An admin must approve it before you join."
+msgstr ""
+"Pedido enviado. Um administrador precisa aprová-lo antes de você entrar."
+
+#: src/app.rs:5875
+#, rust-format
+msgid "ZapFast {} is available"
+msgstr "O ZapFast {} está disponível"
+
+#: src/app.rs:6135
+msgid "Back online"
+msgstr "Conexão restabelecida"
+
+#: src/app.rs:6237
+msgid "This device was unlinked from your phone"
+msgstr "Este dispositivo foi desconectado pelo celular"
+
+#: src/app.rs:7974
+#: src/app.rs:8238
+msgid "Open a chat first"
+msgstr "Abra uma conversa primeiro"
+
+#: src/app.rs:8246
+#, rust-format
+msgid "Sending {} file…"
+msgid_plural "Sending {} files…"
+msgstr[0] "Enviando {} arquivo…"
+msgstr[1] "Enviando {} arquivos…"
+
+#: src/app.rs:9342
+msgid "History is already being requested for this chat"
+msgstr "O histórico desta conversa já está sendo solicitado"
+
+#: src/app.rs:9354
+msgid "Requesting earlier messages from your phone"
+msgstr "Solicitando mensagens anteriores ao celular"
+
+#: src/app.rs:9473
+msgid "ZapFast could not display this file"
+msgstr "O ZapFast não conseguiu exibir este arquivo"
+
+#: src/app.rs:9720
+msgid "The folder is unavailable"
+msgstr "A pasta não está disponível"
+
+#: src/app.rs:9746
+msgid "This link type cannot be opened from ZapFast"
+msgstr "Este tipo de link não pode ser aberto pelo ZapFast"
+
+#: src/app.rs:9764
+msgid "Copied"
+msgstr "Copiado"
+
+#: src/app.rs:10695
+msgid "Sending GIF…"
+msgstr "Enviando GIF…"
+
+#: src/app.rs:11863
+msgid "Enter the phone number with its country code, using digits only"
+msgstr ""
+"Digite o número de telefone com o código do país, usando apenas dígitos"
+
+#: src/app.rs:12313
+msgid "For safety, open this file yourself from its folder"
+msgstr "Por segurança, abra este arquivo você mesmo a partir da pasta"
+
+#: src/app.rs:12586
+msgid "Allow ZapFast in System Settings, under Login Items."
+msgstr "Permita o ZapFast em Ajustes do Sistema, em Itens de Início."
+
+#: src/app.rs:12595
+#, rust-format
+msgid "Could not change the login item: {error}"
+msgstr "Não foi possível alterar o item de inicialização: {error}"
+
+#: src/ui/picker.rs:207
+msgid "Frequently Used"
+msgstr "Usados com frequência"
+
+#: src/ui/picker.rs:208
+msgid "Nothing matches"
+msgstr "Nenhum resultado"
+
+#: src/ui/picker.rs:209
+msgid "Smileys & Emotion"
+msgstr "Smileys e emoções"
+
+#: src/ui/picker.rs:210
+msgid "People & Body"
+msgstr "Pessoas e corpo"
+
+#: src/ui/picker.rs:211
+msgid "Animals & Nature"
+msgstr "Animais e natureza"
+
+#: src/ui/picker.rs:212
+msgid "Food & Drink"
+msgstr "Comida e bebida"
+
+#: src/ui/picker.rs:213
+msgid "Travel & Places"
+msgstr "Viagens e lugares"
+
+#: src/ui/picker.rs:214
+msgid "Activities"
+msgstr "Atividades"
+
+#: src/ui/picker.rs:215
+msgid "Objects"
+msgstr "Objetos"
+
+#: src/ui/picker.rs:216
+msgid "Symbols"
+msgstr "Símbolos"
+
+#: src/ui/picker.rs:217
+msgid "Flags"
+msgstr "Bandeiras"
+
+#: src/ui/keys.rs:1315
+msgid "Search the open chat or the settings"
+msgstr "Pesquisar na conversa aberta ou nas configurações"
+
+#: src/ui/keys.rs:1317
+msgid "Walk the open chat's search results and jump to one"
+msgstr "Percorrer os resultados da busca na conversa aberta e ir até um deles"
+
+#: src/ui/keys.rs:1321
+msgid "Focus the message input"
+msgstr "Focar o campo de mensagem"
+
+#: src/ui/keys.rs:1325
+msgid "Previous / next chat"
+msgstr "Conversa anterior / próxima"
+
+#: src/ui/keys.rs:1327
+msgid "Previous / next chat, as in WhatsApp"
+msgstr "Conversa anterior / próxima, como no WhatsApp"
+
+#: src/ui/keys.rs:1330
+msgid "Open a chat by its position in the chat list"
+msgstr "Abrir uma conversa pela posição na lista"
+
+#: src/ui/keys.rs:1336
+msgid "Edit the previous message (when the input is empty)"
+msgstr "Editar a mensagem anterior (quando o campo está vazio)"
+
+#: src/ui/keys.rs:1340
+msgid "Send (Shift+Enter for a new line)"
+msgstr "Enviar (Shift+Enter para nova linha)"
+
+#: src/ui/keys.rs:1345
+msgid ""
+"Dismiss the current action, close the chat, or return from search, Calls, "
+"Starred or Archived"
+msgstr ""
+"Dispensar a ação atual, fechar a conversa ou voltar da busca, de Chamadas, "
+"de Com estrela ou de Arquivadas"
+
+#: src/ui/keys.rs:1350
+msgid "New chat or message yourself"
+msgstr "Nova conversa ou mensagem para você"
+
+#: src/ui/keys.rs:1352
+msgid "Archive or unarchive the open chat"
+msgstr "Arquivar ou desarquivar a conversa aberta"
+
+#: src/ui/keys.rs:1354
+msgid "Switch to the next linked number"
+msgstr "Alternar para o próximo número conectado"
+
+#: src/ui/keys.rs:1356
+msgid "Paste text, or stage a picture from the clipboard"
+msgstr "Colar texto ou preparar uma imagem da área de transferência"
+
+#: src/ui/keys.rs:1358
+msgid "Copy the selected messages"
+msgstr "Copiar as mensagens selecionadas"
+
+#: src/ui/keys.rs:1359
+msgid "Collapse or expand the chat list"
+msgstr "Recolher ou expandir a lista de conversas"
+
+#: src/ui/keys.rs:1360
+msgid "Jump to the newest message (when the input is empty)"
+msgstr "Ir para a mensagem mais recente (quando o campo está vazio)"
+
+#: src/ui/keys.rs:1364
+msgid "Go to the message list"
+msgstr "Ir para a lista de mensagens"
+
+#: src/ui/keys.rs:1366
+msgid "Move through messages (in the message list)"
+msgstr "Percorrer as mensagens (na lista de mensagens)"
+
+#: src/ui/keys.rs:1369
+msgid "Message menu (in the message list)"
+msgstr "Menu da mensagem (na lista de mensagens)"
+
+#: src/ui/keys.rs:1372
+msgid "Reply to the message (in the message list)"
+msgstr "Responder à mensagem (na lista de mensagens)"
+
+#: src/ui/keys.rs:1375
+msgid "React to the message (in the message list)"
+msgstr "Reagir à mensagem (na lista de mensagens)"
+
+#: src/ui/keys.rs:1378
+msgid "Copy the message (in the message list)"
+msgstr "Copiar a mensagem (na lista de mensagens)"
+
+#: src/ui/keys.rs:1381
+msgid "Forward the message (in the message list)"
+msgstr "Encaminhar a mensagem (na lista de mensagens)"
+
+#: src/ui/keys.rs:1384
+msgid "Delete the message for me (in the message list)"
+msgstr "Apagar a mensagem para mim (na lista de mensagens)"
+
+#: src/ui/keys.rs:1386
+msgid "Delete the message for everyone (in the message list)"
+msgstr "Apagar a mensagem para todos (na lista de mensagens)"
+
+#: src/ui/keys.rs:1391
+msgid "Go to the replied message (in the message list)"
+msgstr "Ir para a mensagem respondida (na lista de mensagens)"
+
+#: src/ui/keys.rs:1393
+msgid "Scroll the open chat by a page"
+msgstr "Rolar a conversa aberta uma página"
+
+#: src/ui/keys.rs:1394
+msgid "Top / bottom of the open chat (when the input is empty)"
+msgstr "Topo / fim da conversa aberta (quando o campo está vazio)"
+
+#: src/ui/keys.rs:1399
+msgid "Zoom in / out"
+msgstr "Ampliar / reduzir"
+
+#: src/ui/keys.rs:1400
+msgid "Reset zoom"
+msgstr "Restaurar o zoom"
+
+#: src/ui/keys.rs:1402
+msgid "Previous / next item in the media viewer"
+msgstr "Item anterior / próximo no visualizador de mídia"
+
+#: src/ui/keys.rs:1405
+msgid "Keyboard shortcuts (? when not typing)"
+msgstr "Atalhos de teclado (? quando não estiver digitando)"
+
+#: src/ui/keys.rs:1408
+msgid "Lock ZapFast (with an app lock password)"
+msgstr "Bloquear o ZapFast (com senha de bloqueio do aplicativo)"
+
+#: src/ui/keys.rs:1411
+msgid "Close the window (ZapFast remains in the tray)"
+msgstr "Fechar a janela (o ZapFast continua na bandeja do sistema)"
+
+#: src/notify.rs:480
+#, rust-format
+msgid "{sender}: {summary}"
+msgstr "{sender}: {summary}"
+
+#: src/notify.rs:488
+#, rust-format
+msgid "{chat_name} · {account}"
+msgstr "{chat_name} · {account}"
+
+#: src/settings.rs:58
+msgid "Dark"
+msgstr "Escuro"
+
+#: src/settings.rs:59
+msgid "Light"
+msgstr "Claro"
+
+#: src/settings.rs:60
+msgid "Follow system"
+msgstr "Seguir o sistema"
+
+#: src/main.rs:596
+msgid ""
+"ZapFast could not start because the graphics driver does not offer OpenGL "
+"2.1 or newer, which ZapFast needs to draw its window.\n"
+"\n"
+"Install the current driver from the maker of the graphics chip (Intel, AMD "
+"or NVIDIA). The Microsoft Basic Display Adapter, some virtual machines and "
+"some remote desktop sessions offer no usable OpenGL."
+msgstr ""
+"O ZapFast não conseguiu iniciar porque o driver de vídeo não oferece OpenGL "
+"2.1 ou mais recente, necessário para desenhar a janela.\n"
+"\n"
+"Instale o driver atual do fabricante do chip gráfico (Intel, AMD ou NVIDIA). "
+"O Adaptador de Vídeo Básico da Microsoft, algumas máquinas virtuais e "
+"algumas sessões de área de trabalho remota não oferecem um OpenGL utilizável."
+
+#: src/main.rs:602
+msgid "ZapFast could not start."
+msgstr "O ZapFast não conseguiu iniciar."
+
+#: src/main.rs:607
+#, rust-format
+msgid ""
+"{summary}\n"
+"\n"
+"Details: {details}\n"
+"\n"
+"The log may say more: {log}"
+msgstr ""
+"{summary}\n"
+"\n"
+"Detalhes: {details}\n"
+"\n"
+"O log pode dizer mais: {log}"
+
+#: src/backend/worker.rs:157
+msgid "Could not encode the sticker"
+msgstr "Não foi possível codificar a figurinha"
+
+#: src/backend/worker.rs:200
+msgid "A pack needs a name"
+msgstr "O pacote precisa de um nome"
+
+#: src/backend/worker.rs:202
+msgid "Missing pack_id. Copy the full signal.art link"
+msgstr "Falta o pack_id. Copie o link completo do signal.art"
+
+#: src/backend/worker.rs:204
+msgid "Missing or invalid pack_key. Copy the full signal.art link"
+msgstr "pack_key ausente ou inválida. Copie o link completo do signal.art"
+
+#: src/backend/worker.rs:209
+msgid "The sticker data is incomplete"
+msgstr "Os dados da figurinha estão incompletos"
+
+#: src/backend/worker.rs:212
+msgid "Could not derive the sticker key"
+msgstr "Não foi possível derivar a chave da figurinha"
+
+#: src/backend/worker.rs:215
+msgid "The key does not match this pack"
+msgstr "A chave não corresponde a este pacote"
+
+#: src/backend/worker.rs:218
+msgid "Could not decrypt the sticker pack"
+msgstr "Não foi possível descriptografar o pacote de figurinhas"
+
+#: src/backend/worker.rs:221
+msgid "The sticker manifest is incomplete"
+msgstr "O manifesto da figurinha está incompleto"
+
+#: src/backend/worker.rs:224
+msgid "The sticker manifest contains an invalid number"
+msgstr "O manifesto da figurinha contém um número inválido"
+
+#: src/backend/worker.rs:227
+msgid "The sticker manifest contains an unknown field"
+msgstr "O manifesto da figurinha contém um campo desconhecido"
+
+#: src/backend/worker.rs:230
+msgid "This pack contains no stickers"
+msgstr "Este pacote não tem figurinhas"
+
+#: src/backend/worker.rs:233
+msgid "No stickers could be read from this pack"
+msgstr "Não foi possível ler nenhuma figurinha deste pacote"
+
+#: src/backend/worker.rs:236
+msgid "Too many sticker packs have this name"
+msgstr "Há pacotes de figurinhas demais com este nome"
+
+#: src/backend/worker.rs:241
+#, rust-format
+msgid "This picture could not be read: {error}"
+msgstr "Não foi possível ler esta imagem: {error}"
+
+#: src/backend/worker.rs:245
+#, rust-format
+msgid "Could not write the picture: {error}"
+msgstr "Não foi possível gravar a imagem: {error}"
+
+#: src/backend/worker.rs:249
+#, rust-format
+msgid "Could not open the file: {error}"
+msgstr "Não foi possível abrir o arquivo: {error}"
+
+#: src/backend/worker.rs:253
+#, rust-format
+msgid "This file is not a sticker archive: {error}"
+msgstr "Este arquivo não é um arquivo compactado de figurinhas: {error}"
+
+#: src/backend/worker.rs:257
+#, rust-format
+msgid "This is not a sticker pack: {error}"
+msgstr "Isto não é um pacote de figurinhas: {error}"
+
+#: src/backend/worker.rs:261
+#, rust-format
+msgid "Could not write the sticker pack: {error}"
+msgstr "Não foi possível gravar o pacote de figurinhas: {error}"
+
+#: src/backend/worker.rs:265
+#, rust-format
+msgid "Could not create the pack folder: {error}"
+msgstr "Não foi possível criar a pasta do pacote: {error}"
+
+#: src/backend/worker.rs:269
+#, rust-format
+msgid "Could not read the Signal certificate: {error}"
+msgstr "Não foi possível ler o certificado do Signal: {error}"
+
+#: src/backend/worker.rs:276
+#, rust-format
+msgid "signal.art request failed: {error}"
+msgstr "Falha na solicitação ao signal.art: {error}"
+
+#: src/backend/worker.rs:280
+#, rust-format
+msgid "Could not read the signal.art response: {error}"
+msgstr "Não foi possível ler a resposta do signal.art: {error}"
+
+#: src/backend/worker.rs:300
+msgid "Archive has no parent directory"
+msgstr "O arquivo de mensagens não tem pasta superior"
+
+#: src/backend/worker.rs:304
+msgid "The OS keyring could not open ZapFast's archive key"
+msgstr ""
+"O chaveiro do sistema não conseguiu abrir a chave do arquivo de mensagens do "
+"ZapFast"
+
+#: src/backend/worker.rs:308
+msgid "Unlock your OS keyring and restart ZapFast"
+msgstr "Desbloqueie o chaveiro do sistema e reinicie o ZapFast"
+
+#: src/backend/worker.rs:312
+msgid "The archive key in the OS keyring is invalid"
+msgstr "A chave do arquivo de mensagens no chaveiro do sistema é inválida"
+
+#: src/backend/worker.rs:317
+msgid ""
+"The archive is encrypted but its OS keyring key is missing. Restore the "
+"original keyring; the archive has not been changed"
+msgstr ""
+"O arquivo de mensagens está criptografado, mas a chave no chaveiro do "
+"sistema não foi encontrada. Restaure o chaveiro original; o arquivo não foi "
+"alterado"
+
+#: src/backend/worker.rs:323
+msgid ""
+"Windows Credential Manager is full. Remove entries you no longer need in "
+"Credential Manager and try again"
+msgstr ""
+"O Gerenciador de Credenciais do Windows está cheio. Remova nele as entradas "
+"de que não precisa mais e tente de novo"
+
+#: src/backend/worker.rs:328
+msgid "Could not generate an archive key"
+msgstr "Não foi possível gerar a chave do arquivo de mensagens"
+
+#: src/backend/worker.rs:332
+msgid "Could not save the archive key in the OS keyring"
+msgstr "Não foi possível salvar a chave no chaveiro do sistema"
+
+#: src/backend/worker.rs:336
+msgid "Could not verify the saved archive key"
+msgstr "Não foi possível conferir a chave salva do arquivo de mensagens"
+
+#: src/backend/worker.rs:340
+msgid "The OS keyring did not retain the archive key"
+msgstr "O chaveiro do sistema não manteve a chave do arquivo de mensagens"
+
+#: src/backend/worker.rs:344
+msgid "This build does not support encrypted archives"
+msgstr ""
+"Esta compilação não oferece suporte a arquivos de mensagens criptografados"
+
+#: src/backend/worker.rs:348
+msgid "The archive could not be unlocked with its OS keyring key"
+msgstr ""
+"Não foi possível desbloquear o arquivo de mensagens com a chave do chaveiro "
+"do sistema"
+
+#: src/backend/worker.rs:352
+msgid "Close other programs using the archive before migrating it"
+msgstr ""
+"Feche outros programas que usam o arquivo de mensagens antes de migrá-lo"
+
+#: src/backend/worker.rs:357
+msgid "Archive path is not UTF-8"
+msgstr "O caminho do arquivo de mensagens não é UTF-8"
+
+#: src/backend/worker.rs:359
+msgid "The encrypted archive failed its integrity check"
+msgstr ""
+"O arquivo de mensagens criptografado falhou na verificação de integridade"
+
+#: src/backend/worker.rs:363
+msgid "Could not replace the archive with its encrypted copy"
+msgstr ""
+"Não foi possível substituir o arquivo de mensagens pela cópia criptografada"
+
+#: src/backend/worker.rs:367
+msgid "Could not verify the copied archive key"
+msgstr "Não foi possível conferir a chave copiada do arquivo de mensagens"
+
+#: src/backend/worker.rs:371
+msgid "The OS keyring did not retain the copied archive key"
+msgstr ""
+"O chaveiro do sistema não manteve a chave copiada do arquivo de mensagens"
+
+#: src/backend/worker.rs:390
+msgid "Download timed out"
+msgstr "O download excedeu o tempo limite"
+
+#: src/backend/worker.rs:392
+msgid "This attachment is no longer in the archive"
+msgstr "Este anexo não está mais no arquivo de mensagens"
+
+#: src/backend/worker.rs:395
+msgid ""
+"Could not record the downloaded file in the archive. The file has been kept"
+msgstr ""
+"Não foi possível registrar o arquivo baixado no arquivo de mensagens. O "
+"arquivo foi mantido"
+
+#: src/backend/worker.rs:401
+msgid "Could not create a unique attachment staging file"
+msgstr "Não foi possível criar um arquivo temporário exclusivo para o anexo"
+
+#: src/backend/worker.rs:406
+msgid "Still fetching from your phone. Try again in a moment"
+msgstr "Ainda buscando do celular. Tente de novo em instantes"
+
+#: src/backend/worker.rs:410
+msgid "Upload cancelled"
+msgstr "Envio cancelado"
+
+#: src/backend/worker.rs:412
+msgid "The application is shutting down"
+msgstr "O aplicativo está sendo encerrado"
+
+#: src/backend/worker.rs:415
+msgid "Could not save the group message recipients"
+msgstr "Não foi possível salvar os destinatários da mensagem do grupo"
+
+#: src/backend/worker.rs:418
+msgid "Clipboard image data is invalid"
+msgstr "Os dados da imagem da área de transferência são inválidos"
+
+#: src/backend/worker.rs:421
+msgid "View once is only available for photos"
+msgstr "Visualização única só está disponível para fotos"
+
+#: src/backend/worker.rs:424
+msgid "Could not attach the reply context"
+msgstr "Não foi possível anexar o contexto da resposta"
+
+#: src/backend/worker.rs:1237
+msgid "Archive unlock worker failed"
+msgstr "A tarefa de desbloqueio do arquivo de mensagens falhou"
+
+#: src/backend/worker.rs:1257
+#, rust-format
+msgid "Could not set the old archive aside: {error}"
+msgstr "Não foi possível separar o arquivo de mensagens antigo: {error}"
+
+#: src/backend/worker.rs:1790
+msgid "This link was reset or you are not allowed to join."
+msgstr "Este link foi redefinido ou você não tem permissão para entrar."
+
+#: src/backend/worker.rs:1797
+msgid "This invite link is invalid or has been reset."
+msgstr "Este link de convite é inválido ou foi redefinido."
+
+#: src/backend/worker.rs:1799
+msgid "This invite link has expired."
+msgstr "Este link de convite expirou."
+
+#: src/backend/worker.rs:1801
+msgid "You are already in this group."
+msgstr "Você já está neste grupo."
+
+#: src/backend/worker.rs:1803
+msgid "This group is full."
+msgstr "Este grupo está cheio."
+
+#: src/backend/worker.rs:1805
+msgid "WhatsApp could not open this invite link. Try again later."
+msgstr ""
+"O WhatsApp não conseguiu abrir este link de convite. Tente de novo mais "
+"tarde."
+
+#: src/backend/worker.rs:2626
+msgid "This message is not on this computer"
+msgstr "Esta mensagem não está neste computador"
+
+#: src/backend/worker.rs:3946
+#, rust-format
+msgid "Could not open the device store: {error}"
+msgstr "Não foi possível abrir o armazenamento do dispositivo: {error}"
+
+#: src/backend/worker.rs:4005
+#, rust-format
+msgid "Could not start WhatsApp: {error}"
+msgstr "Não foi possível iniciar o WhatsApp: {error}"
+
+#: src/backend/worker.rs:4235
+msgid ""
+"Couldn't confirm which chats are locked on your phone yet. Chats locked "
+"there may appear until they sync."
+msgstr ""
+"Ainda não foi possível confirmar quais conversas estão trancadas no celular. "
+"Conversas trancadas lá podem aparecer até serem sincronizadas."
+
+#: src/backend/worker.rs:4343
+msgid "Could not refresh deleted messages"
+msgstr "Não foi possível atualizar as mensagens apagadas"
+
+#: src/backend/worker.rs:4981
+#, rust-format
+msgid "Could not link by phone number: {}"
+msgstr "Não foi possível conectar pelo número de telefone: {}"
+
+#: src/backend/worker.rs:5149
+#, rust-format
+msgid "WhatsApp connection failed ({:?}){detail}"
+msgstr "Falha na conexão com o WhatsApp ({:?}){detail}"
+
+#: src/backend/worker.rs:5162
+msgid "Another WhatsApp Web session replaced this one"
+msgstr "Outra sessão do WhatsApp Web substituiu esta"
+
+#: src/backend/worker.rs:5171
+#, rust-format
+msgid "WhatsApp has temporarily blocked this account ({:?})"
+msgstr "O WhatsApp bloqueou esta conta temporariamente ({:?})"
+
+#: src/backend/worker.rs:5180
+msgid "WhatsApp rejected this version of ZapFast. Update the app"
+msgstr "O WhatsApp recusou esta versão do ZapFast. Atualize o aplicativo"
+
+#: src/backend/worker.rs:5560
+msgid "Connect to WhatsApp to change your profile."
+msgstr "Conecte-se ao WhatsApp para alterar o seu perfil."
+
+#: src/backend/worker.rs:5583
+#, rust-format
+msgid "Could not change your name: {error}"
+msgstr "Não foi possível alterar o seu nome: {error}"
+
+#: src/backend/worker.rs:5595
+#, rust-format
+msgid "Could not change your About: {error}"
+msgstr "Não foi possível alterar o seu Recado: {error}"
+
+#: src/backend/worker.rs:7459
+#, rust-format
+msgid "Could not read part of the chat history: {error}"
+msgstr "Não foi possível ler parte do histórico de conversas: {error}"
+
+#: src/backend/worker.rs:8254
+msgid "Your phone did not send older messages. Check that it is online"
+msgstr ""
+"O celular não enviou mensagens antigas. Verifique se ele está conectado à "
+"internet"
+
+#: src/backend/worker.rs:8317
+msgid "This message is no longer in the archive"
+msgstr "Esta mensagem não está mais no arquivo de mensagens"
+
+#: src/backend/worker.rs:8390
+#, rust-format
+msgid "Could not request older messages from your phone: {error}"
+msgstr "Não foi possível pedir mensagens antigas ao celular: {error}"
+
+#: src/backend/worker.rs:8996
+msgid "Could not confirm the deletion. It will be retried after reconnecting"
+msgstr ""
+"Não foi possível confirmar a exclusão. Haverá nova tentativa após reconectar"
+
+#: src/backend/worker.rs:9184
+#: src/backend/worker.rs:9423
+msgid "Choose a notification sound"
+msgstr "Escolha um som de notificação"
+
+#: src/backend/worker.rs:9203
+msgid "Choose a folder for downloads"
+msgstr "Escolha uma pasta para os downloads"
+
+#: src/backend/worker.rs:9222
+msgid "Choose a wallpaper image"
+msgstr "Escolha uma imagem de papel de parede"
+
+#: src/backend/worker.rs:9246
+msgid "Choose a profile picture"
+msgstr "Escolha uma foto do perfil"
+
+#: src/backend/worker.rs:9261
+#: src/backend/worker.rs:9352
+#, rust-format
+msgid "Could not use this picture: {error}"
+msgstr "Não foi possível usar esta imagem: {error}"
+
+#: src/backend/worker.rs:9272
+msgid "Connect to WhatsApp to change your profile picture."
+msgstr "Conecte-se ao WhatsApp para alterar a foto do perfil."
+
+#: src/backend/worker.rs:9295
+#, rust-format
+msgid "Could not change your profile picture: {error}"
+msgstr "Não foi possível alterar a foto do perfil: {error}"
+
+#: src/backend/worker.rs:9334
+#: src/backend/worker/new_group.rs:28
+msgid "Choose a group photo"
+msgstr "Escolha uma foto do grupo"
+
+#: src/backend/worker.rs:9443
+msgid "Save attachment"
+msgstr "Salvar anexo"
+
+#: src/backend/worker.rs:9457
+#, rust-format
+msgid "Saved {}"
+msgstr "Salvo: {}"
+
+#: src/backend/worker.rs:9470
+#, rust-format
+msgid "Could not save the attachment: {error}"
+msgstr "Não foi possível salvar o anexo: {error}"
+
+#: src/backend/worker.rs:9556
+msgid "Save album"
+msgstr "Salvar álbum"
+
+#: src/backend/worker.rs:9573
+#, rust-format
+msgid "Saved {saved} album attachments"
+msgstr "Anexos do álbum salvos: {saved}"
+
+#: src/backend/worker.rs:9579
+#, rust-format
+msgid "{saved} saved; {failed} could not be saved: {names}"
+msgstr "Salvos: {saved}; não foi possível salvar {failed}: {names}"
+
+#: src/backend/worker.rs:9687
+msgid "Add a sticker pack"
+msgstr "Adicionar um pacote de figurinhas"
+
+#: src/backend/worker.rs:9689
+msgid "Sticker packs"
+msgstr "Pacotes de figurinhas"
+
+#: src/backend/worker.rs:9721
+#, rust-format
+msgid "Could not save contact: {error}"
+msgstr "Não foi possível salvar o contato: {error}"
+
+#: src/backend/worker.rs:9744
+#, rust-format
+msgid "Added {name} to contacts"
+msgstr "{name} foi adicionado aos contatos"
+
+#: src/backend/worker.rs:9853
+#: src/backend/worker/stickers.rs:1125
+#, rust-format
+msgid "Added sticker pack \"{name}\""
+msgstr "Pacote de figurinhas \"{name}\" adicionado"
+
+#: src/backend/worker.rs:9859
+#: src/backend/worker/stickers.rs:1130
+#, rust-format
+msgid "Could not add sticker pack: {error}"
+msgstr "Não foi possível adicionar o pacote de figurinhas: {error}"
+
+#: src/backend/worker.rs:9941
+msgid "Could not update privacy settings."
+msgstr "Não foi possível atualizar as configurações de privacidade."
+
+#: src/backend/worker.rs:9952
+#: src/backend/worker.rs:9986
+#: src/backend/worker/calls.rs:295
+#: src/backend/worker/calls.rs:369
+#: src/backend/worker/calls.rs:451
+msgid "ZapFast is not connected to WhatsApp"
+msgstr "O ZapFast não está conectado ao WhatsApp"
+
+#: src/backend/worker.rs:10113
+#, rust-format
+msgid "Could not create the pack: {error}"
+msgstr "Não foi possível criar o pacote: {error}"
+
+#: src/backend/worker.rs:10195
+msgid "Connect to WhatsApp to delete this chat"
+msgstr "Conecte-se ao WhatsApp para apagar esta conversa"
+
+#: src/backend/worker.rs:10233
+msgid "The phone did not delete this chat. Try again when connected"
+msgstr ""
+"O celular não apagou esta conversa. Tente de novo quando estiver conectado"
+
+#: src/backend/worker.rs:10248
+msgid "Connect to WhatsApp to clear this chat"
+msgstr "Conecte-se ao WhatsApp para limpar esta conversa"
+
+#: src/backend/worker.rs:10260
+msgid "Could not read this chat's messages. Try again"
+msgstr "Não foi possível ler as mensagens desta conversa. Tente de novo"
+
+#: src/backend/worker.rs:10298
+msgid "The phone cleared this chat, but ZapFast could not clear it here"
+msgstr ""
+"O celular limpou esta conversa, mas o ZapFast não conseguiu limpá-la aqui"
+
+#: src/backend/worker.rs:10308
+msgid "The phone did not clear this chat. Try again when connected"
+msgstr ""
+"O celular não limpou esta conversa. Tente de novo quando estiver conectado"
+
+#: src/backend/worker.rs:10479
+msgid "Not connected to WhatsApp yet"
+msgstr "Ainda não conectado ao WhatsApp"
+
+#: src/backend/worker.rs:10509
+#, rust-format
+msgid "Could not link by phone number: {error}"
+msgstr "Não foi possível conectar pelo número de telefone: {error}"
+
+#: src/backend/worker.rs:10631
+#, rust-format
+msgid "Message not sent: {error}"
+msgstr "Mensagem não enviada: {error}"
+
+#: src/backend/worker.rs:10920
+#, rust-format
+msgid "A group name can have at most {} characters."
+msgstr "O nome do grupo pode ter no máximo {} caracteres."
+
+#: src/backend/worker.rs:10927
+msgid "Connect to WhatsApp to change the group's name."
+msgstr "Conecte-se ao WhatsApp para alterar o nome do grupo."
+
+#: src/backend/worker.rs:10976
+#, rust-format
+msgid "A group description can have at most {} characters."
+msgstr "A descrição do grupo pode ter no máximo {} caracteres."
+
+#: src/backend/worker.rs:10990
+msgid "Connect to WhatsApp to change the group's description."
+msgstr "Conecte-se ao WhatsApp para alterar a descrição do grupo."
+
+#: src/backend/worker.rs:11027
+msgid "Connect to WhatsApp to change the group's photo."
+msgstr "Conecte-se ao WhatsApp para alterar a foto do grupo."
+
+#: src/backend/worker.rs:11123
+msgid "Could not rename the group."
+msgstr "Não foi possível renomear o grupo."
+
+#: src/backend/worker.rs:11125
+msgid "Could not change the group's description."
+msgstr "Não foi possível alterar a descrição do grupo."
+
+#: src/backend/worker.rs:11131
+msgid "Could not change the group's photo."
+msgstr "Não foi possível alterar a foto do grupo."
+
+#: src/backend/worker.rs:11135
+msgid "Could not remove the group's photo."
+msgstr "Não foi possível remover a foto do grupo."
+
+#: src/backend/worker.rs:11164
+#: src/backend/worker.rs:11191
+msgid "Could not leave the channel."
+msgstr "Não foi possível sair do canal."
+
+#: src/backend/worker.rs:11166
+#: src/backend/worker.rs:11193
+msgid "Could not leave the group."
+msgstr "Não foi possível sair do grupo."
+
+#: src/backend/worker.rs:11553
+msgid "Messages forwarded many times can be forwarded to only one chat"
+msgstr ""
+"Mensagens encaminhadas muitas vezes só podem ser encaminhadas para uma "
+"conversa"
+
+#: src/backend/worker.rs:11559
+#, rust-format
+msgid "Messages can be forwarded to up to {limit} chats at once"
+msgstr ""
+"As mensagens podem ser encaminhadas para até {limit} conversas de uma vez"
+
+#: src/backend/worker.rs:11691
+#: src/backend/worker/channels.rs:171
+msgid "This conversation is read-only in ZapFast"
+msgstr "Esta conversa é somente para leitura no ZapFast"
+
+#: src/backend/worker.rs:11737
+msgid ""
+"Not connected to WhatsApp: the rest of the forwarded messages were not sent"
+msgstr ""
+"Sem conexão com o WhatsApp: o restante das mensagens encaminhadas não foi "
+"enviado"
+
+#: src/backend/worker.rs:11754
+#: src/backend/worker.rs:12992
+#: src/backend/worker.rs:14254
+msgid "This message is not stored on this computer"
+msgstr "Esta mensagem não está armazenada neste computador"
+
+#: src/backend/worker.rs:11771
+msgid "This message cannot be forwarded"
+msgstr "Esta mensagem não pode ser encaminhada"
+
+#: src/backend/worker.rs:11777
+msgid "The original message data is not available to forward"
+msgstr "Os dados originais da mensagem não estão disponíveis para encaminhar"
+
+#: src/backend/worker.rs:11787
+msgid "The original message data could not be read"
+msgstr "Não foi possível ler os dados originais da mensagem"
+
+#: src/backend/worker.rs:12063
+msgid "Attachment download keys are missing"
+msgstr "Faltam as chaves de download do anexo"
+
+#: src/backend/worker.rs:12076
+msgid "This card has no downloadable image"
+msgstr "Este cartão não tem imagem para baixar"
+
+#: src/backend/worker.rs:12127
+msgid "This message has no downloadable file"
+msgstr "Esta mensagem não tem arquivo para baixar"
+
+#: src/backend/worker.rs:12375
+msgid "The clip has not arrived"
+msgstr "O clipe ainda não chegou"
+
+#: src/backend/worker.rs:12916
+#: src/backend/worker.rs:12931
+#, rust-format
+msgid "Could not search: {error}"
+msgstr "Não foi possível pesquisar: {error}"
+
+#: src/backend/worker.rs:12962
+#: src/backend/worker.rs:13020
+#, rust-format
+msgid "Could not read the chat: {error}"
+msgstr "Não foi possível ler a conversa: {error}"
+
+#: src/backend/worker.rs:13041
+#: src/backend/worker/channels.rs:303
+msgid "Could not prepare the message edit"
+msgstr "Não foi possível preparar a edição da mensagem"
+
+#: src/backend/worker.rs:13072
+#, rust-format
+msgid "Could not send the edit: {error}"
+msgstr "Não foi possível enviar a edição: {error}"
+
+#: src/backend/worker.rs:13167
+msgid "Could not read the message's deletion state"
+msgstr "Não foi possível ler o estado de exclusão da mensagem"
+
+#: src/backend/worker.rs:13178
+msgid "Connect to WhatsApp to delete this message"
+msgstr "Conecte-se ao WhatsApp para apagar esta mensagem"
+
+#: src/backend/worker.rs:13188
+msgid "Could not clear the pending deletion"
+msgstr "Não foi possível limpar a exclusão pendente"
+
+#: src/backend/worker.rs:13196
+msgid "Could not read the message to delete"
+msgstr "Não foi possível ler a mensagem a apagar"
+
+#: src/backend/worker.rs:13205
+msgid "Could not identify the message to delete"
+msgstr "Não foi possível identificar a mensagem a apagar"
+
+#: src/backend/worker.rs:13216
+msgid "Could not identify the account for this deletion"
+msgstr "Não foi possível identificar a conta desta exclusão"
+
+#: src/backend/worker.rs:13230
+msgid "Could not save the pending deletion"
+msgstr "Não foi possível salvar a exclusão pendente"
+
+#: src/backend/worker.rs:13280
+msgid "Could not recover pending deletions"
+msgstr "Não foi possível recuperar as exclusões pendentes"
+
+#: src/backend/worker.rs:13297
+msgid "Could not recover confirmed deletions"
+msgstr "Não foi possível recuperar as exclusões confirmadas"
+
+#: src/backend/worker.rs:13331
+msgid "Could not identify the account for the confirmed deletion"
+msgstr "Não foi possível identificar a conta da exclusão confirmada"
+
+#: src/backend/worker.rs:13345
+msgid "Could not save the confirmed deletion for local recovery"
+msgstr "Não foi possível salvar a exclusão confirmada para recuperação local"
+
+#: src/backend/worker.rs:13391
+msgid ""
+"WhatsApp accepted the deletion, but ZapFast could not remove its copy. Local "
+"cleanup is saved for restart or reconnect"
+msgstr ""
+"O WhatsApp aceitou a exclusão, mas o ZapFast não conseguiu remover a cópia "
+"local. A limpeza ficou salva para quando reiniciar ou reconectar"
+
+#: src/backend/worker.rs:13417
+#, rust-format
+msgid "Could not delete the message for everyone: {error}"
+msgstr "Não foi possível apagar a mensagem para todos: {error}"
+
+#: src/backend/worker.rs:13727
+#, rust-format
+msgid "Could not send the file: {error}"
+msgstr "Não foi possível enviar o arquivo: {error}"
+
+#: src/backend/worker.rs:13853
+#, rust-format
+msgid "Could not send the picture: {error}"
+msgstr "Não foi possível enviar a imagem: {error}"
+
+#: src/backend/worker.rs:13917
+#, rust-format
+msgid "Could not send the voice message: {error}"
+msgstr "Não foi possível enviar a mensagem de voz: {error}"
+
+#: src/backend/worker.rs:14029
+#, rust-format
+msgid "Could not send the sticker: {error}"
+msgstr "Não foi possível enviar a figurinha: {error}"
+
+#: src/backend/worker.rs:14106
+#, rust-format
+msgid "Could not send the GIF: {error}"
+msgstr "Não foi possível enviar o GIF: {error}"
+
+#: src/backend/worker.rs:14148
+msgid "Could not encode the attachment"
+msgstr "Não foi possível codificar o anexo"
+
+#: src/backend/worker.rs:15881
+msgid "Only admins can change this group's name and photo."
+msgstr "Somente admins podem alterar o nome e a foto deste grupo."
+
+#: src/backend/worker.rs:16424
+msgid "GIF search needs a GIPHY API key."
+msgstr "A busca de GIFs precisa de uma chave de API do GIPHY."
+
+#: src/backend/worker.rs:16447
+#: src/backend/worker.rs:16461
+#, rust-format
+msgid "GIPHY request failed: {error}"
+msgstr "Falha na solicitação ao GIPHY: {error}"
+
+#: src/backend/worker.rs:16454
+#, rust-format
+msgid "GIPHY rejected the API key (error {code})."
+msgstr "O GIPHY recusou a chave de API (erro {code})."
+
+#: src/backend/worker.rs:16468
+#, rust-format
+msgid "Invalid GIPHY response: {error}"
+msgstr "Resposta inválida do GIPHY: {error}"
+
+#: src/backend/worker.rs:16478
+#, rust-format
+msgid "GIPHY: {message}"
+msgstr "GIPHY: {message}"
+
+#: src/backend/worker/calls.rs:287
+msgid "Calls are one to one only"
+msgstr "As chamadas são somente entre duas pessoas"
+
+#: src/backend/worker/calls.rs:340
+#: src/backend/worker/calls.rs:414
+#, rust-format
+msgid "The call could not be started: {error}"
+msgstr "Não foi possível iniciar a chamada: {error}"
+
+#: src/backend/worker/calls.rs:486
+#: src/backend/worker/calls.rs:841
+#, rust-format
+msgid "The call link could not be joined: {error}"
+msgstr "Não foi possível entrar pelo link da chamada: {error}"
+
+#: src/backend/worker/calls.rs:542
+#, rust-format
+msgid "The call could not be answered: {error}"
+msgstr "Não foi possível atender a chamada: {error}"
+
+#: src/backend/worker/calls.rs:1661
+#, rust-format
+msgid "The call could not be started: {detail}"
+msgstr "Não foi possível iniciar a chamada: {detail}"
+
+#: src/backend/worker/chat_export.rs:12
+msgid "The archive is unavailable"
+msgstr "O arquivo de mensagens não está disponível"
+
+#: src/backend/worker/chat_export.rs:15
+msgid "This chat is no longer available"
+msgstr "Esta conversa não está mais disponível"
+
+#: src/backend/worker/chat_export.rs:18
+msgid "Locked chats cannot be exported"
+msgstr "Conversas trancadas não podem ser exportadas"
+
+#: src/backend/worker/chat_export.rs:21
+#: src/backend/worker/chat_export.rs:220
+msgid "Choose an export folder"
+msgstr "Escolha uma pasta de exportação"
+
+#: src/backend/worker/chat_export.rs:24
+msgid "This chat is no longer available for export"
+msgstr "Esta conversa não está mais disponível para exportação"
+
+#: src/backend/worker/chat_export.rs:27
+msgid "An archived message could not be read"
+msgstr "Não foi possível ler uma mensagem arquivada"
+
+#: src/backend/worker/chat_export.rs:30
+msgid "An attachment could not be read; try exporting without attachments"
+msgstr "Não foi possível ler um anexo; tente exportar sem anexos"
+
+#: src/backend/worker/chat_export.rs:37
+msgid "An attachment is not a regular file"
+msgstr "Um dos anexos não é um arquivo comum"
+
+#: src/backend/worker/chat_export.rs:39
+#: src/backend/worker/chat_export.rs:205
+msgid "Export cancelled"
+msgstr "Exportação cancelada"
+
+#: src/backend/worker/chat_export.rs:74
+msgid "The export stopped unexpectedly"
+msgstr "A exportação parou de forma inesperada"
+
+#: src/backend/worker/chat_export.rs:83
+msgid "Export cancellation is pending while storage finishes responding"
+msgstr ""
+"O cancelamento da exportação está pendente enquanto o armazenamento termina "
+"de responder"
+
+#: src/backend/worker/chat_export.rs:127
+msgid "This chat is not available for export"
+msgstr "Esta conversa não está disponível para exportação"
+
+#: src/backend/worker/chat_export.rs:148
+#: src/ui/chat_export.rs:12
+msgid "Export chat"
+msgstr "Exportar conversa"
+
+#: src/backend/worker/chat_export.rs:152
+msgid "Chat with attachments"
+msgstr "Conversa com anexos"
+
+#: src/backend/worker/chat_export.rs:154
+msgid "Text file"
+msgstr "Arquivo de texto"
+
+#: src/backend/worker/chat_export.rs:227
+msgid "Choose a folder outside ZapFast's application data"
+msgstr "Escolha uma pasta fora dos dados do ZapFast"
+
+#: src/backend/worker/device_store.rs:19
+msgid "Device store compatibility task failed"
+msgstr "A tarefa de compatibilidade do armazenamento do dispositivo falhou"
+
+#: src/backend/worker/device_store.rs:23
+msgid "Could not open the device store"
+msgstr "Não foi possível abrir o armazenamento do dispositivo"
+
+#: src/backend/worker/interactive/replies.rs:253
+msgid ""
+"This option is unavailable in ZapFast. Open the message in WhatsApp Web or "
+"on your phone."
+msgstr ""
+"Esta opção não está disponível no ZapFast. Abra a mensagem no WhatsApp Web "
+"ou no celular."
+
+#: src/backend/worker/polls.rs:416
+msgid "Polls cannot be sent to this chat."
+msgstr "Não é possível enviar enquetes nesta conversa."
+
+#: src/backend/worker/polls.rs:419
+msgid "Poll creation in disappearing-message chats is not supported yet."
+msgstr ""
+"Ainda não é possível criar enquetes em conversas com mensagens temporárias."
+
+#: src/backend/worker/polls.rs:482
+msgid "Could not send the poll. Please try again."
+msgstr "Não foi possível enviar a enquete. Tente de novo."
+
+#: src/backend/worker/polls.rs:521
+msgid "The account changed while the poll was being sent."
+msgstr "A conta mudou enquanto a enquete era enviada."
+
+#: src/backend/worker/polls.rs:565
+msgid "The poll was sent, but its voting key could not be saved."
+msgstr "A enquete foi enviada, mas não foi possível salvar a chave de votação."
+
+#: src/backend/worker/polls.rs:621
+msgid "This poll is not ready for voting. Reconnect and try again."
+msgstr ""
+"Esta enquete ainda não está pronta para votação. Reconecte e tente de novo."
+
+#: src/backend/worker/polls.rs:641
+msgid "Could not send your vote. Please try again."
+msgstr "Não foi possível enviar o seu voto. Tente de novo."
+
+#: src/backend/worker/polls.rs:698
+msgid "Your vote was sent, but could not be saved locally."
+msgstr "O seu voto foi enviado, mas não foi possível salvá-lo localmente."
+
+#: src/backend/worker/statuses.rs:369
+msgid "Your status audience names someone this device does not know yet"
+msgstr ""
+"O público do seu status inclui alguém que este aparelho ainda não conhece"
+
+#: src/backend/worker/statuses.rs:652
+msgid "Choose a picture for your status"
+msgstr "Escolha uma imagem para o seu status"
+
+#: src/backend/worker/stickers.rs:85
+msgid "This pack has no stickers"
+msgstr "Este pacote não tem figurinhas"
+
+#: src/backend/worker/stickers.rs:93
+msgid "Could not draw the pack's cover"
+msgstr "Não foi possível desenhar a capa do pacote"
+
+#: src/backend/worker/stickers.rs:129
+msgid "Could not build the pack message"
+msgstr "Não foi possível montar a mensagem do pacote"
+
+#: src/backend/worker/stickers.rs:531
+#, rust-format
+msgid "Could not add to favorites: {error}"
+msgstr "Não foi possível adicionar aos favoritos: {error}"
+
+#: src/backend/worker/stickers.rs:1024
+msgid "This sticker pack is no longer available"
+msgstr "Este pacote de figurinhas não está mais disponível"
+
+#: src/backend/worker/stickers.rs:1055
+msgid "Connect to WhatsApp to open this sticker pack"
+msgstr "Conecte-se ao WhatsApp para abrir este pacote de figurinhas"
+
+#: src/backend/worker/stickers.rs:1077
+#, rust-format
+msgid "Could not download the sticker pack: {error}"
+msgstr "Não foi possível baixar o pacote de figurinhas: {error}"
+
+#: src/backend/worker/stickers.rs:1191
+#, rust-format
+msgid "Could not send the sticker pack: {error}"
+msgstr "Não foi possível enviar o pacote de figurinhas: {error}"
+
+#: src/opener.rs:79
+#, rust-format
+msgid "Could not open {path}: {error}. Open it from its folder instead."
+msgstr "Não foi possível abrir {path}: {error}. Abra pela pasta."
+
+#: src/ui/info.rs:319
+msgid "Community info"
+msgstr "Dados da comunidade"
+
+#: src/ui/info.rs:576
+msgid "Muted"
+msgstr "Silenciada"
+
+#: src/ui/info.rs:578
+#, rust-format
+msgid "Muted until {}"
+msgstr "Silenciada até {}"
+
+#: src/ui/info.rs:760
+msgid "Read more"
+msgstr "Ler mais"
+
+#: src/ui/info.rs:854
+msgid "Rename"
+msgstr "Renomear"
+
+#: src/ui/info.rs:856
+msgid "Add to contacts"
+msgstr "Adicionar aos contatos"
+
+#: src/ui/info.rs:895
+msgid "Pin"
+msgstr "Fixar"
+
+#: src/ui/info.rs:1243
+#, rust-format
+msgid "Members ({})"
+msgstr "Membros ({})"
+
+#: src/ui/info.rs:1273
+#: src/ui/info.rs:1486
+#, rust-format
+msgid "View all ({} more)"
+msgid_plural "View all ({} more)"
+msgstr[0] "Ver todos (mais {})"
+msgstr[1] "Ver todos (mais {})"
+
+#: src/ui/info.rs:1414
+#, rust-format
+msgid "{} group in common"
+msgid_plural "{} groups in common"
+msgstr[0] "{} grupo em comum"
+msgstr[1] "{} grupos em comum"
+
+#: src/ui/rail.rs:366
+msgid "Show the chat list (Ctrl+B)"
+msgstr "Mostrar a lista de conversas (Ctrl+B)"
+
+#: src/ui/rail.rs:441
+msgid "Unread in every account"
+msgstr "Não lidas em todas as contas"
+
+#: src/ui/rail.rs:474
+msgid "Close settings (Ctrl+,)"
+msgstr "Fechar as configurações (Ctrl+,)"
+
+#: src/ui/rail.rs:476
+msgid "Settings (Ctrl+,)"
+msgstr "Configurações (Ctrl+,)"
+
+#: src/blocking.rs:17
+#: src/ui/blocking.rs:116
+msgid "Connect to WhatsApp to block or unblock contacts."
+msgstr "Conecte-se ao WhatsApp para bloquear ou desbloquear contatos."
+
+#: src/blocking.rs:19
+msgid ""
+"Could not change this contact's block. Try again, or use WhatsApp on your "
+"phone."
+msgstr ""
+"Não foi possível alterar o bloqueio deste contato. Tente de novo ou use o "
+"WhatsApp no celular."
+
+#: src/ui/attachment_preview.rs:199
+#: src/ui/attachment_preview.rs:203
+msgid "Add attachments"
+msgstr "Adicionar anexos"
+
+#: src/ui/attachment_preview.rs:292
+#, rust-format
+msgid "Photo {}"
+msgstr "Foto {}"
+
+#: src/ui/attachment_preview.rs:296
+#, rust-format
+msgid "Attachment {}"
+msgstr "Anexo {}"
+
+#: src/ui/attachment_preview.rs:350
+msgid "Remove attachment"
+msgstr "Remover anexo"
+
+#: src/ui/attachment_preview.rs:391
+msgid "Discard attachments"
+msgstr "Descartar anexos"
+
+#: src/ui/attachment_preview.rs:402
+msgid "Edit picture"
+msgstr "Editar imagem"
+
+#: src/ui/blocking.rs:13
+msgid "Unblock contact"
+msgstr "Desbloquear contato"
+
+#: src/ui/blocking.rs:15
+msgid "Block contact"
+msgstr "Bloquear contato"
+
+#: src/ui/blocking.rs:75
+msgid "Block contact?"
+msgstr "Bloquear contato?"
+
+#: src/ui/blocking.rs:77
+msgid "Unblock contact?"
+msgstr "Desbloquear contato?"
+
+#: src/ui/blocking.rs:80
+#, rust-format
+msgid ""
+"Block {name}? You will no longer receive their direct messages or calls. "
+"This keeps your chat history."
+msgstr ""
+"Bloquear {name}? Você não vai mais receber mensagens nem chamadas diretas "
+"dessa pessoa. O histórico da conversa será mantido."
+
+#: src/ui/blocking.rs:82
+#, rust-format
+msgid "Unblock {name}? You will be able to exchange messages and calls again."
+msgstr ""
+"Desbloquear {name}? Vocês poderão voltar a trocar mensagens e fazer chamadas."
+
+#: src/ui/blocking.rs:85
+msgid "Block"
+msgstr "Bloquear"
+
+#: src/ui/blocking.rs:87
+#: src/ui/blocking.rs:151
+msgid "Unblock"
+msgstr "Desbloquear"
+
+#: src/ui/blocking.rs:127
+msgid "Could not load blocked contacts."
+msgstr "Não foi possível carregar os contatos bloqueados."
+
+#: src/ui/blocking.rs:146
+msgid "No blocked contacts"
+msgstr "Nenhum contato bloqueado"
+
+#: src/ui/chat_export.rs:19
+msgid ""
+"Save all messages stored on this computer. Missing history and attachments "
+"will not be downloaded."
+msgstr ""
+"Salva todas as mensagens armazenadas neste computador. Histórico e anexos "
+"ausentes não serão baixados."
+
+#: src/ui/chat_export.rs:20
+msgid "Exported files are not encrypted. Locked chats cannot be exported."
+msgstr ""
+"Os arquivos exportados não são criptografados. Conversas trancadas não podem "
+"ser exportadas."
+
+#: src/ui/chat_export.rs:31
+msgid "Include downloaded attachments (ZIP)"
+msgstr "Incluir anexos baixados (ZIP)"
+
+#: src/ui/chat_export.rs:44
+msgid "Exporting…"
+msgstr "Exportando…"
+
+#: src/ui/chat_export.rs:47
+#, rust-format
+msgid "{messages} messages, {files} attachments; {missing} unavailable"
+msgstr "{messages} mensagens, {files} anexos; {missing} indisponíveis"
+
+#: src/ui/chat_export.rs:63
+msgid "Export…"
+msgstr "Exportar…"
+
+#: src/ui/communities.rs:17
+#, rust-format
+msgid "{} group"
+msgid_plural "{} groups"
+msgstr[0] "{} grupo"
+msgstr[1] "{} grupos"
+
+#: src/ui/communities.rs:145
+msgid "Loading communities"
+msgstr "Carregando comunidades"
+
+#: src/ui/communities.rs:146
+msgid "Fetching your WhatsApp Communities and subgroups…"
+msgstr "Buscando as suas comunidades e subgrupos do WhatsApp…"
+
+#: src/ui/communities.rs:153
+msgid "No communities yet"
+msgstr "Ainda não há comunidades"
+
+#: src/ui/communities.rs:154
+msgid "Communities you participate in on WhatsApp appear here."
+msgstr "As comunidades de que você participa no WhatsApp aparecem aqui."
+
+#: src/ui/communities.rs:185
+msgid "No matching communities"
+msgstr "Nenhuma comunidade encontrada"
+
+#: src/ui/communities.rs:186
+msgid "Try another community or group name."
+msgstr "Tente outro nome de comunidade ou grupo."
+
+#: src/ui/communities.rs:369
+#: src/ui/communities.rs:677
+#: src/ui/communities.rs:947
+#: src/ui/communities.rs:1126
+msgid "Community"
+msgstr "Comunidade"
+
+#: src/ui/communities.rs:443
+msgid "View all"
+msgstr "Ver todos"
+
+#: src/ui/communities.rs:513
+#: src/ui/communities.rs:515
+#: src/ui/communities.rs:1069
+msgid "Not joined"
+msgstr "Você não participa"
+
+#: src/ui/communities.rs:594
+msgid "Back to communities"
+msgstr "Voltar às comunidades"
+
+#: src/ui/communities.rs:667
+msgid "Choose a community on the left to inspect its announcements and groups."
+msgstr "Escolha uma comunidade à esquerda para ver os avisos e grupos."
+
+#: src/ui/communities.rs:709
+#: src/ui/communities.rs:1175
+msgid "Open Announcements"
+msgstr "Abrir Avisos"
+
+#: src/ui/communities.rs:725
+msgid "Refreshing…"
+msgstr "Atualizando…"
+
+#: src/ui/communities.rs:727
+msgid "Refresh"
+msgstr "Atualizar"
+
+#: src/ui/communities.rs:797
+msgid "Groups you're in"
+msgstr "Grupos em que você está"
+
+#: src/ui/communities.rs:811
+msgid "Groups you can join"
+msgstr "Grupos em que você pode entrar"
+
+#: src/ui/communities.rs:1202
+msgid "Other groups"
+msgstr "Outros grupos"
+
+#: src/ui/voice_bar.rs:136
+#, rust-format
+msgid "Voice message playing in {chat}"
+msgstr "Mensagem de voz tocando em {chat}"
 
 #~ msgid "Next pinned message"
 #~ msgstr "Próxima mensagem fixada"
