@@ -3446,7 +3446,7 @@ mod tests {
         chat.unread = 2;
         let ctx = egui::Context::default();
         app.attach(&ctx);
-        let mut frame = |app: &mut App, chat: &Chat, events| {
+        let frame = |app: &mut App, chat: &Chat, events| {
             let mut output = ctx.run_ui(
                 egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(360.0, 800.0))),
@@ -3464,7 +3464,7 @@ mod tests {
             .data(|data| data.get_temp::<Rect>(unread_dot_id(&chat.id)))
             .unwrap()
             .center();
-        let mut click = |app: &mut App, chat: &Chat| {
+        let click = |app: &mut App, chat: &Chat| {
             for pressed in [true, false] {
                 let press = egui::Event::PointerButton {
                     pos: at,

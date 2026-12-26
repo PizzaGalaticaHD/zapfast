@@ -2097,6 +2097,7 @@ mod monospace_tests {
             secondary: Color32::GRAY,
             link: Color32::LIGHT_BLUE,
             mention: Color32::GREEN,
+            short_links: false,
         }
     }
 

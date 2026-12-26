@@ -22728,7 +22728,10 @@ mod tests {
     /// A primary click at `pos` with `modifiers` held, then settled frames.
     fn click_with(app: &mut App, ctx: &egui::Context, pos: egui::Pos2, modifiers: egui::Modifiers) {
         for events in [
-            vec![egui::Event::PointerMoved(pos)],
+            vec![
+                egui::Event::ModifiersChanged(modifiers),
+                egui::Event::PointerMoved(pos),
+            ],
             vec![egui::Event::PointerButton {
                 pos,
                 button: egui::PointerButton::Primary,
@@ -22748,7 +22751,6 @@ mod tests {
                         egui::Pos2::ZERO,
                         egui::vec2(1180.0, 780.0),
                     )),
-                    modifiers,
                     events,
                     ..Default::default()
                 },
@@ -22760,10 +22762,15 @@ mod tests {
             );
             output.textures_delta.clear();
         }
+        frame_with(
+            app,
+            ctx,
+            vec![egui::Event::ModifiersChanged(egui::Modifiers::NONE)],
+        );
         render(app, ctx);
     }
 
-    fn drawn_rect(ctx: &egui::Context, id: egui::Id) -> egui::Rect {
+    fn published_rect(ctx: &egui::Context, id: egui::Id) -> egui::Rect {
         ctx.data(|data| data.get_temp::<egui::Rect>(id))
             .expect("the control publishes its rect")
     }
@@ -22784,9 +22791,9 @@ mod tests {
         app.attach(&ctx);
         render(&mut app, &ctx);
         let id = crate::ui::conversation::bubble_id(&chat, "pick-me");
-        let bubble = drawn_rect(&ctx, id.with("rect"));
-        let forward = drawn_rect(&ctx, id.with("forward-rect"));
-        let select = drawn_rect(&ctx, id.with("select-rect"));
+        let bubble = published_rect(&ctx, id.with("rect"));
+        let forward = published_rect(&ctx, id.with("forward-rect"));
+        let select = published_rect(&ctx, id.with("select-rect"));
         assert!(!select.intersects(bubble) && !select.intersects(forward));
         frame_with(
             &mut app,
@@ -22807,7 +22814,7 @@ mod tests {
         let ctx = egui::Context::default();
         app.attach(&ctx);
         render(&mut app, &ctx);
-        let tile = drawn_rect(
+        let tile = published_rect(
             &ctx,
             crate::ui::conversation::album_tile_id(&chat, "album-2"),
         );
@@ -22817,7 +22824,7 @@ mod tests {
             &ctx,
             vec![egui::Event::PointerMoved(tile.center())],
         );
-        let select = drawn_rect(&ctx, id.with("select-rect"));
+        let select = published_rect(&ctx, id.with("select-rect"));
         click_with(&mut app, &ctx, select.center(), egui::Modifiers::NONE);
         assert_eq!(app.selection, Some((chat, vec!["album-2".into()])));
     }
@@ -22836,7 +22843,7 @@ mod tests {
         // The strip at the far side of the row, well clear of the bubble.
         let row = |app: &mut App, id: &str| {
             render(app, &ctx);
-            let bubble = drawn_rect(
+            let bubble = published_rect(
                 &ctx,
                 crate::ui::conversation::bubble_id(&chat, id).with("rect"),
             );
@@ -22885,7 +22892,7 @@ mod tests {
         );
         app.forward_search.clear();
         render(&mut app, &ctx);
-        let row = drawn_rect(&ctx, egui::Id::unique("forward-select-more"));
+        let row = published_rect(&ctx, egui::Id::unique("forward-select-more"));
         click_with(&mut app, &ctx, row.center(), egui::Modifiers::NONE);
         assert!(app.dialog.is_none());
         assert_eq!(app.selection, Some((chat, vec!["ada-format".into()])));
