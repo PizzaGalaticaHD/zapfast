@@ -3525,6 +3525,27 @@ impl App {
         }
     }
 
+    /// The message of a forwarding dialog that may offer selecting more: it
+    /// holds a single message of the chat on screen, which can join a
+    /// selection, and nothing is being selected yet.
+    pub(crate) fn forwarding_one_to_select_more(&self) -> Option<&str> {
+        let Some(Dialog::Forward { chat, messages }) = &self.dialog else {
+            return None;
+        };
+        let [id] = messages.as_slice() else {
+            return None;
+        };
+        let offered = self.chat_view()
+            && self.open_chat.as_deref() == Some(chat.as_str())
+            && !self.selecting_in(chat)
+            && self
+                .conversations
+                .get(chat.as_str())
+                .and_then(|conversation| conversation.message(id))
+                .is_some_and(|message| can_select(&message.content));
+        offered.then_some(id.as_str())
+    }
+
     /// Whether the main pane can show the open chat: on the chat list's
     /// page, and on the Calls tab beside its history.
     pub fn chat_view(&self) -> bool {
@@ -10486,6 +10507,16 @@ impl App {
                     self.selection = Some((chat, vec![id.clone()]));
                     self.selection_anchor = Some(id);
                 }
+            }
+            Action::SelectMoreForwarding => {
+                let Some(id) = self.forwarding_one_to_select_more().map(str::to_owned) else {
+                    return;
+                };
+                self.apply(Action::CloseDialog, ctx);
+                self.apply(Action::SelectMessage(id.clone()), ctx);
+                // The list takes the focus on that message, so the arrows and
+                // Space go on from it.
+                self.apply(Action::PointMessage(id), ctx);
             }
             Action::SelectRange(id) => {
                 let Some((chat, ids)) = self.selection.clone() else {
@@ -23423,6 +23454,163 @@ mod tests {
         app.apply(Action::StartSelection, &ctx);
         app.apply(Action::ToggleSelected("gone".into()), &ctx);
         assert_eq!(app.selection, Some((chat.into(), vec!["fifth".into()])));
+    }
+
+    /// Photos, a video, a document, audio and an album's members are selected
+    /// together, a range over them included, and all of them go to the worker
+    /// in the chat's order.
+    #[test]
+    fn a_mixed_selection_of_attachments_is_forwarded_whole_in_chat_order() {
+        let mut app = app();
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        let ctx = egui::Context::default();
+        let chat = "1@s.whatsapp.net";
+        app.chats = vec![
+            Chat::new(chat.into(), "Ada".into()),
+            Chat::new("2@s.whatsapp.net".into(), "Grace".into()),
+        ];
+        app.open_chat = Some(chat.into());
+        let media = |mime: &str, album: Option<&str>| crate::model::Media {
+            mime: mime.into(),
+            size: 1,
+            width: None,
+            height: None,
+            album: album.map(str::to_owned),
+            path: None,
+            state: Default::default(),
+        };
+        let photo = |album| Content::Image {
+            motion: None,
+            caption: None,
+            media: media("image/jpeg", album),
+        };
+        let audio = |voice_note| Content::Audio {
+            media: media("audio/ogg", None),
+            seconds: Some(3),
+            voice_note,
+            waveform: Vec::new(),
+        };
+        let contents = [
+            ("photo", photo(Some("album"))),
+            ("photo2", photo(Some("album"))),
+            (
+                "video",
+                Content::Video {
+                    caption: None,
+                    media: media("video/mp4", None),
+                    seconds: None,
+                    gif: false,
+                    note: false,
+                },
+            ),
+            (
+                "document",
+                Content::Document {
+                    media: media("application/pdf", None),
+                    file_name: "notes.pdf".into(),
+                    caption: None,
+                    pages: None,
+                },
+            ),
+            ("revoked", Content::Revoked),
+            ("voice", audio(true)),
+            ("music", audio(false)),
+        ];
+        let messages = contents
+            .into_iter()
+            .enumerate()
+            .map(|(index, (id, content))| {
+                let mut row = message(chat, id, index as i64 + 1);
+                row.content = content;
+                row
+            })
+            .collect();
+        app.conversations
+            .entry(chat.into())
+            .or_default()
+            .merge(messages, false);
+        let everything = ["photo", "photo2", "video", "document", "voice", "music"];
+        let selected = |app: &App| app.selection.as_ref().map(|(_, ids)| ids.clone());
+
+        // Ticked one by one, out of order.
+        app.apply(Action::SelectMessage("music".into()), &ctx);
+        for id in ["document", "photo2", "voice", "photo", "video"] {
+            app.apply(Action::ToggleSelected(id.into()), &ctx);
+        }
+        assert_eq!(selected(&app).unwrap(), everything);
+        // Or as a range from the first to the last, skipping the deleted one.
+        app.apply(Action::SelectMessage("photo".into()), &ctx);
+        app.apply(Action::SelectRange("music".into()), &ctx);
+        assert_eq!(selected(&app).unwrap(), everything);
+
+        app.apply(
+            Action::ShowDialog(Dialog::Forward {
+                chat: chat.into(),
+                messages: selected(&app).unwrap(),
+            }),
+            &ctx,
+        );
+        app.apply(
+            Action::ToggleForwardRecipient("2@s.whatsapp.net".into()),
+            &ctx,
+        );
+        app.apply(Action::ConfirmForward, &ctx);
+        let forwarded: Vec<Vec<String>> = std::iter::from_fn(|| commands.try_recv().ok())
+            .filter_map(|command| match command {
+                Command::Forward { messages, .. } => Some(messages),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(forwarded, [everything.map(str::to_owned).to_vec()]);
+        assert!(app.selection.is_none());
+    }
+
+    /// The dialog of a single message offers selecting more, which closes it
+    /// and ticks that message; no other dialog does.
+    #[test]
+    fn selecting_more_from_the_forwarding_dialog_ticks_its_message() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        let chat = "1@s.whatsapp.net";
+        app.chats = vec![Chat::new(chat.into(), "Ada".into())];
+        app.open_chat = Some(chat.into());
+        let mut poll = message(chat, "poll", 3);
+        poll.content = Content::Revoked;
+        app.conversations.entry(chat.into()).or_default().merge(
+            vec![message(chat, "first", 1), message(chat, "second", 2), poll],
+            false,
+        );
+        let forward = |ids: &[&str], from: &str| {
+            Action::ShowDialog(Dialog::Forward {
+                chat: from.into(),
+                messages: ids.iter().map(|id| (*id).to_owned()).collect(),
+            })
+        };
+
+        for (ids, from) in [
+            (&["first", "second"][..], chat),
+            (&["poll"][..], chat),
+            (&["gone"][..], chat),
+            (&["first"][..], "2@s.whatsapp.net"),
+        ] {
+            app.apply(forward(ids, from), &ctx);
+            assert_eq!(app.forwarding_one_to_select_more(), None, "{ids:?} {from}");
+            app.apply(Action::SelectMoreForwarding, &ctx);
+            assert!(app.dialog.is_some() && app.selection.is_none());
+        }
+
+        app.apply(forward(&["second"], chat), &ctx);
+        assert_eq!(app.forwarding_one_to_select_more(), Some("second"));
+        app.apply(Action::SelectMoreForwarding, &ctx);
+        assert!(app.dialog.is_none());
+        assert_eq!(app.selection, Some((chat.into(), vec!["second".into()])));
+        assert_eq!(app.message_cursor[chat], "second");
+        assert!(app.focus_messages);
+
+        // Opened from the selection bar, the selection is under way already.
+        app.apply(forward(&["second"], chat), &ctx);
+        assert_eq!(app.forwarding_one_to_select_more(), None);
     }
 
     #[test]

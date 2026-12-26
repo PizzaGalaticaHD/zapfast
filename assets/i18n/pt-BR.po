@@ -1191,6 +1191,10 @@ msgid_plural "Forward {count} messages"
 msgstr[0] "Encaminhar {count} mensagem"
 msgstr[1] "Encaminhar {count} mensagens"
 
+#: src/ui/dialogs.rs
+msgid "Select more messages"
+msgstr "Selecionar mais mensagens"
+
 #: src/ui/dialogs.rs:616
 msgid "Forward to these chats?"
 msgstr "Encaminhar para estas conversas?"

@@ -22725,6 +22725,172 @@ mod tests {
         );
     }
 
+    /// A primary click at `pos` with `modifiers` held, then settled frames.
+    fn click_with(app: &mut App, ctx: &egui::Context, pos: egui::Pos2, modifiers: egui::Modifiers) {
+        for events in [
+            vec![egui::Event::PointerMoved(pos)],
+            vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers,
+            }],
+            vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers,
+            }],
+        ] {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1180.0, 780.0),
+                    )),
+                    modifiers,
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let ctx = ui.ctx().clone();
+                    app.background_frame(&ctx);
+                    app.frame_ui(ui);
+                },
+            );
+            output.textures_delta.clear();
+        }
+        render(app, ctx);
+    }
+
+    fn drawn_rect(ctx: &egui::Context, id: egui::Id) -> egui::Rect {
+        ctx.data(|data| data.get_temp::<egui::Rect>(id))
+            .expect("the control publishes its rect")
+    }
+
+    /// Select sits a step past Forward, and ticks the message it is beside.
+    #[test]
+    fn the_hover_select_control_starts_a_selection_with_its_message() {
+        let mut app = app();
+        let chat = sample_ids()[0].to_owned();
+        app.conversations.get_mut(&chat).unwrap().messages = vec![message(
+            &chat,
+            "pick-me",
+            false,
+            100,
+            Content::text("Pick me"),
+        )];
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        render(&mut app, &ctx);
+        let id = crate::ui::conversation::bubble_id(&chat, "pick-me");
+        let bubble = drawn_rect(&ctx, id.with("rect"));
+        let forward = drawn_rect(&ctx, id.with("forward-rect"));
+        let select = drawn_rect(&ctx, id.with("select-rect"));
+        assert!(!select.intersects(bubble) && !select.intersects(forward));
+        frame_with(
+            &mut app,
+            &ctx,
+            vec![egui::Event::PointerMoved(bubble.center())],
+        );
+        click_with(&mut app, &ctx, select.center(), egui::Modifiers::NONE);
+        assert!(app.dialog.is_none());
+        assert_eq!(app.selection, Some((chat, vec!["pick-me".into()])));
+    }
+
+    /// In an album, the control ticks the picture the pointer came from.
+    #[test]
+    fn the_hover_select_control_ticks_the_album_picture_it_is_beside() {
+        let mut app = app();
+        media_album_sample(&mut app, true);
+        let chat = app.open_chat.clone().unwrap();
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        render(&mut app, &ctx);
+        let tile = drawn_rect(
+            &ctx,
+            crate::ui::conversation::album_tile_id(&chat, "album-2"),
+        );
+        let id = crate::ui::conversation::bubble_id(&chat, "album-0");
+        frame_with(
+            &mut app,
+            &ctx,
+            vec![egui::Event::PointerMoved(tile.center())],
+        );
+        let select = drawn_rect(&ctx, id.with("select-rect"));
+        click_with(&mut app, &ctx, select.center(), egui::Modifiers::NONE);
+        assert_eq!(app.selection, Some((chat, vec!["album-2".into()])));
+    }
+
+    /// While selecting, a click anywhere on a row ticks it, Shift+click ticks
+    /// the range, album members included, and Escape leaves.
+    #[test]
+    fn selecting_rows_takes_clicks_shift_clicks_and_escape() {
+        let mut app = app();
+        media_album_sample(&mut app, true);
+        let chat = app.open_chat.clone().unwrap();
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        app.selection = Some((chat.clone(), Vec::new()));
+        render(&mut app, &ctx);
+        // The strip at the far side of the row, well clear of the bubble.
+        let row = |app: &mut App, id: &str| {
+            render(app, &ctx);
+            let bubble = drawn_rect(
+                &ctx,
+                crate::ui::conversation::bubble_id(&chat, id).with("rect"),
+            );
+            egui::pos2(1160.0, bubble.center().y)
+        };
+        let selected = |app: &App| app.selection.as_ref().map(|(_, ids)| ids.clone());
+        let pos = row(&mut app, "album-1");
+        click_with(&mut app, &ctx, pos, egui::Modifiers::NONE);
+        assert_eq!(selected(&app), Some(vec!["album-1".to_owned()]));
+        let pos = row(&mut app, "album-3");
+        click_with(&mut app, &ctx, pos, egui::Modifiers::SHIFT);
+        assert_eq!(
+            selected(&app),
+            Some(vec![
+                "album-1".to_owned(),
+                "album-2".to_owned(),
+                "album-3".to_owned()
+            ])
+        );
+        press_key(&mut app, &ctx, egui::Key::Escape, egui::Modifiers::NONE);
+        assert!(app.selection.is_none());
+    }
+
+    /// The single-message forwarding dialog's first row goes on to selecting.
+    #[test]
+    fn the_forwarding_dialog_offers_selecting_more_messages() {
+        let mut app = app();
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        app.attach(&ctx);
+        apply_flags(&mut app, Some("forward"));
+        let chat = app.open_chat.clone().unwrap();
+        render(&mut app, &ctx);
+        let labels = accessible_labels(&mut app, &ctx);
+        assert!(
+            labels.iter().any(|label| label == "Select more messages"),
+            "{labels:?}"
+        );
+        // Searching is looking for a chat: the row steps aside.
+        app.forward_search = "no-fixture-matches".into();
+        render(&mut app, &ctx);
+        assert!(
+            !accessible_labels(&mut app, &ctx)
+                .iter()
+                .any(|label| label == "Select more messages")
+        );
+        app.forward_search.clear();
+        render(&mut app, &ctx);
+        let row = drawn_rect(&ctx, egui::Id::unique("forward-select-more"));
+        click_with(&mut app, &ctx, row.center(), egui::Modifiers::NONE);
+        assert!(app.dialog.is_none());
+        assert_eq!(app.selection, Some((chat, vec!["ada-format".into()])));
+    }
+
     /// The hover control is beside the bubble, so double-click reply and the
     /// right-click context menu keep working while it is registered.
     #[test]

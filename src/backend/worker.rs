@@ -22928,6 +22928,114 @@ mod tests {
         }
     }
 
+    /// A batch of photos, a video, a document, audio and album members goes
+    /// whole, each as its own forward, without the album tie the originals had.
+    #[tokio::test]
+    async fn a_mixed_batch_of_attachments_and_album_members_is_all_forwarded() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut worker, events, _inbox, _wa) = receipt_tests::worker();
+        worker.privacy_ready = true;
+        worker.client = Some(offline_client(&directory).await);
+        let from = "4915700000002@s.whatsapp.net";
+        let to: ChatId = "4915700000003@s.whatsapp.net".into();
+        let album = |mut message: wa::Message| {
+            let mut association = wa::MessageAssociation::default();
+            association.association_type =
+                Some(wa::message_association::AssociationType::MEDIA_ALBUM);
+            association.parent_message_key = MessageField::some({
+                let mut key = wa::MessageKey::default();
+                key.id = Some("album-parent".into());
+                key
+            });
+            let mut context = wa::MessageContextInfo::default();
+            context.message_association = MessageField::some(association);
+            message.message_context_info = MessageField::some(context);
+            message
+        };
+        let photo = |path: &str| {
+            let mut image = wa::message::ImageMessage::default();
+            image.mimetype = Some("image/jpeg".into());
+            image.direct_path = Some(path.into());
+            let mut message = wa::Message::default();
+            message.image_message = MessageField::some(image);
+            message
+        };
+        let video = {
+            let mut video = wa::message::VideoMessage::default();
+            video.mimetype = Some("video/mp4".into());
+            video.direct_path = Some("/clip".into());
+            let mut message = wa::Message::default();
+            message.video_message = MessageField::some(video);
+            message
+        };
+        let document = {
+            let mut document = wa::message::DocumentMessage::default();
+            document.mimetype = Some("application/pdf".into());
+            document.file_name = Some("notes.pdf".into());
+            document.direct_path = Some("/notes".into());
+            let mut message = wa::Message::default();
+            message.document_message = MessageField::some(document);
+            message
+        };
+        let audio = |voice_note: bool| {
+            let mut audio = wa::message::AudioMessage::default();
+            audio.mimetype = Some("audio/ogg; codecs=opus".into());
+            audio.direct_path = Some("/audio".into());
+            audio.ptt = Some(voice_note);
+            let mut message = wa::Message::default();
+            message.audio_message = MessageField::some(audio);
+            message
+        };
+        let sources = [
+            ("album-1", album(photo("/one"))),
+            ("album-2", album(photo("/two"))),
+            ("video", video),
+            ("document", document),
+            ("voice", audio(true)),
+            ("music", audio(false)),
+        ];
+        for (index, (id, proto)) in sources.iter().enumerate() {
+            let mut row = receipt_tests::own_message(id, index as i64 + 1);
+            row.chat = from.into();
+            row.from_me = false;
+            row.sender = from.into();
+            row.content = classify(proto).expect("classified");
+            worker
+                .archive
+                .insert_message(&row, Some(&proto.encode_to_vec()))
+                .unwrap();
+        }
+
+        for (id, _) in &sources {
+            let source = worker.archive.message(from, id).unwrap().unwrap();
+            let (sent, message, _) = worker
+                .forward_job(&from.into(), id, &to)
+                .unwrap_or_else(|| panic!("{id} is forwarded"));
+            assert!(
+                message
+                    .message_context_info
+                    .as_option()
+                    .and_then(|context| context.message_association.as_option())
+                    .is_none(),
+                "{id} leaves its album behind"
+            );
+            assert!(message.base_message().is_forwarded(), "{id} is marked");
+            let row = worker.archive.message(&to, &sent).unwrap().unwrap();
+            assert_eq!(
+                std::mem::discriminant(&row.content),
+                std::mem::discriminant(&source.content),
+                "{id} keeps its kind"
+            );
+            assert!(row.from_me && row.forwarded, "{id}");
+        }
+        assert!(
+            !events
+                .try_iter()
+                .any(|event| matches!(event, Event::Error(_))),
+            "nothing was refused"
+        );
+    }
+
     /// Checks that forwarding retains content while removing source conversation delivery and quote state.
     #[test]
     fn forwarded_rows_keep_content_but_reset_conversation_state() {

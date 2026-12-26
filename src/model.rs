@@ -3811,6 +3811,9 @@ pub enum Action {
     ConfirmForward,
     /// Starts selecting messages in the open chat, beginning with this one.
     SelectMessage(String),
+    /// Leaves the forwarding dialog of a single message to select more, with
+    /// that message already ticked.
+    SelectMoreForwarding,
     /// Adds a message to the selection or removes it.
     ToggleSelected(String),
     /// Selects every message from the last one clicked to this one.

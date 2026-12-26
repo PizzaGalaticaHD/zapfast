@@ -508,6 +508,10 @@ mod tests {
             ),
             "Selecionar mensagem de {sender} ({time}): {summary}"
         );
+        assert_eq!(
+            gettext(Locale::PortugueseBrazil, "Select more messages"),
+            "Selecionar mais mensagens"
+        );
     }
 
     #[test]

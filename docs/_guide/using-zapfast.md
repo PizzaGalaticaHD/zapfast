@@ -117,7 +117,10 @@ time. With one chat selected, **Forward** sends it straight away. With
 several, **Review recipients** lists them for you to confirm, and **Back**
 returns to the picker without losing the selection. If a destination becomes
 locked or read-only, ZapFast returns to selection instead of sending a partial
-batch. Switching accounts discards the open forwarding selection.
+batch. Switching accounts discards the open forwarding selection. Opened for one
+message of the open chat, the list begins with **Select more messages**, which
+closes the dialog and [starts a selection](#selecting-messages) with that message
+ticked; it hides while you search.
 In a large window the dialog takes more of the window, so more recipients fit
 at once; it still stays inside a narrow or short one, and searching or changing
 the selection does not collapse the list.
@@ -193,11 +196,13 @@ stay on this computer.
 ## Selecting messages
 
 Choose **Select messages** in the chat's menu (the three dots at the top),
-**Select** in a message's menu, or Ctrl-click (Command-click on macOS) a
-message. As in WhatsApp Web, every message then gets a check box on the left.
+**Select** in a message's menu or among the buttons beside a hovered message, or
+Ctrl-click (Command-click on macOS) a message. As in WhatsApp Web, every message
+then gets a check box on the left.
 Click anywhere on a message's row, its box included, to add or remove it. A
 voice message's play button, waveform and speed button keep working, so you
-can listen before choosing.
+can listen before choosing. In the message list, Space does the same to the
+current message and Shift+Space adds every message up to it.
 Shift-click adds every message up to the one you click, and a drag adds every
 message it passes, scrolling when you hold the pointer at the top or bottom
 edge. A drag that starts beside the bubbles, off the text, starts a selection
@@ -1622,14 +1627,15 @@ forwards it, G goes to the message it replies to, Delete (on a Mac, Delete or
 Fn+Delete) asks to delete it for you, and Shift+Delete asks to delete it for
 everyone, with the same dialog as the menu, when that is allowed; otherwise it
 says why.
-These keys wait while the chat selects messages. A call in the chat has only a
+These keys wait while the chat selects messages, when Space ticks the current
+message and Shift+Space everything up to it. A call in the chat has only a
 menu to call back, which Space and Enter open too.
 
 In the chat view, Tab moves through the message input and its buttons, phone
 numbers in messages, chat search, the chat info panel, the message list, the
 rail, the chat list's header, search and the chat filters, then returns to the
 input. Shift+Tab goes back; hidden controls are skipped. Single messages,
-reactions and chat rows are not stops. The React, Reply and Forward buttons
-that appear beside a hovered message are for the pointer only; keyboard and
+reactions and chat rows are not stops. The React, Reply, Forward and Select
+buttons that appear beside a hovered message are for the pointer only; keyboard and
 screen-reader users reach them from the message menu. Alt+Up/Down switches
 conversations.

@@ -657,9 +657,18 @@ fn message_keys(app: &mut App, ctx: &egui::Context, chat: &str, id: &str) -> Vec
     // While this chat selects messages, a key acting on one message would
     // act behind the selection's back, and the bubbles draw no menu then: one
     // asked for would open only once the selection ends. The keys that move
-    // the list still move it.
+    // the list still move it, and Space ticks its current message, or with
+    // Shift everything up to it.
     if app.selecting_in(chat) {
-        return Vec::new();
+        return ctx.input_mut(|input| {
+            if take_exact(input, Modifiers::SHIFT, Key::Space) {
+                vec![Action::SelectRange(id.to_owned())]
+            } else if take_exact(input, Modifiers::NONE, Key::Space) {
+                vec![Action::ToggleSelected(id.to_owned())]
+            } else {
+                Vec::new()
+            }
+        });
     }
     let Some(message) = app
         .conversations
@@ -1626,6 +1635,20 @@ mod tests {
         assert_eq!(
             press_in_list(&mut app, &ctx, &chat, Key::ArrowUp),
             [Action::MessageCursor(crate::ui::list_nav::Step::Previous)]
+        );
+        // Space ticks the current message, Shift+Space the range up to it.
+        let ticked = press_in_list(&mut app, &ctx, &chat, Key::Space);
+        let [Action::ToggleSelected(current)] = ticked.as_slice() else {
+            panic!("Space while selecting: {ticked:?}");
+        };
+        app.actions.clear();
+        ctx.memory_mut(|memory| {
+            memory.request_focus(crate::ui::conversation::messages_list_id(&chat));
+        });
+        press(&mut app, &ctx, Key::Space, Modifiers::SHIFT);
+        assert_eq!(
+            std::mem::take(&mut app.actions),
+            [Action::SelectRange(current.clone())]
         );
     }
 

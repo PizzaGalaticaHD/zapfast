@@ -862,14 +862,22 @@ fn forward(app: &mut App, ui: &mut egui::Ui, messages: &[String]) {
     // takes no more.
     let full = app.forward_limit > 1 && app.forward_recipients.len() >= app.forward_limit;
 
+    // Opened for a single message, the list begins with the way to pick more.
+    // Searching is looking for a chat, so the row steps aside then.
+    let more = usize::from(needle.is_empty() && app.forwarding_one_to_select_more().is_some());
+
     let list = egui::ScrollArea::vertical()
         .id_salt("forward-chats")
         .max_height(max_height)
         .min_scrolled_height(0.0)
         .auto_shrink([false, false])
-        .show_rows(ui, row_height, chats.len(), |ui, range| {
+        .show_rows(ui, row_height, chats.len() + more, |ui, range| {
             ui.spacing_mut().item_spacing.y = 0.0;
-            for &index in &chats[range] {
+            if more == 1 && range.start == 0 {
+                select_more_row(app, ui, row_height);
+            }
+            let shown = range.start.saturating_sub(more)..range.end.saturating_sub(more);
+            for &index in &chats[shown] {
                 let chat = &app.chats[index];
                 let title = forward_title(app, chat);
                 let id = chat.id.clone();
@@ -966,6 +974,62 @@ fn forward(app: &mut App, ui: &mut egui::Ui, messages: &[String]) {
     });
     #[cfg(not(any(test, feature = "demo")))]
     let _ = list;
+}
+
+/// The first row of a single message's forwarding list: it closes the dialog
+/// and goes on selecting, with that message ticked.
+fn select_more_row(app: &mut App, ui: &mut egui::Ui, row_height: f32) {
+    let palette = app.palette;
+    let label = crate::i18n::gettext(app.locale, "Select more messages").into_owned();
+    let (_, rect) = ui.allocate_space(vec2(ui.available_width(), row_height));
+    let response = ui.interact(
+        rect,
+        ui.scope_id().with("forward-select-more"),
+        Sense::click(),
+    );
+    theme::reveal_focus(&response);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), &label));
+    #[cfg(any(test, feature = "demo"))]
+    ui.ctx()
+        .data_mut(|data| data.insert_temp(egui::Id::unique("forward-select-more"), rect));
+    if ui.is_rect_visible(rect) {
+        if response.hovered() || response.has_focus() {
+            super::widgets::dialog_row_highlight(ui, rect, palette.surface_hover);
+        }
+        theme::focus_outline(ui, response.id, rect.shrink(2.0), 6.0);
+        let icon = egui::Rect::from_center_size(
+            pos2(rect.left() + 23.0, rect.center().y),
+            egui::Vec2::splat(38.0),
+        );
+        ui.painter()
+            .circle_filled(icon.center(), icon.width() / 2.0, palette.accent);
+        theme::paint_icon(
+            ui,
+            Icon::ListChecks,
+            icon.shrink(9.0),
+            20.0,
+            palette.on_accent,
+        );
+        let line = super::widgets::line(
+            ui,
+            &label,
+            theme::medium(14.5),
+            palette.text,
+            rect.width() - 60.0,
+            1,
+        );
+        line.paint(
+            ui,
+            pos2(rect.left() + 50.0, rect.center().y - line.size().y / 2.0),
+            palette.text,
+        );
+    }
+    if response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
+    {
+        app.actions.push(Action::SelectMoreForwarding);
+    }
 }
 
 fn forward_footer(app: &mut App, ui: &mut egui::Ui) {

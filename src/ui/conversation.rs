@@ -5119,8 +5119,8 @@ pub(crate) fn open_reaction_picker_action(chat: &str, message: &str, from_list: 
     }
 }
 
-/// Draws the Smile, Reply and Forward controls beside a hovered message; the
-/// Smile opens the existing picker.
+/// Draws the Smile, Reply, Forward and Select controls beside a hovered
+/// message; the Smile opens the existing picker.
 /// These hover controls are for the pointer only. They use `Sense::CLICK`, which
 /// is not focusable and adds no accessibility node; the message menu and the
 /// message keys give keyboard and screen-reader users the same actions.
@@ -5182,10 +5182,16 @@ fn reaction_affordance(
     // Forward takes the next free slot outwards: past reply where the chat can
     // reply, and reply's own place where it cannot, so every message the
     // forward dialog accepts offers the control.
-    let forward_rect = rect.translate(vec2(outward * if reply_fits { 2.0 } else { 1.0 }, 0.0));
+    let forward_slot = if reply_fits { 2.0 } else { 1.0 };
+    let forward_rect = rect.translate(vec2(outward * forward_slot, 0.0));
     let forward_fits =
         crate::app::can_select(&message.content) && bounds.contains_rect(forward_rect);
-    let reach = if forward_fits {
+    // Select follows Forward, for the same messages.
+    let select_rect = rect.translate(vec2(outward * (forward_slot + 1.0), 0.0));
+    let select_fits = forward_fits && bounds.contains_rect(select_rect);
+    let reach = if select_fits {
+        rect.union(select_rect)
+    } else if forward_fits {
         rect.union(forward_rect)
     } else if reply_fits {
         rect.union(reply_rect)
@@ -5194,6 +5200,7 @@ fn reaction_affordance(
     };
     ui.ctx().data_mut(|data| {
         data.insert_temp(bubble.id.with("forward-rect"), forward_rect);
+        data.insert_temp(bubble.id.with("select-rect"), select_rect);
     });
     let revealed = reaction_affordance_visible(pointer, shown, reach);
     // In an album the control acts on the item under the pointer, as the
@@ -5295,6 +5302,35 @@ fn reaction_affordance(
                 chat: view.chat.id.clone(),
                 messages: vec![target],
             }));
+        }
+    }
+    if select_fits {
+        let select = ui.interact(select_rect, bubble.id.with("select"), Sense::CLICK);
+        if ui.is_rect_visible(select_rect) && uncovered && revealed {
+            floating_circle(ui, &view.palette, select_rect, select.hovered());
+            theme::paint_icon(
+                ui,
+                Icon::ListChecks,
+                select_rect.shrink(5.0),
+                15.0,
+                if select.hovered() {
+                    view.palette.text
+                } else {
+                    view.palette.secondary
+                },
+            );
+        }
+        if select
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(crate::i18n::gettext(view.locale, "Select").as_ref())
+            .clicked()
+        {
+            // As Forward, an album ticks the item the control is beside.
+            let target = ui
+                .ctx()
+                .data(|data| data.get_temp::<String>(album_target))
+                .unwrap_or_else(|| message.id.clone());
+            actions.push(Action::SelectMessage(target));
         }
     }
 }
