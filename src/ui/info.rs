@@ -2581,6 +2581,7 @@ fn linked_text_inner(
         secondary: palette.secondary,
         link: palette.link,
         mention: palette.accent,
+        short_links: false,
     };
     let laid = crate::markup::layout(ui, text, &[], &style, ui.available_width());
     // Cut short, the text keeps its whole layout and only the first lines

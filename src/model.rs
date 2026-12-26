@@ -731,10 +731,31 @@ pub fn is_number_only(name: &str) -> bool {
             .all(|c| c.is_ascii_digit() || matches!(c, '+' | ' ' | '(' | ')' | '-' | '\u{2219}'))
 }
 
-/// Whether `id` is an AI bot's chat (Meta AI, or an agent such as Muse).
+/// Whether `id` is an AI bot's chat (Meta AI, or an agent such as Muse): on
+/// the `bot` server, or under one of the phone numbers WhatsApp reserves for
+/// its assistants, which `whatsapp-rust` tells by the same prefixes.
 pub fn is_bot(id: &str) -> bool {
-    id.rsplit_once('@')
-        .is_some_and(|(_, server)| server == "bot")
+    id.rsplit_once('@').is_some_and(|(user, server)| {
+        has_bot_profile(id)
+            || (server == "s.whatsapp.net"
+                && (user.starts_with("1313555") || user.starts_with("131655500")))
+    })
+}
+
+/// Whether `id` is on the `bot` server, whose chats have a bot profile.
+pub fn has_bot_profile(id: &str) -> bool {
+    id.ends_with("@bot")
+}
+
+/// Whether an assistant's new text is only the start of the one already
+/// shown: a chunk of a streamed reply that arrived late, or a copy taken
+/// before the reply was finished.
+pub fn cuts_reply_short(shown: &Content, new: &Content) -> bool {
+    let (Content::Text { text: shown, .. }, Content::Text { text: new, .. }) = (shown, new) else {
+        return false;
+    };
+    let new = new.trim_end();
+    !new.is_empty() && new.len() < shown.trim_end().len() && shown.starts_with(new)
 }
 
 /// Extracts digits from a `<phone>@s.whatsapp.net` id.
@@ -4491,6 +4512,33 @@ mod tests {
         direct.participants = vec!["1@s.whatsapp.net".into()];
         direct.admin = true;
         assert!(!direct.can_mention_everyone());
+    }
+
+    #[test]
+    fn assistants_are_known_by_server_and_by_reserved_number() {
+        assert!(is_bot("1807000000000001@bot"));
+        assert!(is_bot("13135550002@s.whatsapp.net"));
+        assert!(is_bot("13165550012@s.whatsapp.net"));
+        assert!(!is_bot("13165551234@s.whatsapp.net"));
+        assert!(!is_bot("15550001111@s.whatsapp.net"));
+        assert!(!is_bot("13135550002@g.us"));
+        assert!(!has_bot_profile("13135550002@s.whatsapp.net"));
+    }
+
+    #[test]
+    fn only_the_start_of_a_reply_cuts_it_short() {
+        let text = |text: &str| Content::text(text);
+        assert!(cuts_reply_short(
+            &text("One, two, three"),
+            &text("One, two")
+        ));
+        assert!(!cuts_reply_short(
+            &text("One, two"),
+            &text("One, two, three")
+        ));
+        assert!(!cuts_reply_short(&text("One, two"), &text("One, two")));
+        assert!(!cuts_reply_short(&text("One, two"), &text("Another")));
+        assert!(!cuts_reply_short(&text("One, two"), &Content::Revoked));
     }
 
     #[test]

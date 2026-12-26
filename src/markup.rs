@@ -29,6 +29,9 @@ pub struct Style {
     pub secondary: Color32,
     pub link: Color32,
     pub mention: Color32,
+    /// Shows a long web address by its start: an assistant writes whole
+    /// messages into the addresses it offers. The link stays whole.
+    pub short_links: bool,
 }
 
 /// Message text prepared for painting.
@@ -146,6 +149,7 @@ fn cache_key(ui: &egui::Ui, text: &str, mentions: &[Mention], style: &Style) -> 
     for color in [style.color, style.secondary, style.link, style.mention] {
         color.to_array().hash(&mut hasher);
     }
+    style.short_links.hash(&mut hasher);
     ui.pixels_per_point().to_bits().hash(&mut hasher);
     hasher.finish()
 }
@@ -215,7 +219,13 @@ fn prepare(ui: &egui::Ui, text: &str, mentions: &[Mention], style: &Style) -> Pr
             ..Default::default()
         };
         let before = characters;
-        let after = before + emoji::append(ui, &mut job, &mut placements, &span.text, &format);
+        let short = span
+            .link
+            .as_deref()
+            .filter(|_| style.short_links)
+            .and_then(|link| short_link(&span.text, link));
+        let shown = short.as_deref().unwrap_or(&span.text);
+        let after = before + emoji::append(ui, &mut job, &mut placements, shown, &format);
         if let Some(url) = span.link {
             links.push((before..after, url));
         }
@@ -235,6 +245,25 @@ fn prepare(ui: &egui::Ui, text: &str, mentions: &[Mention], style: &Style) -> Pr
         big,
         accessible_text: plain(text, mentions),
     }
+}
+
+/// Longest web address [`Style::short_links`] shows whole, in characters.
+const SHORT_LINK: usize = 48;
+
+/// How a long web address reads when shortened: the site and as much of the
+/// path as fits, without the scheme or the query, and "…" for the rest.
+fn short_link(text: &str, link: &str) -> Option<String> {
+    if !link.starts_with("http") || text.chars().count() <= SHORT_LINK {
+        return None;
+    }
+    let bare = text
+        .strip_prefix("https://")
+        .or_else(|| text.strip_prefix("http://"))
+        .unwrap_or(text);
+    let host_and_path = bare.split(['?', '#']).next().unwrap_or(bare);
+    let mut short: String = host_and_path.chars().take(SHORT_LINK - 1).collect();
+    short.push('…');
+    Some(short)
 }
 
 /// Paints laid-out text at `pos`.
@@ -1465,6 +1494,24 @@ mod tests {
         );
         let spans = parse("(see https://example.com)", &[]);
         assert_eq!(spans.last().map(|span| span.text.as_str()), Some(")"));
+    }
+
+    #[test]
+    fn a_long_address_is_shown_by_its_start() {
+        let link = format!("https://wa.me/15550001111?text={}", "Hello%20".repeat(20));
+        assert_eq!(
+            short_link(&link, &link).as_deref(),
+            Some("wa.me/15550001111…")
+        );
+        let path = format!("https://example.com/{}", "a".repeat(80));
+        let short = short_link(&path, &path).unwrap();
+        assert_eq!(short.chars().count(), SHORT_LINK);
+        assert!(short.starts_with("example.com/aaa"));
+        assert_eq!(
+            short_link("https://example.com/a", "https://example.com/a"),
+            None
+        );
+        assert_eq!(short_link(&"9".repeat(60), "tel:9"), None);
     }
 
     #[test]

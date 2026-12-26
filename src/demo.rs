@@ -7930,6 +7930,7 @@ mod tests {
                     secondary: palette.secondary,
                     link: palette.accent,
                     mention: palette.accent,
+                    short_links: false,
                 },
                 300.0,
             );

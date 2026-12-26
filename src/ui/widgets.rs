@@ -455,6 +455,8 @@ enum Placeholder {
 fn placeholder(name: &str, id: &str) -> Placeholder {
     if crate::model::ChatKind::from_id(id) == crate::model::ChatKind::Group {
         Placeholder::Icon(Icon::Users)
+    } else if crate::model::is_bot(id) {
+        Placeholder::Icon(Icon::Sparkle)
     } else if crate::model::is_number_only(name) {
         Placeholder::Icon(Icon::User)
     } else {

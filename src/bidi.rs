@@ -693,6 +693,7 @@ mod tests {
                         secondary: Color32::GRAY,
                         link: Color32::LIGHT_BLUE,
                         mention: Color32::GREEN,
+                        short_links: false,
                     };
                     let laid = crate::markup::layout(ui, text, &[], &style, width);
                     *galley.borrow_mut() = Some(laid.galley);
@@ -724,6 +725,7 @@ mod tests {
                         secondary: Color32::GRAY,
                         link: Color32::LIGHT_BLUE,
                         mention: Color32::GREEN,
+                        short_links: false,
                     };
                     for text in crate::demo::RTL_SELF_CHAT {
                         let laid = crate::markup::layout(ui, text, &[], &style, 400.0);
