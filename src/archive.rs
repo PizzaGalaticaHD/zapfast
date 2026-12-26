@@ -24,6 +24,8 @@ pub use encryption::{archive_key_identity, copy_archive_key, forget_archive_key}
 pub use events::EventAnswerRow;
 mod favorites;
 pub use favorites::Favorite;
+mod label_sync;
+pub use label_sync::{LabelChange, PhoneLabel, PhoneLabelChat, PhoneLabels};
 mod labels;
 pub use labels::{DEFAULT_COLOR, LABEL_LIMIT, NAME_LIMIT};
 mod pins;
@@ -314,6 +316,8 @@ const UNREAD_MENTIONING: &str = "SELECT id, mentions, timestamp,
 
 /// Adds columns introduced after the initial schema when missing.
 const MIGRATIONS: &[(&str, &str, &str)] = &[
+    ("local_labels", "phone_id", "TEXT"),
+    ("local_labels", "phone_seen", "INTEGER NOT NULL DEFAULT 0"),
     ("message_removals", "account", "TEXT NOT NULL DEFAULT ''"),
     (
         "pending_message_removals",
@@ -728,6 +732,7 @@ impl Archive {
         register_search_key(&connection)?;
         connection.execute_batch(SCHEMA)?;
         connection.execute_batch(labels::SCHEMA)?;
+        connection.execute_batch(label_sync::SCHEMA)?;
         connection.execute_batch(polls::SCHEMA)?;
         connection.execute_batch(events::SCHEMA)?;
         connection.execute_batch(pix::SCHEMA)?;
@@ -1808,6 +1813,7 @@ impl Archive {
              WHERE excluded.updated_at > drafts.updated_at",
             params![lid_chat, phone_chat],
         )?;
+        self.move_label_changes(&lid_chat, &phone_chat)?;
         self.move_reminders(&lid_chat, &phone_chat)?;
         let changed = self.connection.execute(
             "INSERT INTO chats (id, name, kind, pinned, pinned_at, pin_updated_at,
@@ -3754,7 +3760,7 @@ impl Archive {
     /// Clears all archived data during unlinking.
     pub fn clear(&self) -> Result<()> {
         self.connection.execute_batch(
-            "DELETE FROM pix_key; DELETE FROM event_answers; DELETE FROM events; DELETE FROM poll_history; DELETE FROM poll_votes; DELETE FROM polls; DELETE FROM group_receipts; DELETE FROM edit_ids; DELETE FROM messages; DELETE FROM stars; DELETE FROM motion_clips; DELETE FROM statuses; DELETE FROM community_subgroups; DELETE FROM communities; DELETE FROM chats; DELETE FROM chat_removals; DELETE FROM message_removals; DELETE FROM pending_message_removals; DELETE FROM contacts; DELETE FROM meta; DELETE FROM lids; DELETE FROM drafts; DELETE FROM reminders; DELETE FROM local_chat_labels; DELETE FROM local_labels; DELETE FROM removed_recent_stickers; DELETE FROM favorite_stickers; DELETE FROM favorites; DELETE FROM favorite_changes; DELETE FROM identities; DELETE FROM scam_dismissed;",
+            "DELETE FROM pix_key; DELETE FROM event_answers; DELETE FROM events; DELETE FROM poll_history; DELETE FROM poll_votes; DELETE FROM polls; DELETE FROM group_receipts; DELETE FROM edit_ids; DELETE FROM messages; DELETE FROM stars; DELETE FROM motion_clips; DELETE FROM statuses; DELETE FROM community_subgroups; DELETE FROM communities; DELETE FROM chats; DELETE FROM chat_removals; DELETE FROM message_removals; DELETE FROM pending_message_removals; DELETE FROM contacts; DELETE FROM meta; DELETE FROM lids; DELETE FROM drafts; DELETE FROM reminders; DELETE FROM local_chat_labels; DELETE FROM local_labels; DELETE FROM label_changes; DELETE FROM removed_recent_stickers; DELETE FROM favorite_stickers; DELETE FROM favorites; DELETE FROM favorite_changes; DELETE FROM identities; DELETE FROM scam_dismissed;",
         )
     }
 }

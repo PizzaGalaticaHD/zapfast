@@ -2878,11 +2878,11 @@ msgstr "Gerenciar etiquetas…"
 
 #: src/ui/labels.rs:246
 msgid ""
-"Labels stay on this computer. They do not reach your phone or anyone you "
-"chat with."
+"Labels sync with your phone, which shows them as labels or lists. Nobody you "
+"chat with sees them."
 msgstr ""
-"As etiquetas ficam neste computador. Elas não chegam ao seu celular nem a "
-"quem conversa com você."
+"As etiquetas são sincronizadas com o seu celular, que as mostra como "
+"etiquetas ou listas. Quem conversa com você não as vê."
 
 #: src/ui/labels.rs:267
 msgid "New label"

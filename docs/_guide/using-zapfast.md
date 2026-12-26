@@ -1433,11 +1433,13 @@ Leaving the tab, changing the code, or closing the window hides them again.
 
 ## Labels
 
-Labels are yours alone. They stay on this computer, they never reach your phone,
-and nobody else sees them. They are not WhatsApp Business labels, and ZapFast
-does not read or change those. Open **Labels** in any chat's right-click menu
+Labels sync with your phone: WhatsApp Business shows them as labels, and WhatsApp
+as lists. A label made, renamed, or put on a chat on either side appears on the
+other, and nobody you chat with sees them. Labels that ZapFast kept before it
+synced them go to the phone too; one with the same name there becomes the same
+label. The phone has fewer colours, so it shows the closest one. Open **Labels** in any chat's right-click menu
 and choose **Manage labels…** to make one, with a name and one of the offered
-colours. ZapFast keeps up to twenty.
+colours. You can make up to twenty here.
 
 A chat can wear several labels at once. The **Labels** submenu of a chat's
 right-click menu lists them, with a checkmark beside the ones the chat wears;

@@ -60,6 +60,7 @@ use early_events::WaitingReaction;
 mod favorite_chats;
 mod group_admin;
 mod interactive;
+mod label_sync;
 mod link_preview;
 mod link_preview_setting;
 mod link_watch;
@@ -1533,6 +1534,7 @@ pub async fn run(
         status_downloads: HashSet::new(),
         read_sync: ReadSync::default(),
         favorite_chats: Default::default(),
+        label_sync: Default::default(),
         poll_decrypting: 0,
         poll_history: Default::default(),
         poll_sending: HashSet::new(),
@@ -1668,6 +1670,7 @@ pub async fn run(
                 worker.resume_sticker_fetches();
                 worker.pump_read_sync();
                 worker.pump_favorite_chats();
+                worker.pump_label_sync();
                 worker.pump_poll_votes();
                 worker.pump_poll_history();
                 worker.pump_prefetch();
@@ -1725,6 +1728,13 @@ impl Worker {
             } => {
                 self.preferences_recovered(generation, locks, complete);
             }
+            RuntimeEvent::LabelsRead { session, view } => self.labels_read(session, view),
+            RuntimeEvent::LabelsSent {
+                session,
+                taken,
+                current,
+                complete,
+            } => self.labels_sent(session, &taken, current, complete),
             RuntimeEvent::FavoriteChatsRead {
                 generation,
                 complete,
@@ -1779,6 +1789,19 @@ enum RuntimeEvent {
     PreferencesRecovered {
         generation: u64,
         locks: bool,
+        complete: bool,
+    },
+    /// The phone's labels were read, or could not be.
+    LabelsRead {
+        session: u64,
+        view: Option<Box<whatsapp_rust::ChatLabelsView>>,
+    },
+    /// Label changes were sent: those `taken`, whether the phone's copy shows
+    /// them already, and whether all went.
+    LabelsSent {
+        session: u64,
+        taken: Vec<crate::archive::LabelChange>,
+        current: bool,
         complete: bool,
     },
     /// The one-time read of the phone's favorite chats finished.
@@ -2040,6 +2063,7 @@ struct Worker {
     read_sync: ReadSync,
     /// Sending favorite chats to the phone, and reading its list once.
     favorite_chats: favorite_chats::FavoriteChats,
+    label_sync: label_sync::LabelSync,
     poll_decrypting: usize,
     poll_history: poll_history::Requests,
     poll_sending: HashSet<(ChatId, String)>,
@@ -3217,7 +3241,10 @@ impl Worker {
             .archive
             .create_label(&name, &color_hex, crate::util::now())
         {
-            Ok(Some(_)) => self.emit_labels(),
+            Ok(Some(_)) => {
+                self.emit_labels();
+                self.labels_changed_here();
+            }
             Ok(None) => log::info!("label not created: full, empty, or taken"),
             Err(error) => log::warn!("could not create label: {error}"),
         }
@@ -5178,6 +5205,7 @@ impl Worker {
                 self.retry_avatars();
                 self.pump_read_sync();
                 self.pump_favorite_chats();
+                self.phone_labels_changed();
                 self.poll_history.reconnect(Instant::now());
                 self.push_favorites();
                 self.fetch_missing_favorites();
@@ -5553,6 +5581,7 @@ impl Worker {
             E::RemoveRecentStickerUpdate(update) => self.recent_sticker_removed(update),
             E::FavoriteStickerUpdate(update) => self.favorite_sticker_update(update),
             E::FavoritesUpdate(update) => self.favorite_chats_update(update),
+            E::LabelEditUpdate(_) | E::LabelAssociationUpdate(_) => self.phone_labels_changed(),
             E::StarUpdate(update) => self.star_update(update),
             E::LockChatUpdate(update) => {
                 let chat = self.canonical(&update.jid);
@@ -5820,6 +5849,7 @@ impl Worker {
         self.presence_waiting.clear();
         self.read_sync = ReadSync::default();
         self.favorite_chats = Default::default();
+        self.label_sync = Default::default();
         self.poll_sending.clear();
         self.interactive_sending.clear();
         self.poll_history = Default::default();
@@ -10638,12 +10668,18 @@ impl Worker {
                 name,
                 color_hex,
             } => match self.archive.update_label(&id, &name, &color_hex) {
-                Ok(true) => self.emit_labels(),
+                Ok(true) => {
+                    self.emit_labels();
+                    self.labels_changed_here();
+                }
                 Ok(false) => log::info!("label not updated: gone, empty, or taken"),
                 Err(error) => log::warn!("could not update label: {error}"),
             },
             Command::DeleteLabel(id) => match self.archive.delete_label(&id) {
-                Ok(true) => self.emit_labels(),
+                Ok(true) => {
+                    self.emit_labels();
+                    self.labels_changed_here();
+                }
                 Ok(false) => {}
                 Err(error) => log::warn!("could not delete label: {error}"),
             },
@@ -10651,6 +10687,7 @@ impl Worker {
                 if let Err(error) = self.archive.set_chat_labels(&chat, &labels) {
                     log::warn!("could not assign labels: {error}");
                 }
+                self.labels_changed_here();
                 self.emit_chat(&chat);
             }
             Command::SetLocked(chat, locked) => {
@@ -24494,6 +24531,7 @@ mod receipt_tests {
             status_downloads: HashSet::new(),
             read_sync: ReadSync::default(),
             favorite_chats: Default::default(),
+            label_sync: Default::default(),
             poll_decrypting: 0,
             poll_history: Default::default(),
             poll_sending: HashSet::new(),

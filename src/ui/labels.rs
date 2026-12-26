@@ -1,8 +1,8 @@
 //! Label chips, the label menu, and the label manager.
 //!
-//! Labels are local to this computer: a name, a colour, and the chats that
-//! wear them. They are not WhatsApp Business labels or WhatsApp lists, and
-//! nothing here reaches the phone or the protocol.
+//! A label is a name, a colour, and the chats that wear it. The phone shows
+//! them as WhatsApp Business labels or WhatsApp lists; the worker keeps both
+//! sides the same.
 
 use std::borrow::Cow;
 
@@ -230,7 +230,7 @@ pub fn manager(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
         ui,
         gettext(
             locale,
-            "Labels stay on this computer. They do not reach your phone or anyone you chat with.",
+            "Labels sync with your phone, which shows them as labels or lists. Nobody you chat with sees them.",
         ),
         theme::regular(12.5),
         palette.dim,

@@ -1,9 +1,8 @@
-//! Local chat labels: a name, a colour, and the chats that wear them.
+//! Chat labels: a name, a colour, and the chats that wear them.
 //!
-//! Labels never leave this computer. They are not WhatsApp Business labels or
-//! WhatsApp lists: nothing here syncs to the phone and nothing here talks to
-//! the protocol. The tables say `local_` so that a synced kind can live beside
-//! them one day without a clash.
+//! They are shared with the phone, where they are WhatsApp Business labels or
+//! WhatsApp lists: each change here is marked for `label_sync`, which merges
+//! the phone's side in. The tables say `local_` from when they were not.
 
 use rusqlite::params;
 
@@ -28,7 +27,7 @@ CREATE INDEX IF NOT EXISTS local_chat_labels_by_label ON local_chat_labels (labe
 /// Most labels kept, so the chip row and the chat menu stay short.
 pub const LABEL_LIMIT: usize = 20;
 /// Longest label name kept, in characters.
-pub const NAME_LIMIT: usize = 32;
+pub const NAME_LIMIT: usize = 100;
 /// Colour used when the given one is not a hex colour.
 pub const DEFAULT_COLOR: &str = "#3b82f6";
 
@@ -82,6 +81,7 @@ impl Archive {
             "INSERT INTO local_labels (id, name, color, created_at) VALUES (?1, ?2, ?3, ?4)",
             params![label.id, label.name, label.color_hex, label.created_at],
         )?;
+        self.mark_label_edited(&label.id)?;
         Ok(Some(label))
     }
 
@@ -103,12 +103,16 @@ impl Archive {
             "UPDATE local_labels SET name = ?2, color = ?3 WHERE id = ?1",
             params![id, name, clean_color(color_hex)],
         )?;
+        if changed > 0 {
+            self.mark_label_edited(id)?;
+        }
         Ok(changed > 0)
     }
 
     /// Deletes a label and takes it off every chat that wore it.
     pub fn delete_label(&self, id: &str) -> Result<bool> {
         let transaction = super::Batch::begin(&self.connection)?;
+        self.mark_label_deleted(id)?;
         transaction.execute(
             "DELETE FROM local_chat_labels WHERE label = ?1",
             params![id],
@@ -124,6 +128,7 @@ impl Archive {
     /// before a delete cannot bring a label back onto a chat.
     pub fn set_chat_labels(&self, chat: &str, labels: &[String]) -> Result<()> {
         let transaction = super::Batch::begin(&self.connection)?;
+        let before = self.chat_labels(chat)?;
         transaction.execute(
             "DELETE FROM local_chat_labels WHERE chat = ?1",
             params![chat],
@@ -134,6 +139,12 @@ impl Archive {
                  SELECT ?1, id FROM local_labels WHERE id = ?2",
                 params![chat, label],
             )?;
+        }
+        let after = self.chat_labels(chat)?;
+        let added = after.iter().filter(|label| !before.contains(label));
+        let removed = before.iter().filter(|label| !after.contains(label));
+        for label in added.chain(removed) {
+            self.mark_label_chat(label, chat)?;
         }
         transaction.commit()
     }
