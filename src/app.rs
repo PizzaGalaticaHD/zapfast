@@ -8842,7 +8842,7 @@ impl App {
     /// an assistant, our own chat and a bare number have none.
     fn quick_reply_name(&self) -> Option<String> {
         let chat = self.current_chat()?;
-        if chat.kind != ChatKind::Direct
+        if chat.kind != crate::model::ChatKind::Direct
             || crate::model::is_bot(&chat.id)
             || self.our_ids().contains(&chat.id.as_str())
         {
@@ -11119,7 +11119,7 @@ impl App {
                     return;
                 }
                 let greeting =
-                    crate::quick_replies::greeting(self.locale, jiff::Zoned::now().hour());
+                    crate::quick_replies::greeting(self.locale, crate::util::local_hour());
                 let name = self.quick_reply_name();
                 self.composer = crate::quick_replies::fill(&reply.text, name.as_deref(), &greeting);
                 let cursor = self.composer.chars().count();

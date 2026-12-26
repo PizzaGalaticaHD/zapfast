@@ -149,6 +149,11 @@ pub fn today() -> Date {
     ZonedDateTime::now().date()
 }
 
+/// The hour of the day here, from 0 to 23.
+pub fn local_hour() -> i8 {
+    zoned(now()).map_or(0, |when| when.hour())
+}
+
 /// Whether the system shows times on a 12-hour clock. Read once per run.
 pub fn twelve_hour_clock() -> bool {
     #[cfg(test)]
